@@ -22,23 +22,27 @@ async def telegram_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
     """Commands: /status /pause /resume /approve <id> /reject <id>."""
     offset = 0
     while True:
-        updates, offset = await tg.poll_updates(client, offset)
-        for u in updates:
-            command = u["text"].strip().lower()
-            if command == "/status":
-                ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
-                await tg.send(client, f"narad alive. paused={pause['paused']}. completed={ours}",
-                              chat_id=u["chat"])
-            elif command == "/pause":
-                pause["paused"] = True
-                await tg.send(client, "paused - no new task pickup", chat_id=u["chat"])
-            elif command == "/resume":
-                pause["paused"] = False
-                await tg.send(client, "resumed", chat_id=u["chat"])
-            elif command.startswith("/approve "):
-                await resolve(client, conn, command.split()[1], u["chat"], "approved")
-            elif command.startswith("/reject "):
-                await resolve(client, conn, command.split()[1], u["chat"], "rejected")
+        try:
+            updates, offset = await tg.poll_updates(client, offset)
+            for u in updates:
+                command = u["text"].strip().lower()
+                if command == "/status":
+                    ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
+                    await tg.send(client, f"narad alive. paused={pause['paused']}. completed={ours}",
+                                  chat_id=u["chat"])
+                elif command == "/pause":
+                    pause["paused"] = True
+                    await tg.send(client, "paused - no new task pickup", chat_id=u["chat"])
+                elif command == "/resume":
+                    pause["paused"] = False
+                    await tg.send(client, "resumed", chat_id=u["chat"])
+                elif command.startswith("/approve "):
+                    await resolve(client, conn, command.split()[1], u["chat"], "approved")
+                elif command.startswith("/reject "):
+                    await resolve(client, conn, command.split()[1], u["chat"], "rejected")
+        except Exception as e:  # noqa: BLE001 - DNS blips / API hiccups must not kill the daemon
+            log.warning("telegram loop error: %s", e)
+            await asyncio.sleep(5)
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:
