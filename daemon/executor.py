@@ -1,6 +1,8 @@
 """opencode executor - free-allowlist gated, hybrid fallback stubbed."""
 import asyncio
+import os
 import re
+import signal
 import subprocess
 
 import daemon.config as cfg
@@ -33,11 +35,16 @@ async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: s
     cmd = [cfg.OPENCODE_BIN, "run", "-m", model, prompt]
     proc = await asyncio.create_subprocess_exec(
         *cmd, cwd=cwd or str(cfg.WORK_DIR), stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE)
+        stderr=asyncio.subprocess.PIPE, start_new_session=True)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except (asyncio.TimeoutError, FileNotFoundError):
-        proc.kill()
+        # ponytail: opencode ignores TERM and leaks a bun server child; kill the
+        # whole process group or orphaned servers eat the 1GB host alive
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         raise RuntimeError(f"opencode run failed/killed (cwd={cfg.WORK_DIR})")
     if proc.returncode != 0:
         tail = err.decode(errors="replace")[-500:]
