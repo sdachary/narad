@@ -14,5 +14,5 @@ RUN chmod +x /usr/local/bin/narad-healthcheck
 RUN adduser --disabled-password --gecos "" narad && mkdir -p /data
 ENV HOME=/home/narad
 USER narad
-# entrypoint runs /install-auth.sh (mounted, root-provided) once, then the daemon:
-CMD ["/bin/bash", "-c", "[ -f /opt/narad/install-auth.sh ] && bash /opt/narad/install-auth.sh; exec python3 -m daemon.main"]
+# opencode auth: OPENCODE_API_KEY arrives via env_file; entrypoint writes auth.json (opencode zen)
+CMD ["/bin/bash", "-c", "mkdir -p \"$HOME/.local/share/opencode\"; if [ -n \"${OPENCODE_API_KEY:-}\" ]; then printf '{\"opencode\":{\"type\":\"api\",\"key\":\"%s\"}}' \"$OPENCODE_API_KEY\" > \"$HOME/.local/share/opencode/auth.json\"; fi; exec python3 -m daemon.main"]
