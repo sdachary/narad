@@ -15,10 +15,20 @@ WORKFLOWS = {  # status -> (workflow file, prompt assembled there)
 }
 
 
-def pick_next(pages: list[dict], cfg_priority: list[str]) -> dict | None:
+def pick_next(pages: list[dict], conn, cfg_priority: list[str]) -> dict | None:
+    """First card matching priority that isn't completed / blocked / in error-backoff.
+    ok+planned = work done (never redo); blocked:* = data problem, reported once;
+    error:* retries after a 30-min backoff - never a 60s retry storm."""
+    import time
     for want in cfg_priority:
         for page in pages:
             if notion.status_matches([want], page["status"]):
+                last = conn.execute(
+                    "SELECT started, outcome FROM runs WHERE notion_id=? AND finished IS NOT NULL "
+                    "ORDER BY id DESC LIMIT 1", (page["id"],)).fetchone()
+                if last and (last["outcome"].startswith(("ok", "planned", "blocked"))
+                             or time.time() - last["started"] <= 1800):
+                    continue
                 return page
     return None
 

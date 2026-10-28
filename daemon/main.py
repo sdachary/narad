@@ -54,22 +54,15 @@ async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None
 
 
 async def main_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
-    import time
     while True:
         if pause["paused"]:
             await asyncio.sleep(5)
             continue
         try:
             pages = await notion.fetch_open_tasks(client)
-            page = orchestrator.pick_next(pages, cfg.CFG["status_priority"])
+            page = orchestrator.pick_next(pages, conn, cfg.CFG["status_priority"])
             if page:
-                last = conn.execute(
-                    "SELECT started, outcome FROM runs WHERE notion_id=? AND finished IS NOT NULL "
-                    "ORDER BY id DESC LIMIT 1", (page["id"],)).fetchone()
-                done = last and (last["outcome"].startswith("ok") or last["outcome"] == "planned")
-                # failed/blocked cards retry after 30min backoff (never a 60s storm)
-                if not done and (last is None or time.time() - last["started"] > 1800):
-                    await orchestrator.act(client, conn, page)
+                await orchestrator.act(client, conn, page)
         except Exception as e:  # noqa: BLE001
             log.exception("main loop error")
             db.log_event(conn, "loop_error", str(e))
