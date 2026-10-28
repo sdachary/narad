@@ -54,7 +54,7 @@ async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: s
 
 # ponytail: laptop-over-tailnet fallback planned for first laptop-off test; local-only
 # until there's evidence the fallback path is reachable (avoid unproven plumbing)
-async def hybrid_run(prompt: str, model: str, cwd: str = None) -> str:
+async def hybrid_run(prompt: str, model: str = None, cwd: str = None) -> str:
     try:
         return await run(prompt, model, cwd=cwd)
     except (RuntimeError, FileNotFoundError) as e:
