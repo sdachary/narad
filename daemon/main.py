@@ -83,3 +83,10 @@ async def run():
         await tg.send(client, "narad up")
         await asyncio.gather(main_loop(client, conn, pause),
                              telegram_loop(client, conn, pause))
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
