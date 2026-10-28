@@ -69,7 +69,7 @@ async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
         verify = await executor.hybrid_run(
             "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
             "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=repo_path)
-        report = selfimprove.make_review_report(run_id, page["title"], verify)
+        report = selfimprove.make_review_report(run_id, page["title"], verify, repo_path)
         approval_id = db.add_approval(conn, page["id"], "complete_task", report)
         await tg.send(client, f"{report}\n\napproval id: {approval_id}")
         db.finish_run(conn, run_id, "ok", out[-800:])

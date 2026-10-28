@@ -14,12 +14,12 @@ def learn(conn, run_id: int, run_meta: dict) -> None:
     db.append_lesson(lesson, {"run_id": run_id, "outcome": outcome})
 
 
-def git_diff_summary() -> str:
+def git_diff_summary(repo_path: str) -> str:
     """What changed in the work tree - sent with the review report."""
     try:
-        status = subprocess.run(["git", "status", "--porcelain"], cwd=cfg.WORK_DIR,
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path,
                                 capture_output=True, text=True, timeout=10).stdout
-        stat = subprocess.run(["git", "diff", "--stat"], cwd=cfg.WORK_DIR,
+        stat = subprocess.run(["git", "diff", "--stat"], cwd=repo_path,
                               capture_output=True, text=True, timeout=10).stdout
         return f"{status.strip()}\n\n{stat.strip()}"[:2500]
     except Exception as e:  # noqa: BLE001 - reporting must never kill orchestration
@@ -30,6 +30,8 @@ def git_diff_summary() -> str:
 # 1. build review report (diff + verify output) -> telegram
 # 2. db.add_approval(notion_id, "complete_task", report) -> /approve <id> moves card to Done
 # 3. daemon/ code self-edits ALWAYS come through the same approvals table (guardrails.md)
-def make_review_report(run_id: int, title: str, verify_output: str) -> str:
-    return (f"run {run_id} complete: {title}\n\n=== git change ===\n{git_diff_summary()}"
+def make_review_report(run_id: int, title: str, verify_output: str,
+                       repo_path: str | None = None) -> str:
+    diff = git_diff_summary(repo_path) if repo_path else "(no repo path)"
+    return (f"run {run_id} complete: {title}\n\n=== git change ===\n{diff}"
             f"\n\n=== verify ===\n{verify_output[:1500]}\n\n/approve to move card to Done.")
