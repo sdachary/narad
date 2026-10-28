@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import time
 
 import httpx
 
@@ -74,6 +75,10 @@ async def run():
     if missing:
         raise SystemExit(f"missing env: {missing}")
     conn = db.open_db()
+    # runs orphaned by a daemon crash (finished IS NULL) would poison pick_next forever
+    conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' "
+                 "WHERE finished IS NULL", (time.time(),))
+    conn.commit()
     pause = {"paused": False}
     async with httpx.AsyncClient() as client:
         webui.start_webui(conn, pause)
