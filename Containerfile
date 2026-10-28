@@ -1,6 +1,6 @@
 # opencode runs inside the same container; auth mounted at start (no interactive login)
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates openssh-client \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir httpx \
     && (curl -fsSL https://opencode.ai/install | bash) \
