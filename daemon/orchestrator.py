@@ -24,9 +24,10 @@ def pick_next(pages: list[dict], conn, cfg_priority: list[str]) -> dict | None:
         for page in pages:
             if notion.status_matches([want], page["status"]):
                 last = conn.execute(
-                    "SELECT started, outcome FROM runs WHERE notion_id=? AND finished IS NOT NULL "
+                    "SELECT started, finished, outcome FROM runs WHERE notion_id=? "
                     "ORDER BY id DESC LIMIT 1", (page["id"],)).fetchone()
-                if last and (last["outcome"].startswith(("ok", "planned", "blocked"))
+                if last and (last["finished"] is None  # run currently in flight
+                             or last["outcome"].startswith(("ok", "planned", "blocked"))
                              or time.time() - last["started"] <= 1800):
                     continue
                 return page
