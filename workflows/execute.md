@@ -1,5 +1,8 @@
 # EXECUTE WORKFLOW (status: Active)
 
+Card: {title} ({id})
+Card description / acceptance: {desc}
+
 You are working inside {title} (card {id}).
 
 1. Read the card context and the repo state (git status + short log) before changing anything.

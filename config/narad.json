@@ -18,5 +18,6 @@
     "ollama-cloud/beam"
   ],
   "notion_version": "2026-03-11",
-  "telegram_poll_timeout": 50
+  "telegram_poll_timeout": 50,
+  "web_port": 8082
 }

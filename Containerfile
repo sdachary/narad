@@ -3,7 +3,9 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir httpx \
-    && curl -fsSL https://opencode.ai/install | bash
+    && (curl -fsSL https://opencode.ai/install | bash) \
+    # binary installs to /root/.opencode/bin (root-only traversal) -> relocate for the narad user
+    && mv /root/.opencode/bin/opencode /usr/local/bin/opencode && chmod 755 /usr/local/bin/opencode
 WORKDIR /app
 COPY daemon/ daemon/
 COPY config/ config/

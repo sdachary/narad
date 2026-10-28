@@ -10,6 +10,7 @@ import daemon.db as db
 import daemon.notion as notion
 import daemon.orchestrator as orchestrator
 import daemon.telegram as tg
+import daemon.webui as webui
 
 logging.basicConfig(level=os.environ.get("NARAD_LOG_LEVEL", "info").upper(),
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -80,6 +81,7 @@ async def run():
     conn = db.open_db()
     pause = {"paused": False}
     async with httpx.AsyncClient() as client:
+        webui.start_webui(conn, pause)
         await tg.send(client, "narad up")
         await asyncio.gather(main_loop(client, conn, pause),
                              telegram_loop(client, conn, pause))

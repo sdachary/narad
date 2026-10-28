@@ -29,7 +29,8 @@ def _build_prompt(status: str, page: dict) -> str:
         flow = (cfg.ROOT / "workflows" / filename).read_text()
     except OSError:
         flow = f"Task: {{title}}\n{status} flow file missing - execute directly."
-    return flow.replace("{title}", page["title"]).replace("{id}", page["id"])
+    return (flow.replace("{title}", page["title"]).replace("{id}", page["id"])
+            .replace("{desc}", page.get("desc", "")))
 
 
 async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
@@ -43,10 +44,18 @@ async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
             await tg.send(client, f"plan for To Do: {page['title']}\n\n{plan[:3000]}")
             db.finish_run(conn, run_id, "planned", plan[:800])
             return
-        out = await executor.hybrid_run(_build_prompt(status, page))
+        repo_url = executor.extract_repo(page.get("desc", ""))
+        if not repo_url:
+            await tg.send(client, f"cannot start {page['title']}: no repo link in the card "
+                                  "description (add `https://github.com/<org>/<repo>.git` or `sdachary/x`)")
+            db.finish_run(conn, run_id, "blocked:no-repo", page.get("desc", "")[:300])
+            return
+        repo_path = await asyncio.get_event_loop().run_in_executor(
+            None, executor.ensure_repo, repo_url)
+        out = await executor.hybrid_run(_build_prompt(status, page), cwd=repo_path)
         verify = await executor.hybrid_run(
             "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
-            "summarize pass/fail tersely.", model=cfg.CFG["model_scout"])
+            "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=repo_path)
         report = selfimprove.make_review_report(run_id, page["title"], verify)
         approval_id = db.add_approval(conn, page["id"], "complete_task", report)
         await tg.send(client, f"{report}\n\napproval id: {approval_id}")

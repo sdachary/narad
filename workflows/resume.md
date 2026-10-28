@@ -1,5 +1,8 @@
 # RESUME WORKFLOW (status: In Progress)
 
+Card: {title} ({id})
+Card description / remaining work: {desc}
+
 You are resuming {title} (card {id}).
 
 1. `git status` + `git log --oneline -10` first: figure out exactly where the previous session stopped.

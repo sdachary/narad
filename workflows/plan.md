@@ -1,5 +1,8 @@
 # PLAN WORKFLOW (status: To Do)
 
+Card: {title} ({id})
+Card description: {desc}
+
 You are planning {title} (card {id}). Do NOT implement anything.
 
 1. State the goal in one line.

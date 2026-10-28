@@ -28,7 +28,9 @@ async def fetch_open_tasks(client: httpx.AsyncClient) -> list[dict]:
         title = "".join(t.get("plain_text", "")
                         for t in props.get("Name", {}).get("title", []))
         status = (props.get("Status", {}).get("select") or {}).get("name", "")
-        out.append({"id": page["id"], "title": title, "status": status})
+        desc = "".join(t.get("plain_text", "")
+                       for t in props.get("Description", {}).get("rich_text", []))
+        out.append({"id": page["id"], "title": title, "status": status, "desc": desc})
     return out
 
 
