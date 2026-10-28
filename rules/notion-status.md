@@ -1,16 +1,18 @@
 # NOTION STATUS RULESET
 
 DB: 3d058aef-cf9d-80b2-b5f9-ff85f3c1a526
+data_source: 3d058aef-cf9d-8014-b60d-000ba7a410c3
 
-## MAPPING
-| Status | Mode | Intent |
-| --- | --- | --- |
-| To Do | DIALOGUE | Clarify goal+plan+AC only. Don't code. Lock then execute. |
-| Active | EXECUTE | Go now. Follow checklist strictly. |
-| In Progress | RESUME | Git diff + comments first. Finish remaining only. |
-| Blocked | GUARD | Don't proceed. Ask for unblock or switch task. |
-| Done | GUARD | Read-only. Only act on explicit "reopen". |
-| Cancelled | GUARD | Ignore unless explicitly told. |
+## Priority (machine copy in config/narad.json: status_priority)
+1. **In Progress** -> resume: read git status/diff/log + comments + checklist; finish remaining items only
+2. **Active** -> execute immediately with full context from the card
+3. **To Do** -> plan + clarify ONLY critical gaps on Telegram (scout model); do NOT self-start
 
-## EXTRACTION
-Always fetch: title, status, priority, assignee, checklist, description, comments (last 3), relations.
+## Transitions
+- Running: card is marked In Progress when picked up
+- Done: only via Telegram `/approve <id>` on the review report (approvals table)
+- Done/Blocked/Cancelled: ignored unless Telegram says otherwise
+
+## Matching
+Statuses matched case-insensitively by substring (`status_priority` entries) so Notion
+select-name drift ("Not started" vs "To Do") does not break pickup.

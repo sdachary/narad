@@ -1,0 +1,46 @@
+"""Notion adapter - raw REST via httpx, no SDK."""
+import httpx
+
+import daemon.config as cfg
+
+
+def Headers() -> dict:  # noqa: N802
+    return {
+        "Authorization": f"Bearer {cfg.NOTION_TOKEN}",
+        "Notion-Version": cfg.CFG["notion_version"],
+        "Content-Type": "application/json",
+    }
+
+
+async def fetch_open_tasks(client: httpx.AsyncClient) -> list[dict]:
+    """All pages in the ACHA Tasks data source; status filtering happens here.
+
+    Code-side filtering (not Notion filter) so the daemon survives select-name drift.
+    """
+    r = await client.post(f"https://api.notion.com/v1/data_sources/{cfg.NOTION_DS}/query",
+                          headers=Headers(), json={})
+    r.raise_for_status()
+    result = r.json()
+    # v1/fallback: some MCP-era ids route differently; body uses full HTTP data source API
+    out = []
+    for page in result.get("results", []):
+        props = page.get("properties", {})
+        title = "".join(t.get("plain_text", "")
+                        for t in props.get("Name", {}).get("title", []))
+        status = (props.get("Status", {}).get("select") or {}).get("name", "")
+        out.append({"id": page["id"], "title": title, "status": status})
+    return out
+
+
+def status_matches(want: list[str], have: str) -> bool:
+    h = have.strip().lower()
+    return any(w.lower() in h for w in want)
+
+
+async def set_status(client: httpx.AsyncClient, page_id: str, status: str) -> None:
+    r = await client.patch(f"https://api.notion.com/v1/pages/{page_id}",
+                           headers=HEADERS(),
+                           json={"properties": {"Status": {"select": {"name": status}}}})
+    if r.status_code == 400:  # select name may not exist yet -> Notion API rejects; surface it
+        raise RuntimeError(f"notion set_status {status!r}: {r.text[:200]}")
+    r.raise_for_status()

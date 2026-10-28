@@ -1,28 +1,49 @@
-# Narad
+# NARAD
 
-Narad is a Notion-status driven, hybrid, cost-zero orchestrator for OpenCode.
+Standalone, self-improving automation system. Not an agent-in-TUI - a daemon driven
+by the Notion board and commanded from Telegram, with an agentic-OS dashboard.
 
-## Philosophy
-- Commander > Driver (Tony Stark + Jarvis)
-- Objective first, discussion only when needed
-- Resume if "In Progress"
-- Execute if "Active"
-- Clarify if "To Do"
-- Hybrid (laptop + free cloud) but cost must be 0
-- Review by exception
+## How it works
 
-## Quick Start
-1. `cd ~/Work/narad && ./scripts/sync.sh`
-2. Merge `config/opencode.narad.jsonc.example` into `~/.config/opencode/opencode.jsonc`
-3. `opencode reload`
-4. In OpenCode: `/narad` or `/narad <Notion URL/title>`
-
-## Maintain
-```bash
-git -C ~/Work/narad remote add origin <your-repo-url>
-git -C ~/Work/narad branch -M main
-git -C ~/Work/narad push -u origin main
+```
+Notion (ACHA Tasks) --poll--> orchestrator --> opencode executor (free models only)
+                                   |                       |
+                             Telegram reports/approvals <--+
+                                   |
+                        sqlite (runs/approvals/events) + lessons.jsonl (self-learning)
 ```
 
-## Guardrails
-See `rules/guardrails.md`, `rules/cost-policy.md`, `rules/notion-status.md`
+- **Board-driven**: In Progress -> resume, Active -> execute, To Do -> plan/clarify (see `rules/notion-status.md`)
+- **Telegram-first**: reports, plans, review diffs, approvals (`/approve <id>`), `/pause` `/resume` `/status`
+- **Self-improving**: every run ends in `memory/lessons.jsonl`; rule/config changes go through Telegram-diff approval
+- **Cost-zero enforced**: free-allowlist gate fails closed (`daemon/config.py::cost_gate`)
+- **Harbored**: rootless-friendly Containerfile; deployed on oradev via `acharylab-infrastructure/compose/oradev/narad/`
+
+## Layout
+
+```
+daemon/   main loop, orchestrator, notion/telegram/executor adapters, sqlite
+config/   narad.json - status priority, model allowlist (machine-readable)
+rules/    guardrails.md, cost-policy.md, notion-status.md (the contract)
+workflows/{execute,resume,plan}.md - prompt templates per status
+web/      dashboard (v1 spine: SSE feed + queue)
+memory/   RUNTIME ONLY (gitignored): lessons.jsonl, sqlite state
+```
+
+## Run locally
+
+```bash
+cp .env.example .env   # fill tokens
+python3 -m daemon.main
+```
+
+## Migrate/move machines
+
+State lives in `/data` (sqlite + memory) outside git. On a new VM:
+`git clone` this repo + `acharylab-infrastructure` compose entry + restore
+`/opt/narad` from the oradev backup repo. See infra repo README for the full path.
+
+## Secrets
+
+Never committed. Deployed as `/opt/narad/.env` (root 600) per the pihole pattern;
+opencode auth.json provided via `/opt/narad/install-auth.sh` in the container.
