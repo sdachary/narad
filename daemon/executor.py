@@ -32,10 +32,12 @@ def ensure_repo(url: str) -> str:
 async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: str = None) -> str:
     model = model or cfg.CFG["model_primary"]
     cfg.cost_gate(model)  # fail closed before touching opencode
+    cwd = cwd or str(cfg.WORK_DIR)
+    env = {**os.environ, "PWD": cwd}  # bun/opencode trusts $PWD over getcwd
     cmd = [cfg.OPENCODE_BIN, "run", "-m", model, prompt]
     proc = await asyncio.create_subprocess_exec(
-        *cmd, cwd=cwd or str(cfg.WORK_DIR), stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE, start_new_session=True)
+        *cmd, cwd=cwd, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except (asyncio.TimeoutError, FileNotFoundError):
