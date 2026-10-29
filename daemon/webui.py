@@ -1,5 +1,6 @@
-"""Dashboard spine: stdlib http.server thread serving / + /api/state (2s client polling).
-SSE + node graph + Framer Motion reload comes later on this same endpoint contract."""
+"""Dashboard: stdlib http.server; SSE (/api/stream) push of snapshot changes with
+/api/state polling fallback. Client renders keyed rows incrementally - data changes
+animate in, the page never blanks or reshuffles. /api/state contract unchanged."""
 import json
 import logging
 import threading
@@ -13,78 +14,271 @@ STATE = {}  # refreshed by main loop each cycle
 
 def snapshot(conn) -> dict:
     runs = [dict(r) for r in conn.execute(
-        "SELECT id, title, status_in, started, finished, outcome FROM runs ORDER BY id DESC LIMIT 12")]
-    for r in runs:
-        r["age"] = (r["started"] and f'{r["started"]:.0f}') or None
-    events = [dict(e) for e in conn.execute("SELECT ts, kind, text FROM events ORDER BY ts DESC LIMIT 25")]
+        "SELECT id, title, status_in, started, finished, outcome FROM runs ORDER BY id DESC LIMIT 15")]
+    events = [dict(e) for e in conn.execute("SELECT ts, kind, text FROM events ORDER BY ts DESC LIMIT 40")]
     return {"runs": runs, "events": events, "paused": STATE.get("paused", False),
-            "poll_seconds": cfg.POLL_SECONDS, "ts": STATE.get("ts", 0)}
+            "poll_seconds": cfg.POLL_SECONDS, "ts": STATE.get("ts", 0),
+            "cycle": {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}}
 
 
-PAGE = """<!doctype html><html><head><meta charset=utf-8><title>narad</title>
-<script src=https://cdn.tailwindcss.com></script>
-<style>body{background:#0a0e14;color:#aebac8;font-family:ui-monospace,monospace}
-.dot{width:10px;height:10px;border-radius:50%;box-shadow:0 0 12px #34d399;}
-.pulse{animation:p 2s infinite}@keyframes p{0%,100%{opacity:.4}50%{opacity:1}}
-.card{background:#111823;border:1px solid #1d2838;border-radius:10px}</style></head>
-<body class="p-6 max-w-5xl mx-auto">
-<div class="flex items-center gap-3 mb-6">
-  <div id="dot" class="dot pulse"></div>
-  <h1 class="text-lg tracking-widest">N A R A D</h1>
-  <span id="paused" class="text-xs ml-2"></span>
-  <span class="text-xs text-slate-500 ml-auto" id="ts">cost: $0.00</span>
-</div>
-<div id="cur" class="card p-4 mb-6 text-sm"></div>
-<h2 class="text-xs tracking-widest text-slate-500 mb-2">RUNS</h2>
-<div id="runs" class="space-y-2 mb-8 text-sm"></div>
-<h2 class="text-xs tracking-widest text-slate-500 mb-2">EVENT STREAM</h2>
-<div id="events" class="card p-4 text-xs space-y-1"></div>
-<script>
-async function tick(){
-  try{
-    const s = await (await fetch("/api/state")).json();
-    const dot=document.getElementById("dot");
-    dot.style.background=s.paused?"#f59e0b":"#34d399";
-    document.getElementById("paused").textContent=s.paused?"PAUSED":"ACTIVE";
-    document.getElementById("ts").textContent=new Date(s.ts*1000).toLocaleTimeString();
-    const running=s.runs.filter(r=>!r.finished);
-    document.getElementById("cur").textContent=running[0]?
-      ("RUNNING #"+running[0].id+" "+running[0].title+" ["+running[0].status_in+"]"):"IDLE — waiting for board";
-    document.getElementById("runs").innerHTML=s.runs.map(r=>{
-      const c=r.finished?(r.outcome&&r.outcome.startsWith("ok")?"#34d399":r.outcome&&r.outcome.startsWith("planned")?"#60a5fa":"#f87171"):"#f59e0b";
-      return `<div class="card p-2 flex gap-3"><span style="color:${c}">●</span>
-      <span class="flex-1 truncate">${r.title||"(no title)"} <span class="text-slate-500">[${r.status_in}]</span></span>
-      <span class="text-xs text-slate-400">${String(r.outcome||"running").slice(0,40)}</span></div>`}).join("");
-    document.getElementById("events").innerHTML=s.events.map(e=>
-      `<div><span class="text-slate-600">${new Date(e.ts*1000).toLocaleTimeString()}</span> <span class="text-slate-300">${e.kind}</span> ${e.text}</div>`).join("")
-      || "<div class=text-slate-600>(quiet)</div>";
-  }catch(e){ dot.style.background="#f87171" }
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>narad</title>
+<style>
+:root{
+  --bg:#0f1412; --panel:#141a17; --line:#232b26; --line-strong:#313a34;
+  --fg:#e8e3d8; --muted:#9aa69a; --faint:#6d7a6e;
+  --ok:#7fb591; --err:#c96a6a; --run:#d9a441; --info:#7fa7c9;
+  --selection:rgba(217,164,65,.28); --focus:#d9a441;
+  --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
 }
-tick(); setInterval(tick,2000);
-</script></body></html>"""
+*{margin:0;box-sizing:border-box}
+::selection{background:var(--selection)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:5px;border:2px solid var(--bg)}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:2px}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font:400 13.5px/1.55 var(--sans);
+  max-width:860px;margin:0 auto;padding:28px 24px 64px;}
+.wrap{max-width:none}
+a{color:var(--info)}
+
+/* header */
+header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
+.word{font:600 15px/1 var(--mono);letter-spacing:.01em}
+.idledot{width:7px;height:7px;border-radius:50%;flex:none}
+.led-run{background:var(--run);box-shadow:0 0 6px rgba(217,164,65,.55);animation:pulse 1.6s ease-in-out infinite}
+.led-idle{background:var(--ok);opacity:.7}
+.led-pause{background:var(--info);opacity:.8}
+.led-dead{background:var(--err)}
+@keyframes pulse{0%,100%{opacity:.45}50%{opacity:1}}
+.status{font:500 11.5px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.conn{margin-left:auto;font:400 11.5px var(--mono);color:var(--faint);display:flex;gap:14px;white-space:nowrap}
+.conn b{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.conn{display:none}}
+
+/* degraded banner */
+.banner{display:none;position:fixed;left:0;right:0;top:0;height:2px;background:var(--err);
+  z-index:5}
+.banner.show{display:block}
+.banner span{display:block;position:sticky;top:0;margin-left:auto;max-width:860px;padding:6px 24px;
+  font:500 11.5px var(--mono);color:var(--err)}
+
+/* current */
+.current{border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  padding:18px 20px;margin-bottom:40px;position:relative;overflow:hidden}
+.current.idle{color:var(--muted)}
+.bar{position:absolute;left:0;top:0;height:1px;width:40%;background:var(--run);
+  box-shadow:0 0 8px rgba(217,164,65,.4)}
+.current.running .bar{animation:sweep 2.2s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes sweep{0%{left:-40%}100%{left:100%}}
+.cur-title{font-size:14.5px;font-weight:550}
+.cur-meta{margin-top:5px;font:400 11.5px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.cur-idle{font:400 12px var(--mono)}
+
+/* sections */
+h2{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);
+  margin-bottom:2px}
+section{margin-bottom:44px}
+/* more space above heading than below its content's sibling rows */
+.rows{border-top:1px solid var(--line)}
+
+/* run rows: flat log, hairline-separated, not cards */
+.run{display:flex;align-items:baseline;gap:14px;padding:11px 2px;border-bottom:1px solid var(--line)}
+.run .dot{width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
+.run .title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run .link{color:var(--muted);font:400 12px var(--mono);flex:none}
+.run .outcome{font:400 12px var(--mono);color:var(--muted);flex:none;max-width:34%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.c-ok{background:var(--ok)}.c-err{background:var(--err)}.c-run{background:var(--run)}
+.c-info{background:var(--info)}.c-na{background:var(--faint)}
+.live-run{animation:arrive .35s ease-out both}
+@keyframes arrive{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* event log */
+.ev{display:flex;gap:12px;padding:7px 2px;border-bottom:1px solid var(--line);
+  font:400 12.5px/1.5 var(--mono)}
+.ev .t{color:var(--faint);flex:none;font-variant-numeric:tabular-nums}
+.ev .k{flex:none;font-weight:500;min-width:74px;text-align:right}
+.ev .x{color:var(--muted);min-width:0;word-break:break-word}
+.ev .x b{color:var(--fg);font-weight:500}
+.k-board{color:var(--info)}.k-run{color:var(--run)}.k-tg{color:var(--ok)}
+.k-approve{color:var(--ok)}.k-err{color:var(--err)}.k-other{color:var(--muted)}
+
+.empty{padding:18px 2px;color:var(--faint);font:400 12px var(--mono)}
+
+@media (prefers-reduced-motion:reduce){
+  .led-run,.current.running .bar,.live-run,.arrive{animation:none}
+}
+</style>
+<script>
+"use strict";
+let es=null, pollTimer=null, degraded=false;
+const runsBox=document.getElementById("runs"), evBox=document.getElementById("events"),
+  cur=document.getElementById("current"), led=document.getElementById("led"),
+  stEl=document.getElementById("status"), connEl=document.getElementById("conn");
+
+function fmtAgo(ts){ if(!ts) return ""; const s=Math.max(0,(Date.now()/1000)-ts);
+  if(s<60) return Math.floor(s)+"s"; if(s<3600) return Math.floor(s/60)+"m";
+  if(s<86400) return Math.floor(s/3600)+"h"; return Math.floor(s/86400)+"d"; }
+function fmtDur(a,b){ if(!a) return ""; const s=Math.floor((b||Date.now()/1000)-a);
+  if(s<60) return s+"s"; if(s<3600) return Math.floor(s/60)+"m"+("0"+(s%60)).slice(-2)+"s";
+  return Math.floor(s/3600)+"h"+("0"+Math.floor(s%3600/60)).slice(-2)+"m"; }
+function cls(o){ if(!o) return "c-run"; if(o.startsWith("ok"))return"c-ok";
+  if(o.startsWith("planned")||o.startsWith("blocked"))return"c-info"; return"c-err"; }
+function now(){ return new Date().toLocaleTimeString([], {hour12:false}); }
+
+/* header clock keeps the page alive between pushes */
+setInterval(()=>{ const el=document.getElementById("clock"); if(el) el.textContent=now(); },1000);
+
+function renderState(s){
+  // header identity
+  led.className="idledot "+(s.paused?"led-pause":s.runs.some(r=>!r.finished)?"led-run":"led-idle");
+  stEl.textContent=s.paused?"paused":s.runs.some(r=>!r.finished)?"working":"idle";
+
+  const running=s.runs.filter(r=>!r.finished)[0];
+  if(running){
+    cur.classList.add("running");cur.classList.remove("idle");
+    cur.querySelector(".cur-title").textContent=running.title||"(no title)";
+    document.getElementById("curMeta").textContent="#"+running.id+" · "+running.status_in
+      +" · run "+fmtDur(running.started,null)+" so far";
+  } else {
+    cur.classList.remove("running");cur.classList.add("idle");
+    cur.querySelector(".cur-title").textContent="Waiting on the board";
+    document.getElementById("curMeta").textContent="polling every "+s.poll_seconds+"s";
+  }
+
+  // runs: keyed rows, append/preorder only - no full innerHTML wipe
+  const seen=new Set();
+  for(const r of s.runs){
+    seen.add(String(r.id));
+    let row=document.querySelector('[data-run="'+r.id+'"]');
+    if(!row){
+      row=document.createElement("div");row.className="run live-run";row.dataset.run=r.id;
+      row.innerHTML='<span class="dot"></span><span class="title"></span><span class="link"></span><span class="outcome"></span>';
+      const first=runsBox.firstElementChild;
+      first?runsBox.insertBefore(row,first):runsBox.appendChild(row);
+    }
+    row.children[0].className="dot "+cls(r.outcome||"0");
+    row.children[1].textContent=r.title||"(no title)";
+    row.children[2].textContent="@"+r.status_in;
+    row.children[3].textContent=r.finished?fmtDur(r.started,r.finished):fmtDur(r.started,null)+" ·";
+    row.children[3].classList.toggle("c-run",!r.finished);
+  }
+  for(const row of [...runsBox.children]) if(!seen.has(row.dataset.run)) row.remove();
+
+  // events: keyed by ts, newest on top
+  const eseen=new Set();
+  for(const e of s.events){
+    const k=String(e.ts)+"|"+e.kind; eseen.add(k);
+    let row=document.querySelector('[data-ev="'+CSS.escape(k)+'"]');
+    if(!row){
+      row=document.createElement("div");row.className="ev live-run";row.dataset.ev=k;
+      row.innerHTML='<span class="t"></span><span class="k"></span><span class="x"></span>';
+      const first=evBox.firstElementChild;
+      first?evBox.insertBefore(row,first):evBox.appendChild(row);
+    }
+    row.children[0].textContent=String(now(e.ts*1000))||fmtAgo(e.ts)+" ago";
+    row.children[1].textContent=e.kind;
+    row.children[1].className="k "+(e.kind.startsWith("board")?"k-board":e.kind.startsWith("run")?"k-run"
+      :e.kind.startsWith("error")?"k-err":e.kind.includes("tg")||e.kind.includes("approve")?"k-tg":"k-other");
+    row.children[2].textContent=e.text;
+  }
+  for(const row of [...evBox.children]) if(!eseen.has(row.dataset.ev.replace(/^data-ev="|"/g,""))) row.remove();
+
+  if(!s.runs.length) runsBox.innerHTML='<div class="empty">No runs yet - the board is quiet.</div>';
+  if(!s.events.length) evBox.innerHTML='<div class="empty">Quiet since start.</div>';
+}
+
+function onState(s){
+  if(degraded){ degraded=false; document.getElementById("banner").classList.remove("show"); }
+  renderState(s);
+}
+
+function connect(){
+  if(es) es.close();
+  es=new EventSource("/api/stream");
+  es.addEventListener("state",ev=>onState(JSON.parse(ev.data)));
+  es.onerror=()=>{ if(!degraded){degraded=true;document.getElementById("banner").classList.add("show");}
+    if(!pollTimer) pollTimer=setInterval(async()=>{
+      try{ onState(await (await fetch("/api/state")).json()); }catch(e){}
+    },4000); };
+  es.onopen=()=>{ if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
+    degraded=false;document.getElementById("banner").classList.remove("show"); };
+}
+connect();
+</script></head>
+<body>
+<div id="banner"><span>connection lost - retrying</span></div>
+<header>
+  <span class="word">narad</span>
+  <span id="led" class="idledot led-dead"></span>
+  <span id="status" class="status">connecting</span>
+  <span class="conn" id="conn"><b id="clock"></b></span>
+</header>
+
+<div id="current" class="current idle">
+  <div class="bar"></div>
+  <div class="cur-title">Connecting</div>
+  <div class="cur-meta" id="curMeta"></div>
+</div>
+
+<section>
+  <h2>Runs</h2>
+  <div id="runs" class="rows"></div>
+</section>
+
+<section>
+  <h2>Event log</h2>
+  <div id="events" class="rows"></div>
+</section>
+</body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, ctype, body: bytes):
+    def _send(self, code, ctype, body: bytes, extra=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802
-        if self.path.startswith("/api/state"):
+        if self.path.startswith("/api/stream"):
+            self._stream()
+        elif self.path.startswith("/api/state"):
             try:
                 body = json.dumps(self.db_state()).encode()
                 self._send(200, "application/json", body)
-            except Exception as e:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 log.exception("state error")
-                self._send(500, "application/json", json.dumps({"error": str(e)}).encode())
+                self._send(500, "application/json", b'{"error":"state error"}')
         else:
             self._send(200, "text/html; charset=utf-8", PAGE.encode())
 
+    def _stream(self):
+        last = None
+        try:
+            self._send(200, "text/event-stream",
+                       b"", {"Cache-Control": "no-cache"})
+            while True:  # ponytail: 1 client, sqlite scan of ~55 rows per tick is fine
+                snap = json.dumps(self.db_state())
+                if snap != last:
+                    last = snap
+                    self.wfile.write(f"event: state\ndata: {snap}\n\n".encode())
+                    self.wfile.flush()
+                import time
+                time.sleep(1)
+        except Exception:  # noqa: BLE001 - disconnect: just end the handler thread
+            return
+
     def db_state(self):
         return self.server.db_state()  # type: ignore[attr-defined]
+
     def log_message(self, *a):  # silence per-request noise
         return
 
@@ -95,9 +289,11 @@ def start_webui(conn, state) -> None:
 
     def loop():
         def get_state():
+            import time
             snap = snapshot(conn)
             snap["paused"] = state["paused"]
-            snap["ts"] = __import__("time").time()
+            snap["ts"] = time.time()
+            snap["cycle"] = {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}
             return snap
         srv.db_state = get_state  # type: ignore[attr-defined]
         srv.serve_forever()

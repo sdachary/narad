@@ -60,22 +60,24 @@ async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None
         pushed = "no repo on record"
         if repo:
             try:
-                _git_push(repo)
-                pushed = "pushed"
+                sha = _git_push(repo)
+                pushed = f"pushed ({sha})"
             except Exception as e:  # noqa: BLE001 - push failure must not lose the approval
                 await tg.send(client, f"push failed for {repo}: {e}", chat_id=chat)
                 pushed = "NOT pushed"
+            log.info("approval %s: push for %s -> %s", row["id"], repo, pushed)
         async with httpx.AsyncClient() as http:
             await notion.set_status(http, row["notion_id"], cfg.CFG["status_done"])
-        await tg.send(client, f"approved: {title} - card Done, work {pushed}", chat_id=chat)
+            await tg.send(client, f"approved: {title} - card Done, work {pushed}", chat_id=chat)
         return
     await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
 
 
-def _git_push(repo: str) -> None:
+def _git_push(repo: str) -> str:
     msg = "narad: apply approved run"
-    for cmd in (["git", "add", "-A"],
-                ["git", "commit", "-q", "-m", msg],
+    id_args = ["-c", "user.name=narad", "-c", "user.email=sdachary@gmail.com"]
+    for cmd in (["git", *id_args, "add", "-A"],
+                ["git", *id_args, "commit", "-q", "-m", msg],
                 ["git", "push", "-q"]):
         r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=120)
         if r.returncode != 0:
@@ -83,6 +85,9 @@ def _git_push(repo: str) -> None:
             if "nothing to commit" in r.stdout + r.stderr:
                 continue
             raise RuntimeError(r.stderr.strip()[-300:])
+    r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
+                       capture_output=True, text=True, timeout=30)
+    return r.stdout.strip() or "unknown-sha"
 
 
 async def main_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
