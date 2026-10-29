@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import subprocess
 import time
 
 import httpx
@@ -53,9 +54,35 @@ async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None
         return
     db.resolve_approval(conn, row["id"], state)
     if state == "approved":
+        title = (conn.execute("SELECT title FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
+                              (row["notion_id"],)).fetchone() or {"title": None})["title"]
+        repo = db.last_run_repo(conn, row["notion_id"])
+        pushed = "no repo on record"
+        if repo:
+            try:
+                _git_push(repo)
+                pushed = "pushed"
+            except Exception as e:  # noqa: BLE001 - push failure must not lose the approval
+                await tg.send(client, f"push failed for {repo}: {e}", chat_id=chat)
+                pushed = "NOT pushed"
         async with httpx.AsyncClient() as http:
             await notion.set_status(http, row["notion_id"], cfg.CFG["status_done"])
+        await tg.send(client, f"approved: {title} - card Done, work {pushed}", chat_id=chat)
+        return
     await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
+
+
+def _git_push(repo: str) -> None:
+    msg = "narad: apply approved run"
+    for cmd in (["git", "add", "-A"],
+                ["git", "commit", "-q", "-m", msg],
+                ["git", "push", "-q"]):
+        r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            # ponytail: commit may fail with 'nothing to commit' - that's success
+            if "nothing to commit" in r.stdout + r.stderr:
+                continue
+            raise RuntimeError(r.stderr.strip()[-300:])
 
 
 async def main_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:

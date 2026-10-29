@@ -8,7 +8,7 @@ import daemon.config as cfg
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, notion_id TEXT, title TEXT, status_in TEXT,
-  started REAL, finished REAL, outcome TEXT, notes TEXT);
+  started REAL, finished REAL, outcome TEXT, notes TEXT, repo TEXT);
 CREATE TABLE IF NOT EXISTS approvals(
   id INTEGER PRIMARY KEY AUTOINCREMENT, notion_id TEXT, action TEXT,
   detail TEXT, state TEXT DEFAULT 'pending', created REAL);
@@ -21,6 +21,10 @@ def open_db() -> sqlite3.Connection:
     conn = sqlite3.connect(cfg.DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    try:  # dbs created before runs.repo existed
+        conn.execute("ALTER TABLE runs ADD COLUMN repo TEXT")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -29,11 +33,17 @@ def log_event(conn: sqlite3.Connection, kind: str, text: str) -> None:
     conn.commit()
 
 
-def start_run(conn, notion_id, title, status_in) -> int:
-    conn.execute("INSERT INTO runs (notion_id,title,status_in,started) VALUES (?,?,?,?)",
-                 (notion_id, title, status_in, time.time()))
+def start_run(conn, notion_id, title, status_in, repo=None) -> int:
+    conn.execute("INSERT INTO runs (notion_id,title,status_in,started,repo) VALUES (?,?,?,?,?)",
+                 (notion_id, title, status_in, time.time(), repo))
     conn.commit()
     return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def last_run_repo(conn, notion_id):
+    r = conn.execute("SELECT repo FROM runs WHERE notion_id=? AND repo IS NOT NULL "
+                     "ORDER BY id DESC LIMIT 1", (notion_id,)).fetchone()
+    return r["repo"] if r else None
 
 
 def finish_run(conn, run_id, outcome, notes=""):

@@ -48,7 +48,7 @@ def _build_prompt(status: str, page: dict) -> str:
 
 async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
     status = page["status"]
-    run_id = db.start_run(conn, page["id"], page["title"], status)
+    run_id = db.start_run(conn, page["id"], page["title"], status, repo=None)
     await tg.send(client, f"pick up [{status}]: {page['title']} (run {run_id})")
     try:
         if notion.status_matches(["to do"], status):
@@ -65,6 +65,7 @@ async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
             return
         repo_path = await asyncio.get_event_loop().run_in_executor(
             None, executor.ensure_repo, repo_url)
+        conn.execute("UPDATE runs SET repo=? WHERE id=?", (repo_path, run_id)); conn.commit()
         out = await executor.hybrid_run(_build_prompt(status, page), cwd=repo_path)
         verify = await executor.hybrid_run(
             "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
