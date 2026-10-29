@@ -41,7 +41,7 @@ def status_matches(want: list[str], have: str) -> bool:
 
 async def set_status(client: httpx.AsyncClient, page_id: str, status: str) -> None:
     r = await client.patch(f"https://api.notion.com/v1/pages/{page_id}",
-                           headers=HEADERS(),
+                           headers=Headers(),
                            json={"properties": {"Status": {"select": {"name": status}}}})
     if r.status_code == 400:  # select name may not exist yet -> Notion API rejects; surface it
         raise RuntimeError(f"notion set_status {status!r}: {r.text[:200]}")
