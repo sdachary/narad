@@ -19,5 +19,15 @@
   ],
   "notion_version": "2026-03-11",
   "telegram_poll_timeout": 50,
-  "web_port": 8082
+  "web_port": 8082,
+  "repos": {
+    "karma": "git@github.com:sdachary/karma.git",
+    "fno": "git@github.com:sdachary/fno.git",
+    "prayog": "git@github.com:sdachary/prayog.git",
+    "vishwakarma": "git@github.com:sdachary/vishwakarma.git",
+    "narad": "git@github.com:sdachary/narad.git",
+    "sampada": "git@github.com:sdachary/sampada.git",
+    "udhyam": "git@github.com:sdachary/udhyam.git",
+    "portfolio": "git@github.com:sdachary/portfolio.git"
+  }
 }

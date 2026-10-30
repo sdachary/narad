@@ -11,6 +11,7 @@
 - Free-allowlist gate before every opencode run
 - Verify (lint/tests) after changes; verification output ships with the review report
 - One task at a time; priority In Progress > Active > To Do
+- Pushes (single or multi-repo runs, every recorded work path) only after owner approval - restated: never without a Telegram approval, unchanged
 - Report on Telegram before starting a run and after every completion/failure
 - Ask via approval for anything irreversible
 

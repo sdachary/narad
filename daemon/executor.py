@@ -7,16 +7,48 @@ import subprocess
 
 import daemon.config as cfg
 
-REPO_RE = re.compile(r"(?:git@[\w.-]+[:/]|https://[\w.-]+/)[\w./-]+?\.git\b")
+REPO_LINE_RE = re.compile(r"(?m)^\s*Repo:\s*(\S.*)$")
 
 
-def extract_repo(desc: str) -> str | None:
-    m = REPO_RE.search(desc or "")
-    if m:
-        return m.group(0)
-    # shorthand like "repo sdachary/narad" or bare org/name in description
-    m = re.search(r"\b(sdachary/[\w-]+)\b", desc or "")
-    return f"git@github.com:{m.group(1)}.git" if m else None
+def registry() -> dict[str, str]:
+    """Work-area name -> ssh remote, seeded in config/narad.json from this repo's own origin."""
+    return cfg.CFG.get("repos") or {}
+
+
+def _work_area(repo_line: str) -> str | None:
+    """'Repo:' line value -> registry key. Accepts the bare name or a git url whose
+    basename is a registry key. Unknown targets are ignored (registry is the map)."""
+    v = repo_line.strip()
+    if v in registry():
+        return v
+    base = v.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1]
+    return base if base in registry() else None
+
+
+def resolve_repos(title: str, desc: str) -> list[str]:
+    """Ordered, deduped work-areas for a task.
+    'Repo:' lines are authoritative: when any resolves, registry-looking prose in
+    title/text is ignored (cards cite sibling crates in passing all the time).
+    Without one, fall back to registry keys named in title or text (word boundary)."""
+    areas: list[str] = []
+    seen: set[str] = set()
+    for m in REPO_LINE_RE.finditer(desc or ""):
+        k = _work_area(m.group(1))
+        if k and k not in seen:
+            seen.add(k)
+            areas.append(k)
+    if areas:
+        return areas
+    text = f"{title or ''}\n{desc or ''}"
+    for k in registry():
+        if k not in seen and re.search(rf"\b{re.escape(k)}\b", text):
+            seen.add(k)
+            areas.append(k)
+    return areas
+
+
+def repo_url(work_area: str) -> str:
+    return registry()[work_area]
 
 
 def ensure_repo(url: str) -> str:

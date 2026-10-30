@@ -9,6 +9,7 @@ import httpx
 
 import daemon.config as cfg
 import daemon.db as db
+import daemon.intent as intent
 import daemon.notion as notion
 import daemon.orchestrator as orchestrator
 import daemon.telegram as tg
@@ -41,6 +42,16 @@ async def telegram_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
                     await resolve(client, conn, command.split()[1], u["chat"], "approved")
                 elif command.startswith("/reject "):
                     await resolve(client, conn, command.split()[1], u["chat"], "rejected")
+                elif not command.startswith("/"):
+                    # free-text owner message: free-model intent, fail closed to status
+                    parsed = await intent.intent(client, conn, u["chat"], u["text"], pause)
+                    if parsed:
+                        await intent.dispatch(parsed, client, conn, u["chat"], pause, resolve)
+                    else:
+                        ours = conn.execute(
+                            "SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
+                        await tg.send(client, f"narad alive. paused={pause['paused']}. "
+                                              f"completed={ours}", chat_id=u["chat"])
         except Exception as e:  # noqa: BLE001 - DNS blips / API hiccups must not kill the daemon
             log.warning("telegram loop error: %s", e)
             await asyncio.sleep(5)
@@ -74,20 +85,25 @@ async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None
 
 
 def _git_push(repo: str) -> str:
+    """repo is runs.repo: comma-joined work paths (one task may touch several)."""
     msg = "narad: apply approved run"
     id_args = ["-c", "user.name=narad", "-c", "user.email=sdachary@gmail.com"]
-    for cmd in (["git", *id_args, "add", "-A"],
-                ["git", *id_args, "commit", "-q", "-m", msg],
-                ["git", "push", "-q"]):
-        r = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=120)
-        if r.returncode != 0:
-            # ponytail: commit may fail with 'nothing to commit' - that's success
-            if "nothing to commit" in r.stdout + r.stderr:
-                continue
-            raise RuntimeError(r.stderr.strip()[-300:])
-    r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo,
-                       capture_output=True, text=True, timeout=30)
-    return r.stdout.strip() or "unknown-sha"
+    shas = []
+    for path in [p for p in repo.split(",") if p]:
+        for cmd in (["git", *id_args, "add", "-A"],
+                    ["git", *id_args, "commit", "-q", "-m", msg],
+                    ["git", "push", "-q"]):
+            r = subprocess.run(cmd, cwd=path, capture_output=True, text=True, timeout=120)
+            if r.returncode != 0:
+                # ponytail: commit may fail with 'nothing to commit' - that's success
+                if "nothing to commit" in r.stdout + r.stderr:
+                    continue
+                raise RuntimeError(f"{path}: {r.stderr.strip()[-300:]}")
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=path,
+                           capture_output=True, text=True, timeout=30)
+        sha = r.stdout.strip() or "unknown-sha"
+        shas.append(f"{os.path.basename(path)}@{sha}")
+    return ",".join(shas) or "unknown-sha"
 
 
 async def main_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
