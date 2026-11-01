@@ -263,29 +263,41 @@ class Handler(BaseHTTPRequestHandler):
     def _stream(self):
         import time
 
+        # SSE needs framing: stdlib defaults to HTTP/1.0 (no Content-Length on a
+        # never-ending response) -> caddy/Cloudflare buffer the whole "body"
+        # until the handler ends, so the browser never sees the 200 + type and
+        # the UI sits in Connecting. Chunked HTTP/1.1 makes each write
+        # immediately relayable end to end.
+        self.protocol_version = "HTTP/1.1"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+
+        def chunk(data: bytes) -> None:
+            self.wfile.write(hex(len(data))[2:].encode() + b"\r\n" + data + b"\r\n")
+
         last = None
         try:
-            self._send(200, "text/event-stream",
-                       b"", {"Cache-Control": "no-cache"})
-            # headers only flush on first write; the retry+ping IS that write
-            self.wfile.write(b"retry: 3000\n\n")  # client reconnects fast on drop
+            chunk(b"retry: 3000\n\n")  # client reconnects fast after a drop
             self.wfile.flush()
             last_ping = time.time()
             while True:  # ponytail: 1 client, sqlite scan of ~55 rows per tick is fine
                 snap = json.dumps(self.db_state())
                 if snap != last:
                     last = snap
-                    self.wfile.write(f"event: state\ndata: {snap}\n\n".encode())
-                    self.wfile.flush()
-                    last_ping = time.time()
+                    chunk(f"event: state\ndata: {snap}\n\n".encode())
                 elif time.time() - last_ping > 15:
-                    # SSE comment = keepalive: Cloudflare (~100s) and caddy kill
-                    # silent idle connections; a comment is ignored by EventSource
-                    self.wfile.write(b": ping\n\n")
-                    self.wfile.flush()
+                    chunk(b": ping\n\n")  # SSE comment keepalive (CF ~100s idle cut)
                     last_ping = time.time()
+                self.wfile.flush()
                 time.sleep(1)
-        except Exception:  # noqa: BLE001 - disconnect: just end the handler thread
+        except Exception:  # noqa: BLE001 - disconnect: end the handler thread
+            try:
+                chunk(b"")  # terminal chunk so caddy closes the relay
+            except Exception:  # noqa: BLE001 - peer already gone
+                pass
             return
 
     def db_state(self):
