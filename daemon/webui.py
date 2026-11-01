@@ -261,17 +261,29 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "text/html; charset=utf-8", PAGE.encode())
 
     def _stream(self):
+        import time
+
         last = None
         try:
             self._send(200, "text/event-stream",
                        b"", {"Cache-Control": "no-cache"})
+            # headers only flush on first write; the retry+ping IS that write
+            self.wfile.write(b"retry: 3000\n\n")  # client reconnects fast on drop
+            self.wfile.flush()
+            last_ping = time.time()
             while True:  # ponytail: 1 client, sqlite scan of ~55 rows per tick is fine
                 snap = json.dumps(self.db_state())
                 if snap != last:
                     last = snap
                     self.wfile.write(f"event: state\ndata: {snap}\n\n".encode())
                     self.wfile.flush()
-                import time
+                    last_ping = time.time()
+                elif time.time() - last_ping > 15:
+                    # SSE comment = keepalive: Cloudflare (~100s) and caddy kill
+                    # silent idle connections; a comment is ignored by EventSource
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    last_ping = time.time()
                 time.sleep(1)
         except Exception:  # noqa: BLE001 - disconnect: just end the handler thread
             return
