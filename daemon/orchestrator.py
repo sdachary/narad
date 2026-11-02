@@ -19,7 +19,8 @@ WORKFLOWS = {  # status -> (workflow file, prompt assembled there)
 
 def pick_next(pages: list[dict], conn, cfg_priority: list[str]) -> dict | None:
     """First card matching priority that isn't completed / blocked / in error-backoff.
-    ok+planned = work done (never redo); blocked:* = data problem, reported once;
+    ok+blocked:* = terminal (never redo); planned is terminal ONLY while the card is
+    still To Do (a To Do->Active flip by the approver must re-pick for execution);
     error:* retries after a 30-min backoff - never a 60s retry storm."""
     import time
     for want in cfg_priority:
@@ -28,9 +29,13 @@ def pick_next(pages: list[dict], conn, cfg_priority: list[str]) -> dict | None:
                 last = conn.execute(
                     "SELECT started, finished, outcome FROM runs WHERE notion_id=? "
                     "ORDER BY id DESC LIMIT 1", (page["id"],)).fetchone()
-                if last and (last["finished"] is None  # run currently in flight
-                             or last["outcome"].startswith(("ok", "planned", "blocked"))
-                             or time.time() - last["started"] <= 1800):
+                terminal = last and (
+                    last["finished"] is None  # run currently in flight
+                    or last["outcome"].startswith(("ok", "blocked"))
+                    or last["outcome"].startswith("planned")
+                    and notion.status_matches(["to do"], page["status"])
+                    or time.time() - last["started"] <= 1800)
+                if terminal:
                     continue
                 return page
     return None

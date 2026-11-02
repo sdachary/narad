@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import re
 import subprocess
 import time
 
@@ -90,9 +91,22 @@ def _git_push(repo: str) -> str:
     id_args = ["-c", "user.name=narad", "-c", "user.email=sdachary@gmail.com"]
     shas = []
     for path in [p for p in repo.split(",") if p]:
-        for cmd in (["git", *id_args, "add", "-A"],
-                    ["git", *id_args, "commit", "-q", "-m", msg],
-                    ["git", "push", "-q"]):
+        # container has no SSH key -> push SSH remotes over HTTPS with the
+        # per-repo PAT (M1/K5 split: GITHUB_TOKEN_<REPO>); token goes inline
+        # per push and is never written to remote config or disk
+        name = os.path.basename(path).upper()
+        tok = os.environ.get(f"GITHUB_TOKEN_{name}")
+        push_cmd = ["git", "-C", path, "push", "-q"]
+        if tok:
+            r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
+                               capture_output=True, text=True, timeout=30)
+            url = r.stdout.strip()
+            m = re.match(r"git@github\.com:(.+)/(.+)\.git$", url)
+            if m:
+                push_cmd.append(f"https://oauth2:{tok}@github.com/{m[1]}/{m[2]}.git")
+        for cmd in (["git", "-C", path, *id_args, "add", "-A"],
+                    ["git", "-C", path, *id_args, "commit", "-q", "-m", msg],
+                    push_cmd):
             r = subprocess.run(cmd, cwd=path, capture_output=True, text=True, timeout=120)
             if r.returncode != 0:
                 # ponytail: commit may fail with 'nothing to commit' - that's success
