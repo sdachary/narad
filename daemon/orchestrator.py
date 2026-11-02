@@ -1,72 +1,62 @@
-"""Orchestrator: pick next task by status priority, execute per workflows/, report on Telegram."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import os
+import re
+import subprocess
+import time
 import asyncio
-
-import httpx
+from pathlib import Path
 
 import daemon.config as cfg
 import daemon.db as db
-import daemon.executor as executor
+import daemon.intent as intent
 import daemon.notion as notion
-import daemon.selfimprove as selfimprove
 import daemon.telegram as tg
+import daemon.webui as webui
 
-WORKFLOWS = {  # status -> (workflow file, prompt assembled there)
+WORKFLOWS = {
     "In Progress": "resume.md",
     "Active": "execute.md",
     "To Do": "plan.md",
+    "Hygiene": "hygiene.md",
 }
 
-
-def pick_next(pages: list[dict], conn, cfg_priority: list[str]) -> dict | None:
-    """First card matching priority that isn't completed / blocked / in error-backoff.
-    ok+blocked:* = terminal (never redo); planned is terminal ONLY while the card is
-    still To Do (a To Do->Active flip by the approver must re-pick for execution);
-    error:* retries after a 30-min backoff - never a 60s retry storm."""
+def pick_next(pages, conn, cfg_priority):
     import time
     for want in cfg_priority:
         for page in pages:
             if notion.status_matches([want], page["status"]):
                 last = conn.execute(
-                    "SELECT started, finished, outcome FROM runs WHERE notion_id=? "
-                    "ORDER BY id DESC LIMIT 1", (page["id"],)).fetchone()
-                terminal = last and (
-                    last["finished"] is None  # run currently in flight
-                    or last["outcome"].startswith(("ok", "blocked"))
-                    or last["outcome"].startswith("planned")
-                    and notion.status_matches(["to do"], page["status"])
-                    or time.time() - last["started"] <= 1800)
-                if terminal:
+                    "SELECT started, finished, outcome FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
+                    (page["id"],)).fetchone()
+                if last and last["finished"] is None:
+                    continue
+                if last and last["outcome"].startswith(("ok", "blocked")):
+                    continue
+                if last and last["outcome"].startswith("planned") and notion.status_matches(["to do"], page["status"]):
+                    continue
+                if time.time() - last["started"] <= 1800:
                     continue
                 return page
     return None
 
-
-def _build_prompt(status: str, page: dict) -> str:
-    filename = WORKFLOWS.get(status, "execute.md")
-    try:
-        flow = (cfg.ROOT / "workflows" / filename).read_text()
-    except OSError:
-        flow = f"Task: {{title}}\n{status} flow file missing - execute directly."
-    return (flow.replace("{title}", page["title"]).replace("{id}", page["id"])
-            .replace("{desc}", page.get("desc", "")))
-
-
-async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
+async def act(client, conn, page):
     status = page["status"]
     run_id = db.start_run(conn, page["id"], page["title"], status, repo=None)
-    await tg.send(client, f"pick up [{status}]: {page['title']} (run {run_id})")
+    await tg.send(client, f"pick up [{status}]: {page["title"]} (run {run_id})")
     try:
+        if status == "Hygiene":
+            hygiene_run(client, conn, page)
+            return
         if notion.status_matches(["to do"], status):
-            # To Do: plan + clarify only; report plan, DON'T self-start
             plan = await executor.run(_build_prompt(status, page), model=cfg.CFG["model_scout"])
-            await tg.send(client, f"plan for To Do: {page['title']}\n\n{plan[:3000]}")
+            await tg.send(client, f"plan for To Do: {page["title"]}\n\n{plan[:3000]}")
             db.finish_run(conn, run_id, "planned", plan[:800])
             return
         work_areas = executor.resolve_repos(page["title"], page.get("desc", ""))
         if not work_areas:
-            await tg.send(client, f"cannot start {page['title']}: no repo link in the card "
-                                  "description and no work-area named in title "
-                                  "(add a `Repo:` line or name a config/narad.json work-area)")
+            await tg.send(client, f"cannot start {page["title"]}: no repo link")
             db.finish_run(conn, run_id, "blocked:no-repo", page.get("desc", "")[:300])
             return
         paths = await asyncio.get_event_loop().run_in_executor(
@@ -81,8 +71,153 @@ async def act(client: httpx.AsyncClient, conn, page: dict) -> None:
         approval_id = db.add_approval(conn, page["id"], "complete_task", report)
         await tg.send(client, f"{report}\n\napproval id: {approval_id}")
         db.finish_run(conn, run_id, "ok", out[-800:])
-        db.append_lesson(f"completed {page['title']}", {"run_id": run_id})
-    except Exception as e:  # noqa: BLE001 - one bad task must not take the loop down
+        db.append_lesson(f"completed {page["title"]}", {"run_id": run_id})
+    except Exception as e:
         db.finish_run(conn, run_id, f"error: {e}", notes="")
-        await tg.send(client, f"run {run_id} FAILED: {page['title']}\n{str(e)[:1500]}")
+        await tg.send(client, f"run {run_id} FAILED: {page["title"]}\n{str(e)[:1500]}")
         db.log_event(conn, "error", str(e))
+
+def hygiene_run(client, conn, page):
+    import asyncio
+    import os
+    import time
+    from pathlib import Path
+    work_dir = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
+    if not work_dir.exists():
+        asyncio.run(tg.send(client, "Hygiene: work dir not found"))
+        db.finish_run(conn, 0, "error", "work dir missing")
+        return
+    now = time.time()
+    sixty_days = 60 * 86400
+    stale = []
+    active_projects = ("narad", "sampada", "karma", "fno", "prayog", "vishwakarma", "portfolio")
+    for root, dirs, files in os.walk(work_dir):
+        rel = str(Path(root).relative_to(work_dir))
+        if rel == "." or rel.startswith(".git"):
+            continue
+        mtimes = []
+        for f in files:
+            try:
+                mtimes.append(os.path.getmtime(os.path.join(root, f)))
+            except OSError:
+                pass
+        if not mtimes:
+            try:
+                mtimes.append(os.path.getmtime(root))
+            except OSError:
+                pass
+        if mtimes and max(mtimes) < now - sixty_days:
+            if not any(p in rel for p in active_projects):
+                age_days = round((now - min(mtimes if mtimes else [os.path.getmtime(root)])) / 86400)
+                stale.append((rel, age_days))
+    cache = []
+    for root, dirs, files in os.walk(work_dir):
+        rel = str(Path(root).relative_to(work_dir))
+        parts = rel.split(os.sep)
+        if "__pycache__" in parts:
+            is_active = any(p in rel for p in active_projects)
+            if not is_active:
+                cache.append((rel, 0))
+    large = []
+    for root, dirs, files in os.walk(work_dir):
+        rel = str(Path(root).relative_to(work_dir))
+        if rel == "." or rel.startswith(".git"):
+            continue
+        is_active = any(p in rel for p in active_projects)
+        if is_active:
+            continue
+        for f in files:
+            try:
+                size = os.path.getsize(os.path.join(root, f))
+                if size > 5 * 1024 * 1024:
+                    age_days = round((now - os.path.getmtime(os.path.join(root, f))) / 86400)
+                    large.append((rel, age_days, f))
+            except OSError:
+                pass
+    table_rows = []
+    for name, age in stale:
+        table_rows.append((name, age, "stale", "remove [ ]"))
+    for name, age in cache:
+        table_rows.append((name, age, "cache", "remove [ ]"))
+    for name, age, fname in large:
+        table_rows.append((f"{name}/{fname}", age, "large", "remove [ ]"))
+    lines = ["# Narad Hygiene Audit", ""]
+    lines.append("+-------------------+------------+----------+--------------+-----------+")
+    lines.append("| Directory         | Age (days) | Type     | Action       | Select    |")
+    lines.append("+-------------------+------------+----------+--------------+-----------+")
+    for row in table_rows:
+        dirname, age, typ, action = row
+        lines.append(f"| {dirname:<18} | {age:<10} | {typ:<8} | {action} |         |")
+    lines.append("+-------------------+------------+----------+--------------+-----------+")
+    lines.append("")
+    lines.append(f"Found {len(table_rows)} candidates. Reply with numbers to select, 'all' to select everything, '0' to cancel.")
+    lines.append("Selection -> `narad hygiene clean`")
+    summary_text = "\n".join(lines)
+    asyncio.run(tg.send(client, f"```{summary_text}```"))
+    db.finish_run(conn, 0, "ok", f"hygiene audit complete: {len(table_rows)} candidates reviewed")
+
+def _build_prompt(status, page):
+    filename = WORKFLOWS.get(status, "execute.md")
+    try:
+        flow = (cfg.ROOT / "workflows" / filename).read_text()
+    except OSError:
+        flow = f"Task: {page['title']}\n{status} flow missing"
+    return (flow.replace("{title}", page["title"]).replace("{id}", page["id"]).replace("{desc}", page.get("desc", "")))
+
+def _git_push(repo):
+    msg = "narad: apply approved run"
+    id_args = ["-c", "user.name=narad", "-c", "user.email=sdachary@gmail.com"]
+    shas = []
+    for path in [p for p in repo.split(",") if p]:
+        name = os.path.basename(path).upper()
+        tok = os.environ.get(f"GITHUB_TOKEN_{name}")
+        push_cmd = ["git", "-C", path, "push", "-q"]
+        if tok:
+            r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
+                               capture_output=True, text=True, timeout=30)
+            url = r.stdout.strip()
+            m = re.match(r"git@github.com:(.+)/(.+)\.git$", url)
+            if m:
+                push_cmd.append(f"https://oauth2:{tok}@github.com/{m[1]}/{m[2]}.git")
+        for cmd in (["git", "-C", path, *id_args, "add", "-A"],
+                    ["git", "-C", path, *id_args, "commit", "-q", "-m", msg],
+                    push_cmd):
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if r.returncode != 0:
+                if "nothing to commit" in r.stdout + r.stderr:
+                    continue
+                raise RuntimeError(f"{path}: {r.stderr.strip()[-300:]}")
+        r = subprocess.run(["git", "-C", path, "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=30)
+        sha = r.stdout.strip() or "unknown-sha"
+        shas.append(f"{os.path.basename(path)}@{sha}")
+    return ",".join(shas) or "unknown-sha"
+
+async def main_loop(client, conn, pause):
+    while True:
+        if pause["paused"]:
+            await asyncio.sleep(5)
+            continue
+        try:
+            pages = await notion.fetch_open_tasks(client)
+            page = pick_next(pages, conn, cfg.CFG["status_priority"])
+            if page:
+                await act(client, conn, page)
+        except Exception as e:
+            import logging as log
+            log.exception("main loop error")
+            db.log_event(conn, "loop_error", str(e))
+        await asyncio.sleep(cfg.POLL_SECONDS)
+
+async def run():
+    missing = cfg.check_env()
+    if missing:
+        raise SystemExit(f"missing env: {missing}")
+    conn = db.open_db()
+    conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' WHERE finished IS NULL", (time.time(),))
+    conn.commit()
+    pause = {"paused": False}
+    async with httpx.AsyncClient() as client:
+        webui.start_webui(conn, pause)
+        await tg.send(client, "narad up")
+        await asyncio.gather(main_loop(client, conn, pause), telegram_loop(client, conn, pause))
