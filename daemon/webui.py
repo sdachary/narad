@@ -209,11 +209,23 @@ function connect(){
     degraded=false;document.getElementById("banner").classList.remove("show"); };
 }
 connect();
-</script></head>
+
+// Theme management
+function toggleTheme(){const html=document.documentElement;const c=document.getAttribute("data-theme");const nTheme=c==="dark"?"light":"dark";html.setAttribute("data-theme",nTheme);localStorage.setItem("theme",nTheme);const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",nTheme==="dark"));}
+function logout(){alert("Logout will be enabled in next release");}
+document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.getItem("theme");const html=document.documentElement;if(savedTheme){html.setAttribute("data-theme",savedTheme);}else{const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;html.setAttribute("data-theme",prefersDark?"dark":"light");const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",isDark);});
+</script></script></head>
 <body>
 <div id="banner"><span>connection lost - retrying</span></div>
 <header>
   <span class="word">narad</span>
+  <span id="led" class="idledot led-dead"></span>
+  <span id="status" class="status">connecting</span>
+  <div class="header-actions">
+    <button class="theme-toggle" onclick="toggleTheme()">🌓</button>
+    <button class="logout-btn" onclick="logout()">Logout</button>
+  </div>
+</header>
   <span id="led" class="idledot led-dead"></span>
   <span id="status" class="status">connecting</span>
   <span class="conn" id="conn"><b id="clock"></b></span>
