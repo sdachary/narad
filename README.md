@@ -30,6 +30,28 @@ web/      dashboard (v1 spine: SSE feed + queue)
 memory/   RUNTIME ONLY (gitignored): lessons.jsonl, sqlite state
 ```
 
+## Host health snapshot (read-only)
+
+Narad gets no shell and no docker access to the host. `scripts/host_health.sh` runs
+**on the host** (root systemd timer, `narad-health.timer`, every 5 min) and writes one
+JSON snapshot to `/opt/narad/data/health.json` (= `/data/health.json` in the container):
+
+```
+{ts, host, containers:{running,total,available}, memory:{total_mb,available_mb,used_pct},
+ disk:{total_mb,available_mb,used_pct}, load:{1m,5m,15m}}
+```
+
+`daemon/health.py` is the only reader: `read_health(path)` and
+`poll_health(path, max_age_s=300)` → `{ok, stale, data, age_s, reason}`. It imports
+nothing that can reach the host, and a missing, corrupt or stale file is reported,
+never raised. `python3 test_health.py` checks both.
+
+Install on the host (root, read-only for everyone else):
+
+```bash
+sudo install -D -o root -g root -m 0755 scripts/host_health.sh /opt/narad/bin/host_health.sh
+```
+
 ## Run locally
 
 ```bash
