@@ -2,6 +2,7 @@
 /api/state polling fallback. Client renders keyed rows incrementally - data changes
 animate in, the page never blanks or reshuffles. /api/state contract unchanged."""
 import json
+import hashlib
 import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +45,10 @@ body{background:var(--bg);color:var(--fg);font:400 13.5px/1.55 var(--sans);
   max-width:860px;margin:0 auto;padding:28px 24px 64px;}
 .wrap{max-width:none}
 a{color:var(--info)}
+
+/* skip navigation */
+.skip-link{position:absolute;left:-1000px;top:auto;width:1px;height:1px;overflow:hidden;padding:0;margin:0;background:none;border:none;z-index:100}
+.skip-link:focus{position:fixed;left:24px;top:24px;width:auto;height:auto;background:var(--panel);color:var(--fg);padding:8px 16px;z-index:100}
 
 /* header */
 header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
@@ -195,7 +200,43 @@ function renderState(s){
 function onState(s){
   if(degraded){ degraded=false; document.getElementById("banner").classList.remove("show"); }
   renderState(s);
-}
+  
+  // Smart poll frequency: reduce interval when no changes detected
+  const currentRunIds = new Set(s.runs.map(r => String(r.id)));
+  if (currentRunIds.size > 0) {
+    // If we've seen these runs before, increase poll interval
+    if (window.lastRunIds) {
+      const intersect = [...currentRunIds].filter(id => window.lastRunIds.has(id)).length;
+      if (intersect === currentRunIds.size && pollTimer) {
+        // No new runs - increase interval from 4s to 30s
+        const oldInterval = pollTimer._interval || 4000;
+        clearInterval(pollTimer);
+        pollTimer = setInterval(async()=> {
+          try { onState(await (await fetch("/api/state")).json()); } catch(e){}
+        }, 30000);
+        // Log the interval change
+        if (window.console) {
+          window.console.log(`Poll interval changed: ${oldInterval}ms -> 30000ms (no new runs)`);
+        }
+        return;
+      }
+    }
+    // Update last seen run IDs
+    window.lastRunIds = currentRunIds;
+  }
+  
+  // Reset poll timer to default 4s on any state change
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async()=> {
+    try { onState(await (await fetch("/api/state")).json()); } catch(e){}
+  }, 4000);
+  
+  // Log poll activity
+  if (window.console) {
+    const running = s.runs.filter(r => !r.finished).length;
+    window.console.log(`Poll #${(window.pollCount || 0)+1}: ${running} running, ${s.runs.length} total runs`);
+    window.pollCount = (window.pollCount || 0) + 1;
+  }
 
 function connect(){
   if(es) es.close();
@@ -216,14 +257,15 @@ function logout(){alert("Logout will be enabled in next release");}
 document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.getItem("theme");const html=document.documentElement;if(savedTheme){html.setAttribute("data-theme",savedTheme);}else{const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;html.setAttribute("data-theme",prefersDark?"dark":"light");const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",isDark);});
 </script></script></head>
 <body>
+<a href="#main" class="skip-link">Skip to content</a>
 <div id="banner"><span>connection lost - retrying</span></div>
 <header>
   <span class="word">narad</span>
   <span id="led" class="idledot led-dead"></span>
   <span id="status" class="status">connecting</span>
   <div class="header-actions">
-    <button class="theme-toggle" onclick="toggleTheme()">🌓</button>
-    <button class="logout-btn" onclick="logout()">Logout</button>
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme (light/dark)">🌓</button>
+    <button class="logout-btn" onclick="logout()" aria-label="Logout (will be enabled in next release)">Logout</button>
   </div>
 </header>
   <span id="led" class="idledot led-dead"></span>
@@ -249,6 +291,8 @@ document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.
 </body></html>"""
 
 
+
+ETAG = 'W/"narad-92c641127a5dc2cd"'
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, ctype, body: bytes, extra=None):
         self.send_response(code)
@@ -260,17 +304,43 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):  # noqa: N802
+        # Health check endpoint
+        if self.path == "/health":
+            self._send(200, "text/plain", b"healthy")
+            return
+        # ETag / If-None-Match conditional GET for main page
+        if self.path == "/":
+            if_none_match = self.headers.get('If-None-Match')
+            if if_none_match == ETAG:
+                self.send_response(304, 'OK')
+                self.send_header("Content-type", "text/html")
+                self.end_headers()
+                return
         if self.path.startswith("/api/stream"):
             self._stream()
         elif self.path.startswith("/api/state"):
             try:
                 body = json.dumps(self.db_state()).encode()
-                self._send(200, "application/json", body)
+                # ETag for API conditional GET
+                body_hash = hashlib.sha256(body).hexdigest()[:16]
+                etag = f'W/"narad-state-{body_hash}"'
+                if_none_match = self.headers.get('If-None-Match')
+                if if_none_match == etag:
+                    self.send_response(304, 'OK')
+                    self.send_header("Content-type", "application/json")
+                    self.end_headers()
+                    return
+                self._send(200, "application/json", body, extra={"ETag": etag})
             except Exception:  # noqa: BLE001
                 log.exception("state error")
                 self._send(500, "application/json", b'{"error":"state error"}')
         else:
-            self._send(200, "text/html; charset=utf-8", PAGE.encode())
+            self._send(200, "text/html; charset=utf-8", PAGE.encode(),
+                       extra={
+                           "Cache-Control": "no-cache, no-store, must-revalidate",
+                           "Pragma": "no-cache",
+                           "Expires": "0"
+                       })
 
     def _stream(self):
         import time

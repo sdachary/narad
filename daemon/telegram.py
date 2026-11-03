@@ -34,3 +34,45 @@ async def poll_updates(client: httpx.AsyncClient, offset: int) -> tuple[list[dic
     for u in data.get("result", []):
         next_offset = u["update_id"] + 1
     return updates, next_offset
+
+
+async def send_run_status(client: httpx.AsyncClient, run_data: dict, state_data: dict) -> None:
+    """Format and send run status to Telegram.
+    
+    Args:
+        client: httpx async client
+        run_data: Dictionary with run information (id, title, status, etc.)
+        state_data: Dictionary with overall state (paused, cycles, etc.)
+    """
+    # Format the message
+    paused = state_data.get("paused", False)
+    runs = run_data.get("runs", [])
+    running = [r for r in runs if not r.get("finished", False)]
+    
+    lines = []
+    lines.append(f"*narad* status")
+    lines.append(f"")
+    
+    if paused:
+        lines.append(f"*Paused*")
+    elif running:
+        r = running[0]
+        lines.append(f"*Run {r.get('id', '?')}*")
+        lines.append(f"*{r.get('title', 'No title')}*")
+        lines.append(f"Status: {r.get('status_in', '?')}")
+    else:
+        lines.append(f"*Idle*")
+        lines.append(f"Board is quiet")
+    
+    lines.append(f"")
+    lines.append(f"Cycles: {state_data.get('cycles', 0)}")
+    lines.append(f"Poll interval: {state_data.get('poll_seconds', 4)}s")
+    
+    text = "\n".join(lines)
+    
+    # Send the message
+    target = min(cfg.TG_ALLOWED) if cfg.TG_ALLOWED else None
+    if not target:
+        return
+    await client.post(f"{API}/bot{cfg.TG_TOKEN}/sendMessage",
+                      json={"chat_id": target, "text": text[:4000]})

@@ -5,6 +5,10 @@ from pathlib import Path
 
 import daemon.config as cfg
 
+# Module-level connection cache for connection pooling
+_conn = None
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, notion_id TEXT, title TEXT, status_in TEXT,
@@ -18,14 +22,21 @@ CREATE TABLE IF NOT EXISTS events(
 
 
 def open_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(cfg.DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
+    global _conn
+    if _conn is None:
+        _conn = sqlite3.connect(cfg.DB_PATH, check_same_thread=False)
+        _conn.execute("PRAGMA journal_mode=WAL")
+        # Log WAL mode activation
+        current_mode = _conn.execute("PRAGMA journal_mode").fetchone()[0]
+        log = logging.getLogger("narad.db")
+        log.info(f"WAL mode activated: {current_mode}")
+    _conn.row_factory = sqlite3.Row
+    _conn.executescript(SCHEMA)
     try:  # dbs created before runs.repo existed
-        conn.execute("ALTER TABLE runs ADD COLUMN repo TEXT")
+        _conn.execute("ALTER TABLE runs ADD COLUMN repo TEXT")
     except sqlite3.OperationalError:
         pass
-    return conn
+    return _conn
 
 
 def log_event(conn: sqlite3.Connection, kind: str, text: str) -> None:
