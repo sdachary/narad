@@ -18,6 +18,10 @@ import daemon.webui as webui
 
 logging.basicConfig(level=os.environ.get("NARAD_LOG_LEVEL", "info").upper(),
                     format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# httpx logs the full request URL of every call at INFO - and the Telegram bot
+# token lives in that URL's path. Those lines wrote the token into the container
+# log, so httpx is dropped to WARNING (errors still come through).
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("narad")
 
 
