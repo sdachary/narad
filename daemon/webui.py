@@ -21,6 +21,9 @@ MAX_BODY = 64 * 1024
 # actions a read-only surface may trigger (the hub facade asks questions, it never acts)
 READ_ONLY_ACTIONS = {"status", "help"}
 
+# SSE keepalive comment cadence (Cloudflare cuts idle streams around 100s)
+HEARTBEAT_SECONDS = 15
+
 
 def _qint(query: str, name: str, default: int) -> int:
     try:
@@ -471,11 +474,15 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             last_ping = time.time()
             while True:  # ponytail: 1 client, sqlite scan of ~55 rows per tick is fine
-                snap = json.dumps(self.db_state())
-                if snap != last:
-                    last = snap
-                    chunk(f"event: state\ndata: {snap}\n\n".encode())
-                elif time.time() - last_ping > 15:
+                snap = self.db_state()
+                # compare without the volatile timestamp: "ts" changes every second,
+                # so comparing the whole snapshot made the state event fire every
+                # second and the heartbeat branch below unreachable (no : ping ever).
+                key = json.dumps({k: v for k, v in snap.items() if k != "ts"}, sort_keys=True)
+                if key != last:
+                    last = key
+                    chunk(f"event: state\ndata: {json.dumps(snap)}\n\n".encode())
+                if time.time() - last_ping > HEARTBEAT_SECONDS:
                     chunk(b": ping\n\n")  # SSE comment keepalive (CF ~100s idle cut)
                     last_ping = time.time()
                 self.wfile.flush()

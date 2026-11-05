@@ -172,7 +172,14 @@ def _build_prompt(status, page):
         flow = (cfg.ROOT / "workflows" / filename).read_text()
     except OSError:
         flow = f"Task: {page['title']}\n{status} flow missing"
-    return (flow.replace("{title}", page["title"]).replace("{id}", page["id"]).replace("{desc}", page.get("desc", "")))
+    prompt = (flow.replace("{title}", page["title"]).replace("{id}", page["id"]).replace("{desc}", page.get("desc", "")))
+    # Mem3: the hub's digest is read-only prompt context; missing/stale = no context
+    try:
+        import daemon.context as context
+        extra = context.digest_text(context.read_context())
+    except Exception:  # noqa: BLE001 - context is a nicety, never a blocker
+        extra = ""
+    return prompt + ("\n\n" + extra if extra else "")
 
 def _git_push(repo):
     msg = "narad: apply approved run"
