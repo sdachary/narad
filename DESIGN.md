@@ -8,7 +8,7 @@
 
 - Owner: S Deepak Achary (`sdachary`, sdachary@gmail.com), Telegram chat id `7757121908`
 - Repo: `git@github.com:sdachary/narad.git` (~1,034 LOC of Python + ~1,000 LOC auxiliary)
-- Dashboard: `narad.vayalabs.in` (Cloudflare → caddy → webui :8082, basic-auth)
+- Dashboard: `narad.vayalabs.in` (Cloudflare Access (email OTP) → tunnel → webui :8082)
 
 ---
 
@@ -42,7 +42,7 @@ allow."* The friction report (§10) is about bridging today's design to that end
         │  docker: narad  (python daemon, image bakes /app)                                     │
         │   ├── main_loop: notion.fetch_open_tasks → orchestrator.pick_next → orchestrator.act   │
         │   ├── telegram_loop: /slash commands + free-text → intent (free model, JSON contract)  │
-        │   ├── webui: SSE dashboard on :8082 (caddy → narad.vayalabs.in, basic-auth)            │
+        │   ├── webui: SSE dashboard on :8082 (tunnel → narad.vayalabs.in, Access email OTP)     │
         │   └── sqlite /data/narad.db  (runs, approvals, events)   +   memory/lessons.jsonl      │
         │   executor = `opencode run -m <allowlisted-free-model>` subprocess in a work-dir clone │
         └───────────────────────────────────────────────────────────────────────────────────────┘

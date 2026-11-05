@@ -72,7 +72,7 @@ Goal: oradev stays up and responsive under load. Measure before changing anythin
 - **P0.3 POST routes in `webui.py`** (stdlib handler; add `do_POST`): `POST /api/cmd {action, args}`, `POST /api/approve/<id>`, `POST /api/reject/<id>`, `POST /api/ask {text}`, `POST /api/card {...}`. All require `Authorization: Bearer <token>`, return JSON, reject bodies over 64 KB, and call `commands.py`. Keep GET behavior (`/api/state`, SSE `/api/stream`, page) unchanged. Add an unauthenticated `GET /api/healthz` that returns `{"ok":true}` instantly with no I/O.
   - **Accept:** tests for 401 without token, 413 for oversize, and success paths; SSE still streams.
 - **P0.4 Dashboard.** If the dashboard gets buttons for the POST routes, it asks the owner to paste the token once and keeps it in `sessionStorage` only (never embedded in the page, never in localStorage).
-- **P0.5 Secrets bookkeeping (not values).** Add `NARAD_API_TOKEN` to the names listed in `restore-env.sh` and the backup list; add the caddy basic-auth entry (if still used) to the secrets index as a path reference.
+- **P0.5 Secrets bookkeeping (not values).** Add `NARAD_API_TOKEN` to the names listed in `restore-env.sh` and the backup list. (The caddy basic-auth entry was retired with caddy on 2026-11-05 — the dashboard wall is Cloudflare Access, so there is no basic-auth secret to index.)
   - **Accept:** `grep` shows the variable name in both lists and no value anywhere in the repo.
 
 ## 5. Stage T: telemetry first (before enabling D1's auto-merge)

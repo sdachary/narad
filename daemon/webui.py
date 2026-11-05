@@ -291,7 +291,7 @@ function connect(){
     degraded=false;document.getElementById("banner").classList.remove("show"); };
 }
 function poll(){
-  // Polling still uses main domain (with basic auth)
+  // Polling still uses main domain (behind Cloudflare Access)
   fetch("/api/state", {credentials: "include"})
     .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
     .then(onState)

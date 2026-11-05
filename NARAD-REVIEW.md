@@ -119,7 +119,8 @@ No paid provider ever authorized.
 
 oradev: 1GB RAM, public IP; docker compose at `/opt/narad/src`; secrets in
 `/opt/narad/.env` (root 600): Notion token/data-source, TG bot token, allowed ids.
-caddy proxies `narad.vayalabs.in` → webui :8082 (basic-auth). Deploys are manual
+the Cloudflare tunnel + Access (email OTP) fronts `narad.vayalabs.in` → webui :8082;
+caddy's basic-auth wall was retired 2026-11-05. Deploys are manual
 `--build` invocations (single-maintainer loop, acceptable today).
 
 ## 6. Guardrails, first version (`rules/guardrails.md`, current text)
