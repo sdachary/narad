@@ -31,7 +31,7 @@ run -> verify -> (protected path? -> wait for /approve) -> push narad/<card-id>
 
 - **Auto-merge is OFF by default**: the merger only runs with `NARAD_AUTOMERGE=1`
   in the environment. The owner turns it on after a week of real telemetry.
-- Owner commands (Telegram, dashboard, TUI - all through `daemon/commands.py`):
+- Owner commands (Telegram and the dashboard console - both through `daemon/commands.py`):
   `/veto <run>` cancels a queued merge, `/merge <run>` merges now, `/revert <run>`
   opens a revert branch (it does **not** merge it), `/freeze` stops every push and
   merge and survives a restart, `/digest` prints the daily digest.
@@ -42,6 +42,23 @@ run -> verify -> (protected path? -> wait for /approve) -> push narad/<card-id>
 - The daily digest (09:00 IST by default, `digest_hour`) reports what ran, what
   is green and waiting on the window with the hours left, what merged, what
   failed, and the failure-asymmetry stats.
+
+## The dashboard is the operator surface
+
+The old Textual TUI is **gone** (the owner retired it on 2026-11-05). The web
+page carries an **owner console** instead: a command field that posts to the
+same `POST /api/cmd` path the Telegram surface uses, so there is still exactly
+one dispatch (`daemon/commands.py`).
+
+- Paste the owner key (`NARAD_API_TOKEN`) into the console once - it is kept in
+  `sessionStorage` only, never in a cookie or a URL.
+- Commands: `/status` `/pause` `/resume` `/freeze` `/unfreeze` `/digest`
+  `/veto <run>` `/merge <run>` `/revert <run>` `/approve <id>` `/reject <id>`.
+- Every write is still fail-closed: no token configured ⇒ `503`, wrong token ⇒
+  `401`. The key is also needed for `/approve` (the approval id comes from the
+  Telegram message).
+- Replies are rendered with `textContent` - user content never reaches an HTML
+  sink.
 
 ## The MCP facade (stage P1)
 

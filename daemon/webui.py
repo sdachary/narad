@@ -138,6 +138,22 @@ section{margin-bottom:44px}
 
 .empty{padding:18px 2px;color:var(--faint);font:400 12px var(--mono)}
 
+/* owner console - the web page replaces the old TUI */
+.console{border:1px solid var(--line);border-radius:10px;background:var(--panel);
+  padding:13px 15px;margin-bottom:38px}
+.console form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.console input{background:transparent;color:var(--fg);border:1px solid var(--line-strong);
+  border-radius:6px;padding:7px 10px;font:400 12.5px var(--mono)}
+.console input:focus{outline:2px solid var(--focus);outline-offset:1px}
+.console #cmdKey{width:190px;font-size:11.5px}
+.console #cmdText{flex:1;min-width:200px}
+.console button{font:500 11.5px var(--mono);background:transparent;color:var(--fg);
+  border:1px solid var(--line-strong);border-radius:6px;padding:7px 13px;cursor:pointer}
+.console button:hover{border-color:var(--focus);color:var(--focus)}
+.console .out{margin-top:10px;font:400 12px/1.5 var(--mono);color:var(--muted);
+  white-space:pre-wrap;word-break:break-word}
+.console .out.err{color:var(--err)}
+
 @media (prefers-reduced-motion:reduce){
   .led-run,.current.running .bar,.live-run,.arrive{animation:none}
 }
@@ -281,6 +297,27 @@ function poll(){
     .then(onState)
     .catch(e=>console.error("Poll failed:", e));
 }
+// owner console: one POST path, the same dispatch the Telegram surface uses
+const keyEl=document.getElementById("cmdKey"), cmdEl=document.getElementById("cmdText"),
+  outEl=document.getElementById("cmdOut");
+keyEl.value=sessionStorage.getItem("naradKey")||"";
+keyEl.addEventListener("input",()=>sessionStorage.setItem("naradKey",keyEl.value));
+document.getElementById("cmdForm").addEventListener("submit",async(e)=>{
+  e.preventDefault();
+  const raw=cmdEl.value.trim(); if(!raw) return;
+  const parts=(raw.charAt(0)==="/"?raw.slice(1):raw).split(" ").filter(Boolean);
+  outEl.classList.remove("err");
+  try{
+    const r=await fetch("/api/cmd",{method:"POST",credentials:"include",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+(keyEl.value||"")},
+      body:JSON.stringify({action:parts[0],arg:parts[1]||null})});
+    const j=await r.json();
+    outEl.textContent=j.reply||j.error||JSON.stringify(j);
+    if(!r.ok) outEl.classList.add("err");
+    cmdEl.value="";
+  }catch(err){ outEl.classList.add("err"); outEl.textContent="request failed: "+err; }
+});
+
 connect();
 
 // Theme management
@@ -311,6 +348,16 @@ document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.
   <div class="cur-meta" id="curMeta"></div>
 </div>
 
+<section class="console" aria-label="Owner console">
+  <form id="cmdForm" autocomplete="off">
+    <input id="cmdKey" type="password" placeholder="owner key" aria-label="Owner key (NARAD_API_TOKEN)">
+    <input id="cmdText" type="text" placeholder="/status  /pause  /resume  /digest  /veto 12  /merge 12  /revert 12"
+           aria-label="Command">
+    <button type="submit">Send</button>
+  </form>
+  <div class="out" id="cmdOut" role="status"></div>
+</section>
+
 <section>
   <h2>Runs</h2>
   <div id="runs" class="rows"></div>
@@ -324,7 +371,7 @@ document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.
 
 
 
-ETAG = 'W/"narad-92c641127a5dc2cd"'
+ETAG = 'W/"narad-console-20261105"'
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, ctype, body: bytes, extra=None):
         self.send_response(code)

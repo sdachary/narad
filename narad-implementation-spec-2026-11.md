@@ -65,7 +65,7 @@ Goal: oradev stays up and responsive under load. Measure before changing anythin
 
 ## 4. Stage P0: the contract (code-only, can start while the host is down)
 
-- **P0.1 `daemon/commands.py`** is the single dispatch path. Extract the dispatch from `intent.py` into `commands.py` with a registry of actions: `approve, reject, status, pause, resume, pick, help, freeze, unfreeze, veto, merge, revert, digest`. Telegram, webui, TUI and the future MCP facade all call it. `approve/reject` must still go through `resolve()`.
+- **P0.1 `daemon/commands.py`** is the single dispatch path. Extract the dispatch from `intent.py` into `commands.py` with a registry of actions: `approve, reject, status, pause, resume, pick, help, freeze, unfreeze, veto, merge, revert, digest`. Telegram, webui (dashboard console) and the future MCP facade all call it. `approve/reject` must still go through `resolve()`.
   - **Accept:** `test_commands.py` (no network) asserts Telegram-intent and HTTP routes produce identical state changes and identical events for the same action.
 - **P0.2 `daemon/auth.py`.** Read `NARAD_API_TOKEN` from env. Constant-time compare (`hmac.compare_digest`). If the variable is unset, all POST routes return 503 (fail-closed). Never log the token.
   - **Accept:** unit tests for missing, wrong, right, and unset-token cases.
@@ -90,10 +90,10 @@ Do this **before** the control API is reachable by anything except loopback. (BL
 
 - **E1** Run `cloudflared` as a container on oradev, with a **named tunnel** whose token is read from an env file (`CLOUDFLARED_TOKEN`, path reference only). Ingress: the dashboard hostname to `http://narad:8082` on the internal Docker network.
 - **E2** DNS: switch `sse.` and `narad.` records from grey-cloud A records pointing at the raw IP to the proxied tunnel CNAME.
-- **E3** Cloudflare Access application on those hostnames: single-owner allow policy (email). Create a **service token** for the TUI. Update `narad_tui.py` to send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers (read from env, never hardcoded) in addition to the bearer token.
+- **E3** Cloudflare Access application on those hostnames: single-owner allow policy (email). The browser gets the Access session from the email login - no service token needed for the operator. Create a **service token** for the **monitor** (Gatus) so the external probes pass Access, and send `CF-Access-Client-Id` / `CF-Access-Client-Secret` headers from the probe (read from env, never hardcoded). *Owner change 2026-11-05: the TUI is retired - the dashboard console replaces it.*
 - **E4** Remove public :80/:443 on the origin: close in the OCI security list and verify with DOCKER-USER rules. Retire caddy if nothing else needs it; if it stays, it must not be internet-reachable.
 - **E5** Keep `NARAD_API_TOKEN` enforcement from P0 on all POST routes (defense in depth).
-  - **Accept (all BLOCKED-ON-HOST):** an external scan of 68.233.97.153 shows only the ports PORTS.md says are public (ideally only 22, and only if you want SSH public); the dashboard URL redirects to the Access login when unauthenticated; the TUI connects with the service token; `curl -N` on `/api/stream` through the tunnel shows events arriving live, not in bursts.
+  - **Accept (all BLOCKED-ON-HOST):** an external scan of 68.233.97.153 shows only the ports PORTS.md says are public (ideally only 22, and only if you want SSH public); the dashboard URL redirects to the Access login when unauthenticated; the monitor probe passes with the Access service token; `curl -N` on `/api/stream` through the tunnel shows events arriving live, not in bursts.
 
 ## 7. Stage P1: MCP facade in mcp-hub (read + propose only)
 
@@ -128,7 +128,7 @@ Prerequisites: Stage T and Stage S are done; at least a week of telemetry exists
 
 - **M1 Branch flow.** After verify passes, `resolve()` pushes to `narad/<card-id>` (never to `main`), records `push_sha`, and queues the run for merge. Runs that touch a protected path **skip the queue** and wait for explicit `/approve N` as today.
 - **M2 Merger.** A small loop (in the orchestrator tick) merges `narad/<card-id>` to `main` when all hold: age at least 24h since push, no `/veto`, not frozen, verify re-run green on the branch head, no protected path touched, and a fast-forward or squash merge is clean. It records `merged_sha`, marks the Notion card Done, and appends a lesson.
-- **M3 Commands** (via `commands.py`, so Telegram/TUI/dashboard all get them): `/veto N` (cancels the pending merge), `/merge N` (merge early, owner-initiated), `/revert N` (opens a revert branch for the merged change), `/freeze` and `/unfreeze` (global stop on all pushes and merges; freeze survives restarts).
+- **M3 Commands** (via `commands.py`, so Telegram and the dashboard console all get them): `/veto N` (cancels the pending merge), `/merge N` (merge early, owner-initiated), `/revert N` (opens a revert branch for the merged change), `/freeze` and `/unfreeze` (global stop on all pushes and merges; freeze survives restarts).
 - **M4 Daily digest** via Telegram at a configurable local hour (default 09:00 Asia/Kolkata): what ran, what is green and waiting on the window (with hours left), what merged, what failed, and the T2 stats. Per-run approval messages are reduced to one line for protected-path items only.
   - **Accept:** tests with a fake clock for the 24h window; a test that a protected-path diff is never merged by the merger; a test that `/freeze` blocks merging and survives a restart; a test that `cost_gate()` still raises on a non-allowlisted model.
 
@@ -151,7 +151,7 @@ Prerequisites: Stage T and Stage S are done; at least a week of telemetry exists
 
 - **P2 conversation** (`discuss`, `create-card`, `ask-owner`, `remember`, `recall` intents). Build after the P1 console has been used for a while.
 - **P3 brain / P4 evolve together** (hub skills feeding narad templates, roving executor with `claim`/`report`/lease).
-- **P5 surfaces** (TUI command bar, dashboard chat pane, Sandesh).
+- **P5 surfaces** (dashboard chat pane, Sandesh). *The TUI command bar is retired: the dashboard console (2026-11-05) covers the command surface.*
 - **H5** hardware migration.
 Re-plan these after the owner has used stages P0, P1 and M for a while.
 

@@ -1,6 +1,6 @@
 """THE one dispatch path for owner actions.
 
-Telegram, the dashboard POST routes, the TUI and the MCP facade all call
+Telegram, the dashboard POST routes and the MCP facade all call
 ``execute``. Put every owner action here, never in a surface: approvals and
 gates cannot diverge while there is only one writer.
 """
