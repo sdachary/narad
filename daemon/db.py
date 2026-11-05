@@ -125,9 +125,45 @@ def resolve_approval(conn, approval_id, state) -> None:
     conn.commit()
 
 
+def _lessons_path() -> Path:
+    return Path(cfg.MEMORY_DIR).expanduser() / "lessons.jsonl"
+
+
+def _next_seq(path: Path) -> int:
+    # ponytail: whole-file scan; lessons.jsonl is one line per run (tens of lines)
+    last = 0
+    try:
+        for line in path.read_text().splitlines():
+            try:
+                last = max(last, int(json.loads(line).get("seq") or 0))
+            except ValueError:
+                continue  # a half-written or hand-edited line must not stop the log
+    except FileNotFoundError:
+        pass
+    return last + 1
+
+
 def append_lesson(summary: str, meta: dict | None = None) -> None:
     p = Path(cfg.MEMORY_DIR).expanduser()
     p.mkdir(parents=True, exist_ok=True)
-    rec = {"ts": time.time(), "lesson": summary, **(meta or {})}
-    with (p / "lessons.jsonl").open("a") as f:
+    path = _lessons_path()
+    rec = {"seq": _next_seq(path), "ts": time.time(), "lesson": summary, **(meta or {})}
+    with path.open("a") as f:
         f.write(json.dumps(rec) + "\n")
+
+
+def read_lessons(after: int = 0) -> list[dict]:
+    """Read-only feed for the hub (Mem1). `after` is the last seq the caller stored."""
+    out = []
+    try:
+        lines = _lessons_path().read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if int(rec.get("seq") or 0) > after:
+            out.append(rec)
+    return out

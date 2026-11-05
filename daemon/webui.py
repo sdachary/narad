@@ -7,6 +7,7 @@ import hashlib
 import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -16,6 +17,16 @@ import daemon.config as cfg
 import daemon.db as db
 
 MAX_BODY = 64 * 1024
+
+# actions a read-only surface may trigger (the hub facade asks questions, it never acts)
+READ_ONLY_ACTIONS = {"status", "help"}
+
+
+def _qint(query: str, name: str, default: int) -> int:
+    try:
+        return int((parse_qs(query).get(name) or [default])[0])
+    except (TypeError, ValueError):
+        return default
 
 log = logging.getLogger("narad.webui")
 STATE = {}  # refreshed by main loop each cycle
@@ -333,6 +344,30 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "application/json",
                        json.dumps(db.stats(self.server.conn)).encode())
             return
+        if self.path.startswith("/api/lessons"):
+            after = _qint(urlparse(self.path).query, "after", 0)
+            limit = _qint(urlparse(self.path).query, "limit", 200)
+            rows = db.read_lessons(after=after)
+            hi = max([int(r.get("seq") or 0) for r in rows], default=after)
+            self._send(200, "application/json",
+                       json.dumps({"count": len(rows), "high_water": hi,
+                                   "lessons": rows[-limit:] if limit > 0 else rows}).encode())
+            return
+        if self.path.startswith("/api/cards"):
+            q = parse_qs(urlparse(self.path).query)
+            want = (q.get("status") or [""])[0].strip().lower()
+            limit = _qint(urlparse(self.path).query, "limit", 50)
+            try:
+                cards = asyncio.run(_cards())
+            except Exception as e:  # noqa: BLE001 - Notion down must not kill the dashboard
+                log.exception("cards failed")
+                self._send(502, "application/json", json.dumps({"error": str(e)[:300]}).encode())
+                return
+            if want:
+                cards = [c for c in cards if want in str(c.get("status", "")).lower()]
+            self._send(200, "application/json",
+                       json.dumps({"total": len(cards), "cards": cards[:max(limit, 0)]}).encode())
+            return
         # ETag / If-None-Match conditional GET for main page
         if self.path == "/":
             if_none_match = self.headers.get('If-None-Match')
@@ -399,7 +434,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/reject/"):
                 out = asyncio.run(commands.execute(conn, pause, "reject", path.rsplit("/", 1)[1]))
             elif path == "/api/ask":
-                out = asyncio.run(_ask(conn, pause, str(body.get("text") or "")))
+                out = asyncio.run(_ask(conn, pause, str(body.get("text") or ""),
+                                       read_only=bool(body.get("read_only"))))
             elif path == "/api/card":
                 out = asyncio.run(_card(str(body.get("title") or ""), str(body.get("desc") or "")))
             else:
@@ -458,17 +494,29 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
-async def _ask(conn, pause, text: str) -> dict:
+async def _ask(conn, pause, text: str, read_only: bool = False) -> dict:
     """Free text -> the intent classifier -> the one dispatch path.
-    Stage P2 replaces the classifier here with a real 'discuss' action."""
+    Stage P2 replaces the classifier here with a real 'discuss' action.
+    `read_only=True` (the hub facade) refuses any action that would change state."""
     import daemon.intent as intent
     async with httpx.AsyncClient() as client:
         parsed = await intent.intent(client, conn, None, text, pause)
         if not parsed:
             return await commands.execute(conn, pause, "status", client=client)
         action = parsed["action"] if parsed["action"] in commands.ACTIONS else "status"
+        if read_only and action not in READ_ONLY_ACTIONS:
+            return {"ok": False, "action": action,
+                    "reply": f"that would run /{action} - this surface is read-only; "
+                             "use Telegram or the dashboard for owner actions"}
         return await commands.execute(conn, pause, action, parsed.get("id"),
                                       reply=parsed.get("reply") or "", client=client)
+
+
+async def _cards() -> list[dict]:
+    """Notion cards, read through narad's adapter (the hub never talks to Notion)."""
+    import daemon.notion as notion
+    async with httpx.AsyncClient(timeout=10) as client:
+        return await notion.fetch_open_tasks(client)
 
 
 async def _card(title: str, desc: str) -> dict:
