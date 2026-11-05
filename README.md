@@ -18,6 +18,7 @@ Notion (ACHA Tasks) --poll--> orchestrator --> opencode executor (free models on
 - **Self-improving**: every run ends in `memory/lessons.jsonl`; rule/config changes go through Telegram-diff approval
 - **Cost-zero enforced**: free-allowlist gate fails closed (`daemon/config.py::cost_gate`)
 - **Harbored**: rootless-friendly Containerfile; deployed on oradev via `acharylab-infrastructure/compose/oradev/narad/`
+- **Behavior contract**: `CLAUDE.md` (think → simple → surgical → verified) — implemented inline in every workflow, because the executor can't read this checkout
 
 ## Branch + merge window (stage M)
 
