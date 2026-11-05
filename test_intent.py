@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 
+import daemon.commands as commands
 import daemon.intent as intent
 import daemon.telegram as tg
 
@@ -17,6 +18,7 @@ def mem_conn():
       CREATE TABLE approvals(id INTEGER PRIMARY KEY AUTOINCREMENT, notion_id TEXT,
         action TEXT, detail TEXT, state TEXT, created REAL);
       CREATE TABLE events(ts REAL, kind TEXT, text TEXT);
+      CREATE TABLE flags(k TEXT PRIMARY KEY, v TEXT);
     """)
     return conn
 
@@ -36,6 +38,9 @@ RESOLVED: list[tuple[str, int, str]] = []
 
 async def fake_resolve(client, conn, approval_id, chat, state):
     RESOLVED.append((approval_id, chat, state))
+
+
+commands.resolve = fake_resolve  # the one dispatch path resolves through this
 
 
 def run(coro):
@@ -62,7 +67,7 @@ assert intent.parse("{\"action\":\"deploy\",\"id\":null,\"reply\":\"x\"}") is No
 
 # dispatch: approve/reject route through resolve with the id + state
 SENT.clear()
-run(intent.dispatch(intent.parse(out), None, conn, 42, {"paused": False}, fake_resolve))
+run(intent.dispatch(intent.parse(out), None, conn, 42, {"paused": False}))
 assert RESOLVED == [("1", 42, "approved"), ], RESOLVED
 assert SENT == [], SENT  # resolve owns the sender side
 
@@ -70,22 +75,22 @@ assert SENT == [], SENT  # resolve owns the sender side
 SENT.clear()
 pause = {"paused": False}
 run(intent.dispatch(intent.parse(
-    '{"action":"pause","id":null,"reply":"paused"}'), None, conn, 42, pause, fake_resolve))
+    '{"action":"pause","id":null,"reply":"paused"}'), None, conn, 42, pause))
 assert pause["paused"] is True and SENT[-1] == ("paused", 42), (pause, SENT)
 run(intent.dispatch(intent.parse(
-    '{"action":"resume","id":null,"reply":"resumed"}'), None, conn, 42, pause, fake_resolve))
+    '{"action":"resume","id":null,"reply":"resumed"}'), None, conn, 42, pause))
 assert pause["paused"] is False and SENT[-1] == ("resumed", 42), (pause, SENT)
 
 # dispatch: status uses the same text the /status command prints
 SENT.clear()
 run(intent.dispatch(intent.parse(
-    '{"action":"status","id":null,"reply":"x"}'), None, conn, 42, pause, fake_resolve))
+    '{"action":"status","id":null,"reply":"x"}'), None, conn, 42, pause))
 assert SENT[-1][0].startswith("narad alive. paused=False. completed="), SENT
 
 # dispatch: pick only logs a nudge, never touches approvals
 SENT.clear()
 run(intent.dispatch(intent.parse(
-    '{"action":"pick","id":null,"reply":"get moving"}'), None, conn, 42, pause, fake_resolve))
+    '{"action":"pick","id":null,"reply":"get moving"}'), None, conn, 42, pause))
 assert RESOLVED == [("1", 42, "approved")], RESOLVED
 assert "approval still required" in SENT[-1][0], SENT
 nudge = conn.execute("SELECT text FROM events WHERE kind='intent_pick'").fetchone()
@@ -94,7 +99,7 @@ assert nudge and nudge["text"] == "get moving", nudge
 # dispatch: none/help fall back to status/help text
 SENT.clear()
 run(intent.dispatch(intent.parse(
-    '{"action":"none","id":null,"reply":""}'), None, conn, 42, pause, fake_resolve))
+    '{"action":"none","id":null,"reply":""}'), None, conn, 42, pause))
 assert SENT[-1][0].startswith("narad alive."), SENT
 
 # cost gate: intent path refuses non-allowlist models like every other call

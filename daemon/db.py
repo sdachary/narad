@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 import time
 from pathlib import Path
@@ -18,7 +19,15 @@ CREATE TABLE IF NOT EXISTS approvals(
   detail TEXT, state TEXT DEFAULT 'pending', created REAL);
 CREATE TABLE IF NOT EXISTS events(
   ts REAL, kind TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS flags(
+  k TEXT PRIMARY KEY, v TEXT);
 """
+
+# additive-only migrations for DBs created before the column existed
+RUN_COLUMNS = (("repo", "TEXT"), ("push_sha", "TEXT"), ("branch", "TEXT"),
+               ("verify_status", "TEXT"), ("merged_sha", "TEXT"), ("merged_at", "REAL"),
+               ("vetoed", "INTEGER DEFAULT 0"), ("reverted_sha", "TEXT"),
+               ("touched_protected", "INTEGER DEFAULT 0"), ("diff_stats", "TEXT"))
 
 
 def open_db() -> sqlite3.Connection:
@@ -31,12 +40,47 @@ def open_db() -> sqlite3.Connection:
         log = logging.getLogger("narad.db")
         log.info(f"WAL mode activated: {current_mode}")
     _conn.row_factory = sqlite3.Row
-    _conn.executescript(SCHEMA)
-    try:  # dbs created before runs.repo existed
-        _conn.execute("ALTER TABLE runs ADD COLUMN repo TEXT")
-    except sqlite3.OperationalError:
-        pass
+    migrate(_conn)
     return _conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Schema + additive columns; safe to run on every boot and on an old DB."""
+    conn.executescript(SCHEMA)
+    for col, typ in RUN_COLUMNS:
+        try:
+            conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass
+    conn.commit()
+
+
+def get_flag(conn: sqlite3.Connection, key: str) -> str:
+    r = conn.execute("SELECT v FROM flags WHERE k=?", (key,)).fetchone()
+    return r["v"] if r else ""
+
+
+def set_flag(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO flags(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                 (key, value))
+    conn.commit()
+
+
+def stats(conn: sqlite3.Connection) -> dict:
+    """The failure-asymmetry measure (spec T2): green runs that were later vetoed/reverted."""
+    def one(sql):
+        return conn.execute(sql).fetchone()["c"]
+    return {
+        "runs": one("SELECT COUNT(*) c FROM runs"),
+        "verify_green": one("SELECT COUNT(*) c FROM runs WHERE verify_status='green'"),
+        "pushed": one("SELECT COUNT(*) c FROM runs WHERE push_sha IS NOT NULL AND push_sha<>''"),
+        "merged": one("SELECT COUNT(*) c FROM runs WHERE merged_sha IS NOT NULL AND merged_sha<>''"),
+        "vetoed": one("SELECT COUNT(*) c FROM runs WHERE vetoed=1"),
+        "reverted": one("SELECT COUNT(*) c FROM runs WHERE reverted_sha IS NOT NULL AND reverted_sha<>''"),
+        "green_but_bad": one("SELECT COUNT(*) c FROM runs WHERE verify_status='green' AND "
+                             "(vetoed=1 OR (reverted_sha IS NOT NULL AND reverted_sha<>''))"),
+        "touched_protected": one("SELECT COUNT(*) c FROM runs WHERE touched_protected=1"),
+    }
 
 
 def log_event(conn: sqlite3.Connection, kind: str, text: str) -> None:

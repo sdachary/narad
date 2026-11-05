@@ -10,8 +10,13 @@ conn.execute("CREATE TABLE runs(id INTEGER PRIMARY KEY, notion_id TEXT, started 
 G = "g1card"
 conn.execute("INSERT INTO runs(id,notion_id,started,finished,outcome) VALUES (NULL,?,?,?,?)", (G, 100.0, 200.0, "planned"))
 
-todo = {"id": G, "title": "G1", "status": "To Do"}
-active = {"id": G, "title": "G1", "status": "Active"}
+# cards must now be cold-pickable (daemon/cardcheck.py) to be picked at all
+DESC = """Repo: narad
+Constraints: stdlib only
+Verify: python3 test_pick_next.py
+Done: assertions pass"""
+todo = {"id": G, "title": "G1 card behaviour", "status": "To Do", "desc": DESC}
+active = {"id": G, "title": "G1 card behaviour", "status": "Active", "desc": DESC}
 prio = ["In Progress", "Active", "To Do"]
 
 # planned + still To Do -> skip (plan already reported)

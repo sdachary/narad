@@ -8,10 +8,13 @@ import time
 import asyncio
 from pathlib import Path
 
+import daemon.cardcheck as cardcheck
 import daemon.config as cfg
 import daemon.db as db
+import daemon.executor as executor
 import daemon.intent as intent
 import daemon.notion as notion
+import daemon.selfimprove as selfimprove
 import daemon.telegram as tg
 import daemon.webui as webui
 
@@ -22,11 +25,22 @@ WORKFLOWS = {
     "Hygiene": "hygiene.md",
 }
 
-def pick_next(pages, conn, cfg_priority):
+def pick_next(pages, conn, cfg_priority, notify=None):
+    """Cold-pickable cards only: a card that fails the shared validator (D6) is
+    never executed, just recorded (and notified at most once per card)."""
     import time
     for want in cfg_priority:
         for page in pages:
             if notion.status_matches([want], page["status"]):
+                if cardcheck.enforced():
+                    ok, problems = cardcheck.validate_card(page)
+                    if not ok:
+                        if not cardcheck.already_notified(conn, page["id"]):
+                            cardcheck.note_blocked(conn, page, problems)
+                            if notify:
+                                notify(f"skipping '{page.get('title', '')[:60]}' - not "
+                                       "cold-pickable:\n- " + "\n- ".join(problems))
+                        continue
                 last = conn.execute(
                     "SELECT started, finished, outcome FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
                     (page["id"],)).fetchone()
@@ -36,7 +50,7 @@ def pick_next(pages, conn, cfg_priority):
                     continue
                 if last and last["outcome"].startswith("planned") and notion.status_matches(["to do"], page["status"]):
                     continue
-                if time.time() - last["started"] <= 1800:
+                if last and time.time() - last["started"] <= 1800:
                     continue
                 return page
     return None
@@ -47,7 +61,7 @@ async def act(client, conn, page):
     await tg.send(client, f"pick up [{status}]: {page["title"]} (run {run_id})")
     try:
         if status == "Hygiene":
-            hygiene_run(client, conn, page)
+            await hygiene_run(client, conn, page)
             return
         if notion.status_matches(["to do"], status):
             plan = await executor.run(_build_prompt(status, page), model=cfg.CFG["model_scout"])
@@ -77,14 +91,10 @@ async def act(client, conn, page):
         await tg.send(client, f"run {run_id} FAILED: {page["title"]}\n{str(e)[:1500]}")
         db.log_event(conn, "error", str(e))
 
-def hygiene_run(client, conn, page):
-    import asyncio
-    import os
-    import time
-    from pathlib import Path
+async def hygiene_run(client, conn, page):
     work_dir = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
     if not work_dir.exists():
-        asyncio.run(tg.send(client, "Hygiene: work dir not found"))
+        await tg.send(client, "Hygiene: work dir not found")
         db.finish_run(conn, 0, "error", "work dir missing")
         return
     now = time.time()
@@ -153,7 +163,7 @@ def hygiene_run(client, conn, page):
     lines.append(f"Found {len(table_rows)} candidates. Reply with numbers to select, 'all' to select everything, '0' to cancel.")
     lines.append("Selection -> `narad hygiene clean`")
     summary_text = "\n".join(lines)
-    asyncio.run(tg.send(client, f"```{summary_text}```"))
+    await tg.send(client, f"```{summary_text}```")
     db.finish_run(conn, 0, "ok", f"hygiene audit complete: {len(table_rows)} candidates reviewed")
 
 def _build_prompt(status, page):

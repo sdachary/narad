@@ -1,13 +1,21 @@
 """Dashboard: stdlib http.server; SSE (/api/stream) push of snapshot changes with
 /api/state polling fallback. Client renders keyed rows incrementally - data changes
 animate in, the page never blanks or reshuffles. /api/state contract unchanged."""
+import asyncio
 import json
 import hashlib
 import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
+
+import daemon.auth as auth
+import daemon.commands as commands
 import daemon.config as cfg
+import daemon.db as db
+
+MAX_BODY = 64 * 1024
 
 log = logging.getLogger("narad.webui")
 STATE = {}  # refreshed by main loop each cycle
@@ -70,6 +78,8 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
 .banner.show{display:block}
 .banner span{display:block;position:sticky;top:0;margin-left:auto;max-width:860px;padding:6px 24px;
   font:500 11.5px var(--mono);color:var(--err)}
+.banner button{margin-left:12px;padding:2px 8px;font:500 11px var(--mono);background:transparent;color:var(--err);border:1px solid var(--err);border-radius:4px;cursor:pointer}
+.banner button:hover{background:var(--err);color:var(--bg)}
 
 /* current */
 .current{border:1px solid var(--line);border-radius:12px;background:var(--panel);
@@ -237,28 +247,36 @@ function onState(s){
     window.console.log(`Poll #${(window.pollCount || 0)+1}: ${running} running, ${s.runs.length} total runs`);
     window.pollCount = (window.pollCount || 0) + 1;
   }
+}
 
 function connect(){
   if(es) es.close();
-  es=new EventSource("/api/stream");
+  // Use relative URL for SSE - works on localhost, tailnet, or domain
+  const sseUrl = "/api/stream";
+  es=new EventSource(sseUrl, {withCredentials: true});
   es.addEventListener("state",ev=>onState(JSON.parse(ev.data)));
   es.onerror=()=>{ if(!degraded){degraded=true;document.getElementById("banner").classList.add("show");}
-    if(!pollTimer) pollTimer=setInterval(async()=>{
-      try{ onState(await (await fetch("/api/state")).json()); }catch(e){}
-    },4000); };
+    if(!pollTimer) pollTimer=setInterval(poll,4000); };
   es.onopen=()=>{ if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
     degraded=false;document.getElementById("banner").classList.remove("show"); };
+}
+function poll(){
+  // Polling still uses main domain (with basic auth)
+  fetch("/api/state", {credentials: "include"})
+    .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+    .then(onState)
+    .catch(e=>console.error("Poll failed:", e));
 }
 connect();
 
 // Theme management
 function toggleTheme(){const html=document.documentElement;const c=document.getAttribute("data-theme");const nTheme=c==="dark"?"light":"dark";html.setAttribute("data-theme",nTheme);localStorage.setItem("theme",nTheme);const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",nTheme==="dark"));}
 function logout(){alert("Logout will be enabled in next release");}
-document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.getItem("theme");const html=document.documentElement;if(savedTheme){html.setAttribute("data-theme",savedTheme);}else{const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;html.setAttribute("data-theme",prefersDark?"dark":"light");const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",isDark);});
-</script></script></head>
+document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.getItem("theme");const html=document.documentElement;if(savedTheme){html.setAttribute("data-theme",savedTheme);}else{const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;html.setAttribute("data-theme",prefersDark?"dark":"light");const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",prefersDark);});
+</script></head>
 <body>
 <a href="#main" class="skip-link">Skip to content</a>
-<div id="banner"><span>connection lost - retrying</span></div>
+<div id="banner"><span>connection lost - retrying</span><button onclick="connect()">Retry</button></div>
 <header>
   <span class="word">narad</span>
   <span id="led" class="idledot led-dead"></span>
@@ -308,6 +326,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._send(200, "text/plain", b"healthy")
             return
+        if self.path == "/api/healthz":  # liveness: no I/O, safe for monitors
+            self._send(200, "application/json", b'{"ok":true}')
+            return
+        if self.path.startswith("/api/stats"):
+            self._send(200, "application/json",
+                       json.dumps(db.stats(self.server.conn)).encode())
+            return
         # ETag / If-None-Match conditional GET for main page
         if self.path == "/":
             if_none_match = self.headers.get('If-None-Match')
@@ -339,8 +364,52 @@ class Handler(BaseHTTPRequestHandler):
                        extra={
                            "Cache-Control": "no-cache, no-store, must-revalidate",
                            "Pragma": "no-cache",
-                           "Expires": "0"
+                           "Expires": "0",
+                           "ETag": ETAG
                        })
+
+    def do_POST(self):  # noqa: N802
+        """Control API. Fail-closed: without NARAD_API_TOKEN set this answers 503."""
+        if not auth.token():
+            self._send(503, "application/json", b'{"error":"control API disabled (no token)"}')
+            return
+        if not auth.check(self.headers.get("Authorization")):
+            self._send(401, "application/json", b'{"error":"unauthorized"}')
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n > MAX_BODY:
+            self._send(413, "application/json", b'{"error":"body too large"}')
+            return
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        except ValueError:
+            self._send(400, "application/json", b'{"error":"invalid json"}')
+            return
+        conn, pause = self.server.conn, self.server.pause
+        path = self.path.split("?")[0].rstrip("/") or "/"
+        try:
+            if path == "/api/cmd":
+                out = asyncio.run(commands.execute(conn, pause, str(body.get("action", "")),
+                                                  body.get("arg"), reply=str(body.get("reply") or "")))
+            elif path.startswith("/api/approve/"):
+                out = asyncio.run(commands.execute(conn, pause, "approve", path.rsplit("/", 1)[1]))
+            elif path.startswith("/api/reject/"):
+                out = asyncio.run(commands.execute(conn, pause, "reject", path.rsplit("/", 1)[1]))
+            elif path == "/api/ask":
+                out = asyncio.run(_ask(conn, pause, str(body.get("text") or "")))
+            elif path == "/api/card":
+                out = asyncio.run(_card(str(body.get("title") or ""), str(body.get("desc") or "")))
+            else:
+                self._send(404, "application/json", b'{"error":"unknown route"}')
+                return
+        except Exception as e:  # noqa: BLE001 - one bad action must not kill the handler
+            log.exception("POST %s failed", path)
+            self._send(500, "application/json", json.dumps({"error": str(e)[:300]}).encode())
+            return
+        self._send(200 if out.get("ok") else 400, "application/json", json.dumps(out).encode())
 
     def _stream(self):
         import time
@@ -389,9 +458,37 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+async def _ask(conn, pause, text: str) -> dict:
+    """Free text -> the intent classifier -> the one dispatch path.
+    Stage P2 replaces the classifier here with a real 'discuss' action."""
+    import daemon.intent as intent
+    async with httpx.AsyncClient() as client:
+        parsed = await intent.intent(client, conn, None, text, pause)
+        if not parsed:
+            return await commands.execute(conn, pause, "status", client=client)
+        action = parsed["action"] if parsed["action"] in commands.ACTIONS else "status"
+        return await commands.execute(conn, pause, action, parsed.get("id"),
+                                      reply=parsed.get("reply") or "", client=client)
+
+
+async def _card(title: str, desc: str) -> dict:
+    """Create a card in Proposed. The shared validator runs FIRST (D6/S3), so a card
+    that is not cold-pickable is refused with its problems instead of landing on the board."""
+    import daemon.cardcheck as cardcheck
+    import daemon.notion as notion
+    ok, problems = cardcheck.validate_card({"title": title, "desc": desc})
+    if not ok:
+        return {"ok": False, "action": "card", "reply": "card not cold-pickable", "problems": problems}
+    async with httpx.AsyncClient() as client:
+        page = await notion.create_task(client, title, desc)
+    return {"ok": True, "action": "card", "reply": f"created card (Proposed): {page.get('id', '')}"}
+
+
 def start_webui(conn, state) -> None:
     port = int(cfg.CFG.get("web_port", 8082))
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv.conn = conn  # type: ignore[attr-defined]
+    srv.pause = state  # type: ignore[attr-defined]
 
     def loop():
         def get_state():

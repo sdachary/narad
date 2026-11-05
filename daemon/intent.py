@@ -92,32 +92,12 @@ async def intent(client, conn, chat: int, text: str, pause: dict | None = None) 
     return await ask_model(text, build_context(conn))
 
 
-async def dispatch(parsed: dict, client, conn, chat: int, pause: dict, resolve) -> None:
-    """Route a validated intent. approve/reject go through main.resolve();
-    status/pause/resume mirror the slash-command handlers; pick only notes a
-    'run now' nudge and never bypasses approval gating."""
-    action = parsed["action"]
-    reply = parsed.get("reply") or ""
-    if action in ("approve", "reject"):
-        await resolve(client, conn, parsed["id"] or "", chat, action + "d")
-        return
-    if action == "status":
-        await tg.send(client, status_text(conn, pause), chat_id=chat)
-        return
-    if action == "pause":
-        pause["paused"] = True
-        await tg.send(client, reply or "paused - no new task pickup", chat_id=chat)
-        return
-    if action == "resume":
-        pause["paused"] = False
-        await tg.send(client, reply or "resumed", chat_id=chat)
-        return
-    if action == "pick":
-        db.log_event(conn, "intent_pick", reply[:200])
-        await tg.send(client, f"{reply} - noted; approval still required (/approve <id>)",
-                      chat_id=chat)
-        return
-    if action == "help":
-        await tg.send(client, reply or HELP_TEXT, chat_id=chat)
-        return
-    await tg.send(client, reply or status_text(conn, pause), chat_id=chat)
+async def dispatch(parsed: dict, client, conn, chat: int, pause: dict) -> None:
+    """Route a classified intent through the one dispatch path (daemon.commands),
+    which is also what the slash commands and the HTTP control API use."""
+    import daemon.commands as commands
+    action = parsed["action"] if parsed["action"] in commands.ACTIONS else "status"
+    out = await commands.execute(conn, pause, action, parsed.get("id"),
+                                 reply=parsed.get("reply") or "", chat=chat, client=client)
+    if parsed["action"] not in ("approve", "reject"):  # those two reply inside resolve()
+        await tg.send(client, out["reply"], chat_id=chat)
