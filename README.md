@@ -19,6 +19,39 @@ Notion (ACHA Tasks) --poll--> orchestrator --> opencode executor (free models on
 - **Cost-zero enforced**: free-allowlist gate fails closed (`daemon/config.py::cost_gate`)
 - **Harbored**: rootless-friendly Containerfile; deployed on oradev via `acharylab-infrastructure/compose/oradev/narad/`
 
+## Branch + merge window (stage M)
+
+A green verify pushes the change to `narad/<card-id>` - **never to the default
+branch** - and the run waits out a 24 h window before the merger touches `main`:
+
+```
+run -> verify -> (protected path? -> wait for /approve) -> push narad/<card-id>
+                                              (clean)      -> wait 24 h -> merge -> card Done
+```
+
+- **Auto-merge is OFF by default**: the merger only runs with `NARAD_AUTOMERGE=1`
+  in the environment. The owner turns it on after a week of real telemetry.
+- Owner commands (Telegram, dashboard, TUI - all through `daemon/commands.py`):
+  `/veto <run>` cancels a queued merge, `/merge <run>` merges now, `/revert <run>`
+  opens a revert branch (it does **not** merge it), `/freeze` stops every push and
+  merge and survives a restart, `/digest` prints the daily digest.
+- **Protected paths never auto-merge**: `config/narad.json` lists the paths and
+  files (`daemon/`, `config/`, `.github/workflows/`, Dockerfiles, ...), and a
+  diff that adds a gate (`cost_gate`, approvals, auth, tokens) counts as
+  protected too. Protected changes wait for an explicit `/approve`.
+- The daily digest (09:00 IST by default, `digest_hour`) reports what ran, what
+  is green and waiting on the window with the hours left, what merged, what
+  failed, and the failure-asymmetry stats.
+
+## The MCP facade (stage P1)
+
+`mcp-hub` (on oradev) exposes 7 read/propose tools over narad's control API:
+`narad_status`, `narad_stats`, `narad_list_cards`, `narad_create_card`,
+`narad_ask`, `narad_pause`, `narad_recall`. They are read + propose only -
+`approve`, `reject`, `resume`, `merge`, `veto` and `unfreeze` are deliberately
+absent, and `narad_ask` is read-only on this side too.
+
+
 ## Layout
 
 ```
