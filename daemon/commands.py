@@ -5,28 +5,25 @@ Telegram, the dashboard POST routes, the TUI and the MCP facade all call
 gates cannot diverge while there is only one writer.
 """
 import logging
-import os
-import re
-import subprocess
 
 import httpx
 
 import daemon.config as cfg
 import daemon.db as db
+import daemon.gitops as gitops
+import daemon.merger as merger
 import daemon.notion as notion
 import daemon.telegram as tg
 
 log = logging.getLogger("narad.commands")
 
-# registry of every owner action; stage-M actions are registered but not live yet
+# registry of every owner action
 ACTIONS = ("approve", "reject", "status", "pause", "resume", "pick", "help",
            "freeze", "unfreeze", "veto", "merge", "revert", "digest")
-_LIVE = {"approve", "reject", "status", "pause", "resume", "pick", "help",
-         "freeze", "unfreeze"}
-_STAGE_M = {"veto", "merge", "revert", "digest"}
 
 HELP_TEXT = ("narad commands: /status /pause /resume /approve <id> /reject <id> "
-             "/freeze /unfreeze - or just talk: 'what's pending', 'approve the karma one'")
+             "/freeze /unfreeze /veto <run> /merge <run> /revert <run> /digest "
+             "- or just talk: 'what's pending', 'approve the karma one'")
 
 
 def status_text(conn, pause: dict) -> str:
@@ -49,9 +46,6 @@ async def execute(conn, pause: dict, action: str, arg=None, *, reply: str = "",
     """
     if action not in ACTIONS:
         return {"ok": False, "action": action, "reply": f"unknown action {action!r}"}
-    if action in _STAGE_M:
-        return {"ok": False, "action": action,
-                "reply": f"/{action} arrives with stage M (needs the 24h merge window)"}
 
     own = client is None
     if own:
@@ -90,11 +84,53 @@ async def _run(conn, pause, action, arg, reply, chat, client) -> dict:
                 "reply": f"{reply or 'noted'} - approval still required (/approve <id>)"}
     if action == "help":
         return {"ok": True, "action": action, "reply": reply or HELP_TEXT}
+    if action == "veto":
+        run = _run_row(conn, arg)
+        if run is None:
+            return {"ok": False, "action": action, "reply": f"no run {arg}"}
+        db.set_veto(conn, run["id"], 1)
+        return {"ok": True, "action": action,
+                "reply": f"vetoed run {run['id']} - it will not merge"}
+    if action == "merge":
+        run = _run_row(conn, arg)
+        if run is None:
+            return {"ok": False, "action": action, "reply": f"no run {arg}"}
+        out = await merger.merge_run(conn, run, client, force=True)
+        return {"ok": bool(out.get("ok")), "action": action,
+                "reply": (f"merged run {run['id']} -> {out.get('sha')}" if out.get("ok")
+                          else f"merge failed: {out.get('reason')}")}
+    if action == "revert":
+        run = _run_row(conn, arg)
+        if run is None:
+            return {"ok": False, "action": action, "reply": f"no run {arg}"}
+        if not run["merged_sha"]:
+            return {"ok": False, "action": action, "reply": f"run {run['id']} has nothing merged"}
+        try:
+            branch, sha = gitops.revert_branch(run["repo"], run["merged_sha"])
+        except Exception as e:  # noqa: BLE001 - report, never crash the dispatch path
+            return {"ok": False, "action": action, "reply": f"revert failed: {str(e)[:200]}"}
+        db.record_revert(conn, run["id"], sha)
+        return {"ok": True, "action": action,
+                "reply": f"revert branch {branch} pushed ({sha[:8]}) - NOT merged, review it yourself"}
+    if action == "digest":
+        return {"ok": True, "action": action, "reply": merger.digest_body(conn)}
     return {"ok": False, "action": action, "reply": f"unhandled action {action!r}"}
 
 
+def _run_row(conn, arg):
+    try:
+        return db.run_by_id(conn, int(arg))
+    except (TypeError, ValueError):
+        return None
+
+
 async def resolve(client, conn, approval_id: str, chat: int | None, state: str) -> bool:
-    """Approve/reject one pending approval. True when an approval was actually moved."""
+    """Approve/reject one pending approval. True when an approval was actually moved.
+
+    Stage M: the change always lands on a branch (``narad/<card-id>``); only the
+    merge step touches the default branch, and this path is the owner's explicit
+    approval (protected-path runs skip the merge queue and wait for this).
+    """
     pending = db.pending_approvals(conn)
     row = next((r for r in pending if str(r["id"]) == str(approval_id)), None)
     if row is None:
@@ -104,14 +140,20 @@ async def resolve(client, conn, approval_id: str, chat: int | None, state: str) 
     if state != "approved":
         await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
         return True
-    title = (conn.execute("SELECT title FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
-                          (row["notion_id"],)).fetchone() or {"title": None})["title"]
+    run = db.run_by_id(conn, _run_id_for(conn, row["notion_id"]))
+    title = run["title"] if run else ""
     repo = db.last_run_repo(conn, row["notion_id"])
     pushed = "no repo on record"
-    if repo:
+    if repo and run:
         try:
-            sha = _git_push(repo)
-            pushed = f"pushed ({sha})"
+            info = gitops.stage_and_diff(repo)
+            branch = f"narad/{row['notion_id']}"
+            sha = gitops.push_branch(repo, branch)
+            db.record_push(conn, run["id"], branch, sha, protected=int(info["protected"]),
+                           diff_stats=info["stats"])
+            merged = gitops.merge_branch(repo, branch)
+            db.record_merge(conn, run["id"], merged)
+            pushed = f"branch {branch} -> {merged[:8]}"
         except Exception as e:  # noqa: BLE001 - a failed push must not lose the approval
             await tg.send(client, f"push failed for {repo}: {e}", chat_id=chat)
             pushed = "NOT pushed"
@@ -121,33 +163,12 @@ async def resolve(client, conn, approval_id: str, chat: int | None, state: str) 
     return True
 
 
+def _run_id_for(conn, notion_id) -> int:
+    r = conn.execute("SELECT id FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
+                     (notion_id,)).fetchone()
+    return r["id"] if r else 0
+
+
 def _git_push(repo: str) -> str:
-    """repo is runs.repo: comma-joined work paths (one task may touch several)."""
-    msg = "narad: apply approved run"
-    id_args = ["-c", "user.name=narad", "-c", "user.email=sdachary@gmail.com"]
-    shas = []
-    for path in [p for p in repo.split(",") if p]:
-        # container has no SSH key -> push SSH remotes over HTTPS with the
-        # per-repo PAT (GITHUB_TOKEN_<REPO>); token stays inline, never on disk
-        name = os.path.basename(path).upper()
-        tok = os.environ.get(f"GITHUB_TOKEN_{name}")
-        push_cmd = ["git", "-C", path, "push", "-q"]
-        if tok:
-            r = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"],
-                               capture_output=True, text=True, timeout=30)
-            m = re.match(r"git@github\.com:(.+)/(.+)\.git$", r.stdout.strip())
-            if m:
-                push_cmd.append(f"https://oauth2:{tok}@github.com/{m[1]}/{m[2]}.git")
-        for cmd in (["git", "-C", path, *id_args, "add", "-A"],
-                    ["git", "-C", path, *id_args, "commit", "-q", "-m", msg],
-                    push_cmd):
-            r = subprocess.run(cmd, cwd=path, capture_output=True, text=True, timeout=120)
-            if r.returncode != 0:
-                # ponytail: commit may fail with 'nothing to commit' - that's success
-                if "nothing to commit" in r.stdout + r.stderr:
-                    continue
-                raise RuntimeError(f"{path}: {r.stderr.strip()[-300:]}")
-        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=path,
-                           capture_output=True, text=True, timeout=30)
-        shas.append(f"{os.path.basename(path)}@{r.stdout.strip() or 'unknown-sha'}")
-    return ",".join(shas) or "unknown-sha"
+    """Legacy helper: a branch push, never a direct push to the default branch."""
+    return gitops.push_branch(repo, "narad/manual")

@@ -20,6 +20,22 @@
   "notion_version": "2026-03-11",
   "telegram_poll_timeout": 50,
   "web_port": 8082,
+  "merge_window_hours": 24,
+  "digest_hour": 9,
+  "protected_paths": [
+    "daemon/",
+    "config/",
+    ".github/workflows/",
+    "workflows/",
+    "rules/"
+  ],
+  "protected_files": [
+    "Dockerfile",
+    "Containerfile",
+    "docker-compose.yml",
+    "compose.yml",
+    "Makefile"
+  ],
   "repos": {
     "karma": "git@github.com:sdachary/karma.git",
     "fno": "git@github.com:sdachary/fno.git",

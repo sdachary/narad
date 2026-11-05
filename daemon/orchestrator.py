@@ -12,7 +12,9 @@ import daemon.cardcheck as cardcheck
 import daemon.config as cfg
 import daemon.db as db
 import daemon.executor as executor
+import daemon.gitops as gitops
 import daemon.intent as intent
+import daemon.merger as merger
 import daemon.notion as notion
 import daemon.selfimprove as selfimprove
 import daemon.telegram as tg
@@ -81,11 +83,39 @@ async def act(client, conn, page):
         verify = await executor.hybrid_run(
             "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
             "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=paths[0])
-        report = selfimprove.make_review_report(run_id, page["title"], verify, paths[0])
-        approval_id = db.add_approval(conn, page["id"], "complete_task", report)
-        await tg.send(client, f"{report}\n\napproval id: {approval_id}")
+        verdict = merger.verdict(verify)
+        info = gitops.stage_and_diff(paths[0])
         db.finish_run(conn, run_id, "ok", out[-800:])
-        db.append_lesson(f"completed {page["title"]}", {"run_id": run_id})
+        conn.execute("UPDATE runs SET verify_status=?, touched_protected=?, diff_stats=? WHERE id=?",
+                     (verdict, int(info["protected"]), info["stats"][:2000], run_id))
+        conn.commit()
+        if verdict != "green":
+            # a red verify is never pushed and never queued - it waits for the owner
+            await tg.send(client, f"verify {verdict} for [{page['title']}] - not pushed, not queued")
+            db.append_lesson(f"verify {verdict} {page['title']}", {"run_id": run_id})
+            return
+        if info["protected"]:
+            # protected path: skip the merge queue, wait for the owner's /approve
+            report = selfimprove.make_review_report(run_id, page["title"], verify, paths[0])
+            approval_id = db.add_approval(conn, page["id"], "complete_task", report)
+            await tg.send(client, f"protected-path change for [{page['title']}] needs approval: "
+                                  f"/approve {approval_id}")
+            db.append_lesson(f"protected change awaiting approval {page['title']}",
+                             {"run_id": run_id})
+            return
+        # stage M1: push to a branch and queue for the merge window - never to main
+        branch = f"narad/{page['id']}"
+        try:
+            sha = gitops.push_branch(paths[0], branch)
+        except Exception as e:  # noqa: BLE001 - a failed push must not kill the run
+            await tg.send(client, f"push failed for {page['title']}: {e}")
+            db.log_event(conn, "push_failed", str(e)[:300])
+            return
+        db.record_push(conn, run_id, branch, sha, protected=0, diff_stats=info["stats"],
+                       verify_status=verdict)
+        await tg.send(client, f"pushed {branch} ({sha[:8]}) for [{page['title']}] - "
+                              f"merges in {merger.window_hours()}h unless vetoed")
+        db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
     except Exception as e:
         db.finish_run(conn, run_id, f"error: {e}", notes="")
         await tg.send(client, f"run {run_id} FAILED: {page["title"]}\n{str(e)[:1500]}")

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS flags(
 RUN_COLUMNS = (("repo", "TEXT"), ("push_sha", "TEXT"), ("branch", "TEXT"),
                ("verify_status", "TEXT"), ("merged_sha", "TEXT"), ("merged_at", "REAL"),
                ("vetoed", "INTEGER DEFAULT 0"), ("reverted_sha", "TEXT"),
-               ("touched_protected", "INTEGER DEFAULT 0"), ("diff_stats", "TEXT"))
+               ("touched_protected", "INTEGER DEFAULT 0"), ("diff_stats", "TEXT"),
+               ("pushed_at", "REAL"))
 
 
 def open_db() -> sqlite3.Connection:
@@ -123,6 +124,37 @@ def pending_approvals(conn) -> list[sqlite3.Row]:
 def resolve_approval(conn, approval_id, state) -> None:
     conn.execute("UPDATE approvals SET state=? WHERE id=?", (state, approval_id))
     conn.commit()
+
+
+def record_push(conn, run_id, branch: str, sha: str, protected: int = 0,
+                diff_stats: str = "", verify_status: str = "") -> None:
+    """A run is on a branch and waiting for the merge window (stage M)."""
+    conn.execute("UPDATE runs SET branch=?, push_sha=?, pushed_at=?, touched_protected=?, "
+                 "diff_stats=COALESCE(NULLIF(?,''), diff_stats), "
+                 "verify_status=COALESCE(NULLIF(?,''), verify_status) WHERE id=?",
+                 (branch, sha, time.time(), int(bool(protected)), diff_stats[:2000],
+                  verify_status, run_id))
+    conn.commit()
+
+
+def record_merge(conn, run_id, sha: str) -> None:
+    conn.execute("UPDATE runs SET merged_sha=?, merged_at=? WHERE id=?",
+                 (sha, time.time(), run_id))
+    conn.commit()
+
+
+def set_veto(conn, run_id, vetoed: int = 1) -> None:
+    conn.execute("UPDATE runs SET vetoed=? WHERE id=?", (int(vetoed), run_id))
+    conn.commit()
+
+
+def record_revert(conn, run_id, sha: str) -> None:
+    conn.execute("UPDATE runs SET reverted_sha=? WHERE id=?", (sha, run_id))
+    conn.commit()
+
+
+def run_by_id(conn, run_id):
+    return conn.execute("SELECT * FROM runs WHERE id=?", (int(run_id),)).fetchone()
 
 
 def _lessons_path() -> Path:

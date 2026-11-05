@@ -7,6 +7,7 @@ from unittest import mock
 import httpx
 
 import daemon.commands as commands
+import daemon.db as db
 
 SCHEMA = """
 CREATE TABLE runs(id INTEGER PRIMARY KEY, notion_id TEXT, title TEXT, status_in TEXT,
@@ -23,6 +24,7 @@ def fresh():
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
+    db.migrate(c)  # additive columns (push_sha, merged_sha, vetoed, pushed_at, ...)
     return c
 
 
@@ -88,10 +90,12 @@ with mock.patch("daemon.telegram.send", new=mock.AsyncMock()):
         assert out["ok"] is False and "no pending approval 99" in out["reply"], out
         assert rows(conn, "SELECT state FROM approvals") == []
 
-    # stage-M actions are registered but refuse politely
-    for action in ("veto", "merge", "revert", "digest"):
+    # stage-M actions are live now: veto/merge/revert need a run id, digest does not
+    for action in ("veto", "merge", "revert"):
         out = asyncio.run(commands.execute(fresh(), {"paused": False}, action))
-        assert out["ok"] is False and "stage M" in out["reply"], (action, out)
+        assert out["ok"] is False and "no run" in out["reply"], (action, out)
+    out = asyncio.run(commands.execute(fresh(), {"paused": False}, "digest"))
+    assert out["ok"] is True and "narad daily digest" in out["reply"], out
     assert asyncio.run(commands.execute(fresh(), {"paused": False}, "nonsense"))["ok"] is False
 
 print("test_commands: all assertions OK")

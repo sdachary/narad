@@ -10,6 +10,7 @@ import daemon.commands as commands
 import daemon.config as cfg
 import daemon.db as db
 import daemon.intent as intent
+import daemon.merger as merger
 import daemon.notion as notion
 import daemon.orchestrator as orchestrator
 import daemon.telegram as tg
@@ -31,7 +32,7 @@ async def telegram_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
                 text = u["text"].strip()
                 parts = text.lower().split()
                 if parts and parts[0].startswith("/"):
-                    if parts[0] in ("/approve", "/reject") and len(parts) > 1:
+                    if parts[0] in ("/approve", "/reject", "/veto", "/merge", "/revert") and len(parts) > 1:
                         await commands.execute(conn, pause, parts[0][1:], parts[1],
                                                chat=u["chat"], client=client)
                     else:
@@ -64,6 +65,9 @@ async def main_loop(client: httpx.AsyncClient, conn, pause: dict) -> None:
                 notify=lambda t: asyncio.ensure_future(tg.send(client, t)))
             if page:
                 await orchestrator.act(client, conn, page)
+            # stage M: the merger tick (no-op unless NARAD_AUTOMERGE=1) and the daily digest
+            await merger.merge_tick(conn, client)
+            await merger.maybe_digest(conn, client)
         except Exception as e:  # noqa: BLE001
             log.exception("main loop error")
             db.log_event(conn, "loop_error", str(e))
