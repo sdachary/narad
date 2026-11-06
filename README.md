@@ -61,6 +61,28 @@ one dispatch (`daemon/commands.py`).
 - Replies are rendered with `textContent` - user content never reaches an HTML
   sink.
 
+### When the page cannot reach narad
+
+The page paints from `GET /api/state` **first** and upgrades to the SSE push
+afterwards, so the dashboard works even when Cloudflare Access walls
+`/api/stream` (an unauthenticated `EventSource` gets Access's login page, not a
+stream). The header then reads `polling` instead of raising a false
+"connection lost". A dead Access session says exactly that and offers a reload.
+
+- `Logout` ends the Cloudflare Access session (`/cdn-cgi/access/logout`) - that
+  is the wall; there is no local session to end.
+- The page ETag is derived from the page content, so a deploy can never leave a
+  browser on the old copy.
+- Every DOM lookup happens after the parser is done (`DOMContentLoaded`): one
+  null element used to throw and kill the whole script - and with it the
+  stream, the theme toggle and the logout button.
+
+Tests: `test_dashboard.py` (structure, theme, logout, ETag, JS parse) and
+`test_dashboard_browser.py` (headless Chrome: the script runs, the stream
+lands, the buttons work - skipped when no Chrome is installed).
+`scripts/dashboard_probe.mjs` drives the browser over the DevTools protocol
+with no npm dependency.
+
 ## The MCP facade (stage P1)
 
 `mcp-hub` (on oradev) exposes 7 read/propose tools over narad's control API:
