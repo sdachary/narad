@@ -44,7 +44,7 @@ def snapshot(conn) -> dict:
             "cycle": {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}}
 
 
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+PAGE = """<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>narad</title>
 <style>
@@ -55,6 +55,15 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
   --selection:rgba(217,164,65,.28); --focus:#d9a441;
   --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+/* light theme - the toggle sets data-theme on <html>, so the variables must follow it */
+:root[data-theme="light"]{
+  --bg:#f3f2eb; --panel:#fbfaf6; --line:#e3e1d6; --line-strong:#ccc9bb;
+  --fg:#1b201c; --muted:#586259; --faint:#8b948b;
+  --ok:#3f7d55; --err:#a94442; --run:#8a6512; --info:#37678f;
+  --selection:rgba(138,101,18,.22); --focus:#8a6512;
+  color-scheme:light;
 }
 *{margin:0;box-sizing:border-box}
 ::selection{background:var(--selection)}
@@ -84,15 +93,19 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
 .status{font:500 11.5px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .conn{margin-left:auto;font:400 11.5px var(--mono);color:var(--faint);display:flex;gap:14px;white-space:nowrap}
 .conn b{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.header-actions{margin-left:18px;display:flex;gap:8px;align-items:center}
+.header-actions button{font:500 11.5px var(--mono);background:transparent;color:var(--muted);
+  border:1px solid var(--line-strong);border-radius:6px;padding:5px 10px;cursor:pointer}
+.header-actions button:hover{border-color:var(--focus);color:var(--focus)}
 @media(max-width:560px){.conn{display:none}}
 
-/* degraded banner */
-.banner{display:none;position:fixed;left:0;right:0;top:0;height:2px;background:var(--err);
-  z-index:5}
-.banner.show{display:block}
-.banner span{display:block;position:sticky;top:0;margin-left:auto;max-width:860px;padding:6px 24px;
-  font:500 11.5px var(--mono);color:var(--err)}
-.banner button{margin-left:12px;padding:2px 8px;font:500 11px var(--mono);background:transparent;color:var(--err);border:1px solid var(--err);border-radius:4px;cursor:pointer}
+/* degraded banner - a real bar: the Retry button has to be clickable */
+.banner{display:none;position:sticky;top:0;z-index:20;align-items:center;justify-content:flex-end;
+  gap:12px;padding:9px 0;margin-bottom:18px;border-bottom:1px solid var(--err)}
+.banner.show{display:flex}
+.banner span{font:500 11.5px var(--mono);color:var(--err)}
+.banner button{padding:4px 10px;font:500 11px var(--mono);background:transparent;color:var(--err);
+  border:1px solid var(--err);border-radius:4px;cursor:pointer}
 .banner button:hover{background:var(--err);color:var(--bg)}
 
 /* current */
@@ -160,10 +173,8 @@ section{margin-bottom:44px}
 </style>
 <script>
 "use strict";
-let es=null, pollTimer=null, degraded=false;
-const runsBox=document.getElementById("runs"), evBox=document.getElementById("events"),
-  cur=document.getElementById("current"), led=document.getElementById("led"),
-  stEl=document.getElementById("status"), connEl=document.getElementById("conn");
+let es=null, pollTimer=null, degraded=false, pollHits=0, lastSig="";
+let runsBox, evBox, cur, led, stEl, modeEl, keyEl, cmdEl, outEl;
 
 function fmtAgo(ts){ if(!ts) return ""; const s=Math.max(0,(Date.now()/1000)-ts);
   if(s<60) return Math.floor(s)+"s"; if(s<3600) return Math.floor(s/60)+"m";
@@ -213,6 +224,7 @@ function renderState(s){
     row.children[3].classList.toggle("c-run",!r.finished);
   }
   for(const row of [...runsBox.children]) if(!seen.has(row.dataset.run)) row.remove();
+  window.lastRunIds=seen;   // the poll fallback uses this to back off when nothing changed
 
   // events: keyed by ts, newest on top
   const eseen=new Set();
@@ -225,7 +237,7 @@ function renderState(s){
       const first=evBox.firstElementChild;
       first?evBox.insertBefore(row,first):evBox.appendChild(row);
     }
-    row.children[0].textContent=String(now(e.ts*1000))||fmtAgo(e.ts)+" ago";
+    row.children[0].textContent=new Date(e.ts*1000).toLocaleTimeString([], {hour12:false});
     row.children[1].textContent=e.kind;
     row.children[1].className="k "+(e.kind.startsWith("board")?"k-board":e.kind.startsWith("run")?"k-run"
       :e.kind.startsWith("error")?"k-err":e.kind.includes("tg")||e.kind.includes("approve")?"k-tg":"k-other");
@@ -238,110 +250,139 @@ function renderState(s){
 }
 
 function onState(s){
-  if(degraded){ degraded=false; document.getElementById("banner").classList.remove("show"); }
+  if(degraded){ degraded=false; clearBanner(); }
   renderState(s);
-  
-  // Smart poll frequency: reduce interval when no changes detected
-  const currentRunIds = new Set(s.runs.map(r => String(r.id)));
-  if (currentRunIds.size > 0) {
-    // If we've seen these runs before, increase poll interval
-    if (window.lastRunIds) {
-      const intersect = [...currentRunIds].filter(id => window.lastRunIds.has(id)).length;
-      if (intersect === currentRunIds.size && pollTimer) {
-        // No new runs - increase interval from 4s to 30s
-        const oldInterval = pollTimer._interval || 4000;
-        clearInterval(pollTimer);
-        pollTimer = setInterval(async()=> {
-          try { onState(await (await fetch("/api/state")).json()); } catch(e){}
-        }, 30000);
-        // Log the interval change
-        if (window.console) {
-          window.console.log(`Poll interval changed: ${oldInterval}ms -> 30000ms (no new runs)`);
-        }
-        return;
-      }
+}
+
+/* the banner is the operator's alarm: it must only fire when the STATE is
+   unreachable, not when the push stream is. A blocked SSE with a working
+   /api/state is a degraded *mode*, shown in the header, not an outage. */
+function setBanner(text,label,fn){
+  const b=document.getElementById("banner");
+  b.querySelector("span").textContent=text;
+  const btn=b.querySelector("button");
+  btn.textContent=label; btn.onclick=fn;
+  b.classList.add("show");
+}
+function clearBanner(){ document.getElementById("banner").classList.remove("show"); }
+function setMode(m){ if(modeEl) modeEl.textContent=m; }
+
+async function fetchState(){
+  try{
+    const r=await fetch("/api/state",{credentials:"include",cache:"no-store"});
+    const ct=r.headers.get("content-type")||"";
+    if(!ct.includes("json")){        // Cloudflare Access answered with its login page
+      setBanner("Cloudflare Access session expired - reload to sign in","Reload",
+        ()=>location.reload());
+      setMode("sign-in");
+      return false;
     }
-    // Update last seen run IDs
-    window.lastRunIds = currentRunIds;
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    onState(await r.json());
+    return true;
+  }catch(e){
+    setBanner("connection lost - retrying","Retry",retry);
+    setMode("offline");
+    return false;
   }
-  
-  // Reset poll timer to default 4s on any state change
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(async()=> {
-    try { onState(await (await fetch("/api/state")).json()); } catch(e){}
-  }, 4000);
-  
-  // Log poll activity
-  if (window.console) {
-    const running = s.runs.filter(r => !r.finished).length;
-    window.console.log(`Poll #${(window.pollCount || 0)+1}: ${running} running, ${s.runs.length} total runs`);
-    window.pollCount = (window.pollCount || 0) + 1;
-  }
+}
+
+function startPoll(){
+  if(pollTimer) return;
+  pollTimer=setInterval(pollTick,4000);
+}
+function stopPoll(){ if(pollTimer){clearInterval(pollTimer);pollTimer=null;} }
+async function pollTick(){
+  const ok=await fetchState();
+  if(!ok) return;
+  // back off when nothing changed (the board is quiet most of the time)
+  const sig=(window.lastRunIds?Array.from(window.lastRunIds).join(","):"");
+  pollHits=(sig===lastSig)?pollHits+1:0;
+  lastSig=sig;
+  if(pollHits>=3&&pollTimer){ clearInterval(pollTimer); pollTimer=setInterval(pollTick,30000); }
 }
 
 function connect(){
   if(es) es.close();
-  // Use relative URL for SSE - works on localhost, tailnet, or domain
-  const sseUrl = "/api/stream";
-  es=new EventSource(sseUrl, {withCredentials: true});
-  es.addEventListener("state",ev=>onState(JSON.parse(ev.data)));
-  es.onerror=()=>{ if(!degraded){degraded=true;document.getElementById("banner").classList.add("show");}
-    if(!pollTimer) pollTimer=setInterval(poll,4000); };
-  es.onopen=()=>{ if(pollTimer){clearInterval(pollTimer);pollTimer=null;}
-    degraded=false;document.getElementById("banner").classList.remove("show"); };
+  // relative URL: works on localhost, the tailnet origin or the public hostname
+  es=new EventSource("/api/stream", {withCredentials: true});
+  es.addEventListener("state",ev=>{ try{onState(JSON.parse(ev.data));}catch(e){} });
+  es.onopen=()=>{ stopPoll(); degraded=false; clearBanner(); setMode("live"); };
+  es.onerror=()=>{
+    // Cloudflare Access answers an unauthenticated /api/stream with a 302 to its
+    // login page, so the EventSource errors. The state fetch may still work:
+    // poll instead, and only alarm when that fails too.
+    startPoll();
+    if(!degraded){ degraded=true; setMode("polling"); }
+  };
 }
-function poll(){
-  // Polling still uses main domain (behind Cloudflare Access)
-  fetch("/api/state", {credentials: "include"})
-    .then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
-    .then(onState)
-    .catch(e=>console.error("Poll failed:", e));
-}
+function retry(){ fetchState(); connect(); }
+function poll(){ fetchState(); }
 // owner console: one POST path, the same dispatch the Telegram surface uses
-const keyEl=document.getElementById("cmdKey"), cmdEl=document.getElementById("cmdText"),
+function initConsole(){
+  keyEl.value=sessionStorage.getItem("naradKey")||"";
+  keyEl.addEventListener("input",()=>sessionStorage.setItem("naradKey",keyEl.value));
+  document.getElementById("cmdForm").addEventListener("submit",async(e)=>{
+    e.preventDefault();
+    const raw=cmdEl.value.trim(); if(!raw) return;
+    const parts=(raw.charAt(0)==="/"?raw.slice(1):raw).split(" ").filter(Boolean);
+    outEl.classList.remove("err");
+    try{
+      const r=await fetch("/api/cmd",{method:"POST",credentials:"include",
+        headers:{"Content-Type":"application/json","Authorization":"Bearer "+(keyEl.value||"")},
+        body:JSON.stringify({action:parts[0],arg:parts[1]||null})});
+      const j=await r.json();
+      outEl.textContent=j.reply||j.error||JSON.stringify(j);
+      if(!r.ok) outEl.classList.add("err");
+      cmdEl.value="";
+    }catch(err){ outEl.classList.add("err"); outEl.textContent="request failed: "+err; }
+  });
+}
+
+// Theme management - the toggle sets data-theme on <html>; the CSS carries both palettes
+function applyTheme(t){
+  document.documentElement.setAttribute("data-theme",t);
+  localStorage.setItem("theme",t);
+  document.querySelectorAll(".theme-toggle").forEach(b=>
+    b.setAttribute("aria-pressed",String(t==="dark")));
+}
+function toggleTheme(){
+  applyTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark");
+}
+// logout = end the Cloudflare Access session - that is what actually guards this page
+function logout(){ location.href="/cdn-cgi/access/logout"; }
+
+/* every DOM lookup happens here, after the parser finished: one null element used
+   to throw and kill the whole script - and with it connect(), toggleTheme() and
+   logout(), which is why the dashboard sat on "connecting" and the buttons did nothing. */
+function init(){
+  runsBox=document.getElementById("runs"); evBox=document.getElementById("events");
+  cur=document.getElementById("current"); led=document.getElementById("led");
+  stEl=document.getElementById("status"); modeEl=document.getElementById("mode");
+  keyEl=document.getElementById("cmdKey"); cmdEl=document.getElementById("cmdText");
   outEl=document.getElementById("cmdOut");
-keyEl.value=sessionStorage.getItem("naradKey")||"";
-keyEl.addEventListener("input",()=>sessionStorage.setItem("naradKey",keyEl.value));
-document.getElementById("cmdForm").addEventListener("submit",async(e)=>{
-  e.preventDefault();
-  const raw=cmdEl.value.trim(); if(!raw) return;
-  const parts=(raw.charAt(0)==="/"?raw.slice(1):raw).split(" ").filter(Boolean);
-  outEl.classList.remove("err");
-  try{
-    const r=await fetch("/api/cmd",{method:"POST",credentials:"include",
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+(keyEl.value||"")},
-      body:JSON.stringify({action:parts[0],arg:parts[1]||null})});
-    const j=await r.json();
-    outEl.textContent=j.reply||j.error||JSON.stringify(j);
-    if(!r.ok) outEl.classList.add("err");
-    cmdEl.value="";
-  }catch(err){ outEl.classList.add("err"); outEl.textContent="request failed: "+err; }
-});
-
-connect();
-
-// Theme management
-function toggleTheme(){const html=document.documentElement;const c=document.getAttribute("data-theme");const nTheme=c==="dark"?"light":"dark";html.setAttribute("data-theme",nTheme);localStorage.setItem("theme",nTheme);const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",nTheme==="dark"));}
-function logout(){alert("Logout will be enabled in next release");}
-document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.getItem("theme");const html=document.documentElement;if(savedTheme){html.setAttribute("data-theme",savedTheme);}else{const prefersDark=window.matchMedia("(prefers-color-scheme: dark)").matches;html.setAttribute("data-theme",prefersDark?"dark":"light");const toggles=document.querySelectorAll(".theme-toggle");toggles.forEach(t=>t.classList.toggle("active",prefersDark);});
+  applyTheme(localStorage.getItem("theme") ||
+    (window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
+  initConsole();
+  fetchState();   // paint from the snapshot first - the dashboard works even if the stream is walled
+  connect();      // then switch to push
+}
+document.addEventListener("DOMContentLoaded",init);
 </script></head>
 <body>
 <a href="#main" class="skip-link">Skip to content</a>
-<div id="banner"><span>connection lost - retrying</span><button onclick="connect()">Retry</button></div>
+<div id="banner" class="banner"><span>connection lost - retrying</span><button onclick="retry()">Retry</button></div>
 <header>
   <span class="word">narad</span>
   <span id="led" class="idledot led-dead"></span>
   <span id="status" class="status">connecting</span>
+  <span class="conn" id="conn"><span id="mode">connecting</span><b id="clock"></b></span>
   <div class="header-actions">
-    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme (light/dark)">🌓</button>
-    <button class="logout-btn" onclick="logout()" aria-label="Logout (will be enabled in next release)">Logout</button>
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme (light/dark)" aria-pressed="true">🌓</button>
+    <button class="logout-btn" onclick="logout()" aria-label="Log out of Cloudflare Access">Logout</button>
   </div>
 </header>
-  <span id="led" class="idledot led-dead"></span>
-  <span id="status" class="status">connecting</span>
-  <span class="conn" id="conn"><b id="clock"></b></span>
-</header>
-
+<main id="main">
 <div id="current" class="current idle">
   <div class="bar"></div>
   <div class="cur-title">Connecting</div>
@@ -367,11 +408,12 @@ document.addEventListener("DOMContentLoaded",()=>{const savedTheme=localStorage.
   <h2>Event log</h2>
   <div id="events" class="rows"></div>
 </section>
+</main>
 </body></html>"""
 
 
 
-ETAG = 'W/"narad-console-20261105"'
+ETAG = 'W/"narad-' + hashlib.sha256(PAGE.encode()).hexdigest()[:16] + '"'
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, ctype, body: bytes, extra=None):
         self.send_response(code)
