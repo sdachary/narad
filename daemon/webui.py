@@ -15,6 +15,8 @@ import daemon.auth as auth
 import daemon.commands as commands
 import daemon.config as cfg
 import daemon.db as db
+from daemon.center import center_page
+from daemon.theme import TOKENS_CSS
 
 MAX_BODY = 64 * 1024
 
@@ -48,23 +50,7 @@ PAGE = """<!doctype html><html lang="en" data-theme="dark"><head><meta charset="
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>narad</title>
 <style>
-:root{
-  --bg:#0f1412; --panel:#141a17; --line:#232b26; --line-strong:#313a34;
-  --fg:#e8e3d8; --muted:#9aa69a; --faint:#6d7a6e;
-  --ok:#7fb591; --err:#c96a6a; --run:#d9a441; --info:#7fa7c9;
-  --selection:rgba(217,164,65,.28); --focus:#d9a441;
-  --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
-  color-scheme:dark;
-}
-/* light theme - the toggle sets data-theme on <html>, so the variables must follow it */
-:root[data-theme="light"]{
-  --bg:#f3f2eb; --panel:#fbfaf6; --line:#e3e1d6; --line-strong:#ccc9bb;
-  --fg:#1b201c; --muted:#586259; --faint:#8b948b;
-  --ok:#3f7d55; --err:#a94442; --run:#8a6512; --info:#37678f;
-  --selection:rgba(138,101,18,.22); --focus:#8a6512;
-  color-scheme:light;
-}
+/*TOKENS*/
 *{margin:0;box-sizing:border-box}
 ::selection{background:var(--selection)}
 ::-webkit-scrollbar{width:10px;height:10px}
@@ -97,6 +83,12 @@ header{display:flex;align-items:center;gap:14px;margin-bottom:34px}
 .header-actions button{font:500 11.5px var(--mono);background:transparent;color:var(--muted);
   border:1px solid var(--line-strong);border-radius:6px;padding:5px 10px;cursor:pointer}
 .header-actions button:hover{border-color:var(--focus);color:var(--focus)}
+.header-actions a{font:500 11.5px var(--mono);color:var(--muted);text-decoration:none;
+  border:1px solid var(--line-strong);border-radius:6px;padding:5px 10px}
+.header-actions a:hover{border-color:var(--focus);color:var(--focus)}
+.header-actions button.theme-toggle{padding:6px 8px;display:grid;place-items:center}
+.header-actions svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;
+  stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:560px){.conn{display:none}}
 
 /* degraded banner - a real bar: the Retry button has to be clickable */
@@ -378,7 +370,10 @@ document.addEventListener("DOMContentLoaded",init);
   <span id="status" class="status">connecting</span>
   <span class="conn" id="conn"><span id="mode">connecting</span><b id="clock"></b></span>
   <div class="header-actions">
-    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme (light/dark)" aria-pressed="true">🌓</button>
+    <a href="/center" title="the command center">Center</a>
+    <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme (light/dark)" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/></svg>
+    </button>
     <button class="logout-btn" onclick="logout()" aria-label="Log out of Cloudflare Access">Logout</button>
   </div>
 </header>
@@ -409,11 +404,12 @@ document.addEventListener("DOMContentLoaded",init);
   <div id="events" class="rows"></div>
 </section>
 </main>
-</body></html>"""
-
+</body></html>""".replace("/*TOKENS*/", TOKENS_CSS)
 
 
 ETAG = 'W/"narad-' + hashlib.sha256(PAGE.encode()).hexdigest()[:16] + '"'
+CENTER_HTML = center_page()
+CENTER_ETAG = 'W/"narad-center-' + hashlib.sha256(CENTER_HTML.encode()).hexdigest()[:16] + '"'
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, ctype, body: bytes, extra=None):
         self.send_response(code)
@@ -468,6 +464,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-type", "text/html")
                 self.end_headers()
                 return
+        if self.path == "/center":
+            if self.headers.get('If-None-Match') == CENTER_ETAG:
+                self.send_response(304, 'OK')
+                self.send_header("Content-type", "text/html")
+                self.end_headers()
+                return
+            self._send(200, "text/html; charset=utf-8", CENTER_HTML.encode(),
+                       extra={
+                           "Cache-Control": "no-cache, no-store, must-revalidate",
+                           "Pragma": "no-cache",
+                           "Expires": "0",
+                           "ETag": CENTER_ETAG
+                       })
+            return
         if self.path.startswith("/api/stream"):
             self._stream()
         elif self.path.startswith("/api/state"):
