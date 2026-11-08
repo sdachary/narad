@@ -9,6 +9,26 @@ import daemon.config as cfg
 
 REPO_LINE_RE = re.compile(r"(?m)^\s*Repo:\s*(\S.*)$")
 
+# Keys that must NEVER leak into the agent subprocess (G1 env scrub, §10.6)
+FORBIDDEN_ENV_PREFIXES = ("NOTION_", "TELEGRAM_", "GITHUB_", "GH_")
+FORBIDDEN_ENV_EXACT = {"NOTION_TOKEN", "NOTION_DATA_SOURCE_ID", "TELEGRAM_BOT_TOKEN"}
+
+
+def _scrubbed_env(cwd: str) -> dict[str, str]:
+    """Return an environment with only allowlisted keys.
+    Allowlist: PATH, HOME, PWD, LANG, plus what opencode strictly needs.
+    All tokens are stripped — the daemon holds credentials and performs pushes."""
+    allow = {"PATH", "HOME", "PWD", "LANG", "OPENCODE_BIN", "NARAD_WORK_DIR"}
+    env = {}
+    for k, v in os.environ.items():
+        if k in allow:
+            env[k] = v
+        elif k.startswith("PYTHON") or k.startswith("PY_"):
+            # Python internals that don't carry secrets
+            env[k] = v
+    env["PWD"] = cwd
+    return env
+
 
 def registry() -> dict[str, str]:
     """Work-area name -> ssh remote, seeded in config/narad.json from this repo's own origin."""
@@ -65,7 +85,7 @@ async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: s
     model = model or cfg.CFG["model_primary"]
     cfg.cost_gate(model)  # fail closed before touching opencode
     cwd = cwd or str(cfg.WORK_DIR)
-    env = {**os.environ, "PWD": cwd}  # bun/opencode trusts $PWD over getcwd
+    env = _scrubbed_env(cwd)
     cmd = [cfg.OPENCODE_BIN, "run", "-m", model, prompt]
     proc = await asyncio.create_subprocess_exec(
         *cmd, cwd=cwd, stdout=asyncio.subprocess.PIPE,
