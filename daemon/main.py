@@ -10,12 +10,12 @@ from typing import Optional
 from .config import load_config
 from .state import StateManager
 from .scheduler import Scheduler
-from .api import create_app
+from .api import create_webui_app as create_app
 from .plugins import plugin_registry
 from .plugins.github import GitHubPlugin, GitLabPlugin
 from .ai import RulesEngine, OllamaClient
 from .alerts import AlertEngine, TelegramNotifier
-from .webui import create_webui_app
+from .api import create_webui_app
 
 logger = logging.getLogger("narad")
 

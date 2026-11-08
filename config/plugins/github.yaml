@@ -1,0 +1,12 @@
+github:
+  enabled: true
+  poll_interval: 60
+  config:
+    token: "${GITHUB_TOKEN}"
+    repos:
+      - owner: "myorg"
+        repo: "app1"
+      - owner: "myorg"
+        repo: "app2"
+      - owner: "myorg"
+        repo: "infra"
