@@ -21,6 +21,19 @@ CREATE TABLE IF NOT EXISTS events(
   ts REAL, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS flags(
   k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS merges(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repo TEXT NOT NULL,
+  card TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  tier TEXT NOT NULL,
+  files INTEGER NOT NULL,
+  lines INTEGER NOT NULL,
+  done_check TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  executor TEXT NOT NULL,
+  ts REAL NOT NULL
+);
 """
 
 # additive-only migrations for DBs created before the column existed
@@ -140,6 +153,17 @@ def record_push(conn, run_id, branch: str, sha: str, protected: int = 0,
 def record_merge(conn, run_id, sha: str) -> None:
     conn.execute("UPDATE runs SET merged_sha=?, merged_at=? WHERE id=?",
                  (sha, time.time(), run_id))
+    conn.commit()
+
+
+def record_merge_audit(conn, repo: str, card: str, sha: str, tier: str,
+                       files: int, lines: int, done_check: str, decision: str,
+                       executor: str) -> None:
+    """Record a merge decision in the audit table (G1 §4.5, §10.9)."""
+    conn.execute(
+        "INSERT INTO merges (repo, card, sha, tier, files, lines, done_check, decision, executor, ts) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (repo, card, sha, tier, files, lines, done_check, decision, executor, time.time()))
     conn.commit()
 
 

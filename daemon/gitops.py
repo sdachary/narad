@@ -5,10 +5,14 @@ protected-path rule cannot diverge between the push path and the merge path.
 Nothing here ever pushes to the default branch directly - the push always
 creates ``narad/<card-id>`` and the merge step is the only thing that touches
 the default branch.
+
+G1 addition: PR creation via GitHub API (daemon holds the credential).
 """
+import json
 import os
 import re
 import subprocess
+import urllib.request
 
 import daemon.config as cfg
 
@@ -111,6 +115,59 @@ def push_branch(repo_path: str, branch: str, message: str = "narad: apply run") 
         raise RuntimeError(f"commit failed: {c.stderr.strip()[-300:]}")
     _push(repo_path, f"{branch}:{branch}")
     return head_sha(repo_path)
+
+
+def _github_token(repo_path: str) -> str | None:
+    """Get the per-repo GitHub token for API calls."""
+    name = os.path.basename(repo_path.rstrip("/")).upper()
+    return os.environ.get(f"GITHUB_TOKEN_{name}")
+
+
+def create_pr(repo_path: str, branch: str, title: str, body: str = "") -> dict:
+    """Create a PR for <branch> against the default branch.
+    Returns the PR data (number, url, etc.) from GitHub API."""
+    token = _github_token(repo_path)
+    if not token:
+        raise RuntimeError("No GITHUB_TOKEN_<REPO> env var for this repo")
+    r = _git(repo_path, "remote", "get-url", "origin")
+    m = re.match(r"git@github\.com:(.+)/(.+)\.git$", r.stdout.strip())
+    if not m:
+        raise RuntimeError("Origin is not a GitHub SSH remote")
+    owner, repo = m[1], m[2]
+    base = default_branch(repo_path)
+    url = f"https://api.github.com/repos/{owner}/{repo}/pulls"
+    payload = json.dumps({"title": title, "head": branch, "base": base, "body": body})
+    req = urllib.request.Request(url, data=payload.encode(), headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read())
+
+
+def enable_auto_merge(repo_path: str, pr_number: int) -> None:
+    """Enable auto-merge on a PR (merge method: squash)."""
+    token = _github_token(repo_path)
+    if not token:
+        raise RuntimeError("No GITHUB_TOKEN_<REPO> env var for this repo")
+    r = _git(repo_path, "remote", "get-url", "origin")
+    m = re.match(r"git@github\.com:(.+)/(.+)\.git$", r.stdout.strip())
+    if not m:
+        raise RuntimeError("Origin is not a GitHub SSH remote")
+    owner, repo = m[1], m[2]
+    url = f"https://api.github.com/repos/{owner}/{repo}/pulls/{pr_number}/auto-merge"
+    payload = json.dumps({"merge_method": "squash"})
+    req = urllib.request.Request(url, data=payload.encode(), method="PUT", headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req) as resp:
+        if resp.status not in (200, 201, 204):
+            raise RuntimeError(f"enable auto-merge failed: {resp.status}")
 
 
 def merge_branch(repo_path: str, branch: str) -> str:

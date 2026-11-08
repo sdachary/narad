@@ -103,18 +103,24 @@ async def act(client, conn, page):
             db.append_lesson(f"protected change awaiting approval {page['title']}",
                              {"run_id": run_id})
             return
-        # stage M1: push to a branch and queue for the merge window - never to main
+        # stage M1: push to a branch, open PR, and queue for the merge window - never to main
         branch = f"narad/{page['id']}"
         try:
             sha = gitops.push_branch(paths[0], branch)
-        except Exception as e:  # noqa: BLE001 - a failed push must not kill the run
-            await tg.send(client, f"push failed for {page['title']}: {e}")
+            pr = gitops.create_pr(paths[0], branch, f"narad: {page['title']} ({page['id']})")
+            gitops.enable_auto_merge(paths[0], pr["number"])
+        except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
+            await tg.send(client, f"push/PR failed for {page['title']}: {e}")
             db.log_event(conn, "push_failed", str(e)[:300])
             return
         db.record_push(conn, run_id, branch, sha, protected=0, diff_stats=info["stats"],
                        verify_status=verdict)
-        await tg.send(client, f"pushed {branch} ({sha[:8]}) for [{page['title']}] - "
-                              f"merges in {merger.window_hours()}h unless vetoed")
+        # Audit trail for the push (G1 §10.9 merges table)
+        db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
+                              tier="B", files=len(info["files"]), lines=0,
+                              done_check=verdict, decision="pushed_pr", executor="daemon")
+        await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
+                              f"auto-merge enabled, merges when CI green")
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
     except Exception as e:
         db.finish_run(conn, run_id, f"error: {e}", notes="")

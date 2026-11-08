@@ -1,0 +1,292 @@
+"""
+GitHub/GitLab CI/CD Plugin for Narad.
+Monitors deployment status from GitHub Actions and GitLab CI/CD.
+"""
+import asyncio
+import httpx
+from typing import List, Dict, Any, Optional
+from datetime import datetime, timedelta
+from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+
+
+class GitHubPlugin(BasePlugin):
+    """GitHub Actions deployment monitor."""
+    
+    name = "github"
+    version = "1.0.0"
+    poll_interval = 60
+    
+    def __init__(self, config: Dict[str, Any], state_manager):
+        super().__init__(config, state_manager)
+        self.token = config.get("token") or config.get("github_token")
+        self.repos = config.get("repos", [])
+        self.poll_interval = config.get("poll_interval", 60)
+        self._client: Optional[httpx.AsyncClient] = None
+    
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            headers = {}
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
+            headers["Accept"] = "application/vnd.github+json"
+            self._client = httpx.AsyncClient(
+                base_url="https://api.github.com",
+                headers=headers,
+                timeout=30.0,
+            )
+        return self._client
+    
+    async def check(self, context: RunContext) -> List[CheckResult]:
+        """Check GitHub Actions workflow runs for configured repos."""
+        if not self.token:
+            return [CheckResult(
+                plugin=self.name,
+                check="config",
+                status=CheckStatus.ERROR,
+                message="GitHub token not configured",
+                run_id=context.run_id,
+            )]
+        
+        if not self.repos:
+            return [CheckResult(
+                plugin=self.name,
+                check="config",
+                status=CheckStatus.WARNING,
+                message="No repositories configured",
+                run_id=context.run_id,
+            )]
+        
+        results = []
+        client = await self._get_client()
+        
+        for repo_config in self.repos:
+            owner = repo_config.get("owner")
+            repo = repo_config.get("repo")
+            if not owner or not repo:
+                continue
+            
+            try:
+                results.extend(await self._check_repo_deployments(
+                    client, owner, repo, context.run_id
+                ))
+            except Exception as e:
+                results.append(CheckResult(
+                    plugin=self.name,
+                    check=f"{owner}/{repo}",
+                    status=CheckStatus.ERROR,
+                    message=f"Failed to check {owner}/{repo}: {str(e)}",
+                    run_id=context.run_id,
+                ))
+        
+        return results
+    
+    async def _check_repo_deployments(
+        self, 
+        client: httpx.AsyncClient, 
+        owner: str, 
+        repo: str, 
+        run_id: int
+    ) -> List[CheckResult]:
+        """Check recent workflow runs for a repository."""
+        results = []
+        
+        # Get recent workflow runs
+        resp = await client.get(
+            f"/repos/{owner}/{repo}/actions/runs",
+            params={
+                "per_page": 20,
+                "status": "completed",
+                "created": f">{datetime.utcnow() - timedelta(hours=24):%Y-%m-%d}",
+            }
+        )
+        
+        if resp.status_code != 200:
+            return [CheckResult(
+                plugin=self.name,
+                check=f"{owner}/{repo}",
+                status=CheckStatus.ERROR,
+                message=f"GitHub API error: {resp.status_code}",
+                run_id=run_id,
+            )]
+        
+        data = resp.json()
+        workflow_runs = data.get("workflow_runs", [])
+        
+        for run in workflow_runs:
+            # Check if this is a deployment workflow
+            workflow_name = run.get("name", "").lower()
+            if any(kw in workflow_name for kw in ["deploy", "release", "cd", "continuous"]):
+                status = self._map_github_status(run.get("conclusion"))
+                
+                results.append(CheckResult(
+                    plugin=self.name,
+                    check=f"{owner}/{repo}:{run.get('name')}",
+                    status=status,
+                    message=f"Workflow {run.get('name')} {run.get('conclusion', 'unknown')}",
+                    details={
+                        "repo": f"{owner}/{repo}",
+                        "workflow": run.get("name"),
+                        "run_number": run.get("run_number"),
+                        "conclusion": run.get("conclusion"),
+                        "html_url": run.get("html_url"),
+                        "created_at": run.get("created_at"),
+                        "updated_at": run.get("updated_at"),
+                    },
+                    run_id=run_id,
+                ))
+        
+        return results
+    
+    def _map_github_status(self, conclusion: Optional[str]) -> CheckStatus:
+        mapping = {
+            "success": CheckStatus.OK,
+            "failure": CheckStatus.ERROR,
+            "cancelled": CheckStatus.WARNING,
+            "skipped": CheckStatus.WARNING,
+            "timed_out": CheckStatus.ERROR,
+            "action_required": CheckStatus.ERROR,
+        }
+        return mapping.get(conclusion, CheckStatus.UNKNOWN)
+
+
+class GitLabPlugin(BasePlugin):
+    """GitLab CI/CD deployment monitor."""
+    
+    name = "gitlab"
+    version = "1.0.0"
+    poll_interval = 60
+    
+    def __init__(self, config: Dict[str, Any], state_manager):
+        super().__init__(config, state_manager)
+        self.token = config.get("token") or config.get("gitlab_token")
+        self.url = config.get("url", "https://gitlab.com")
+        self.projects = config.get("projects", [])
+        self.poll_interval = config.get("poll_interval", 60)
+        self._client: Optional[httpx.AsyncClient] = None
+    
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            headers = {}
+            if self.token:
+                headers["PRIVATE-TOKEN"] = self.token
+            self._client = httpx.AsyncClient(
+                base_url=f"{self.url}/api/v4",
+                headers=headers,
+                timeout=30.0,
+            )
+        return self._client
+    
+    async def check(self, context: RunContext) -> List[CheckResult]:
+        """Check GitLab CI/CD pipelines for configured projects."""
+        if not self.token:
+            return [CheckResult(
+                plugin=self.name,
+                check="config",
+                status=CheckStatus.ERROR,
+                message="GitLab token not configured",
+                run_id=context.run_id,
+            )]
+        
+        if not self.projects:
+            return [CheckResult(
+                plugin=self.name,
+                check="config",
+                status=CheckStatus.WARNING,
+                message="No projects configured",
+                run_id=context.run_id,
+            )]
+        
+        results = []
+        client = await self._get_client()
+        
+        for project_config in self.projects:
+            project_id = project_config.get("id") or project_config.get("path")
+            if not project_id:
+                continue
+            
+            try:
+                results.extend(await self._check_project_pipelines(
+                    client, project_id, context.run_id
+                ))
+            except Exception as e:
+                results.append(CheckResult(
+                    plugin=self.name,
+                    check=f"project:{project_id}",
+                    status=CheckStatus.ERROR,
+                    message=f"Failed to check project {project_id}: {str(e)}",
+                    run_id=context.run_id,
+                ))
+        
+        return results
+    
+    async def _check_project_pipelines(
+        self, 
+        client: httpx.AsyncClient, 
+        project_id: str, 
+        run_id: int
+    ) -> List[CheckResult]:
+        """Check recent pipelines for a project."""
+        results = []
+        
+        # Get recent pipelines
+        since = (datetime.utcnow() - timedelta(hours=24)).isoformat()
+        resp = await client.get(
+            f"/projects/{project_id}/pipelines",
+            params={
+                "per_page": 20,
+                "status": "finished",
+                "updated_after": since,
+            }
+        )
+        
+        if resp.status_code != 200:
+            return [CheckResult(
+                plugin=self.name,
+                check=f"project:{project_id}",
+                status=CheckStatus.ERROR,
+                message=f"GitLab API error: {resp.status_code}",
+                run_id=run_id,
+            )]
+        
+        pipelines = resp.json()
+        
+        for pipeline in pipelines:
+            # Check if this is a deployment pipeline
+            # Could filter by ref (main, production, etc.)
+            status = self._map_gitlab_status(pipeline.get("status"))
+            
+            results.append(CheckResult(
+                plugin=self.name,
+                check=f"project:{project_id}:pipeline:{pipeline.get('id')}",
+                status=status,
+                message=f"Pipeline #{pipeline.get('id')} {pipeline.get('status', 'unknown')}",
+                details={
+                    "project_id": project_id,
+                    "pipeline_id": pipeline.get("id"),
+                    "ref": pipeline.get("ref"),
+                    "sha": pipeline.get("sha"),
+                    "status": pipeline.get("status"),
+                    "web_url": pipeline.get("web_url"),
+                    "created_at": pipeline.get("created_at"),
+                    "finished_at": pipeline.get("finished_at"),
+                },
+                run_id=run_id,
+            ))
+        
+        return results
+    
+    def _map_gitlab_status(self, status: Optional[str]) -> CheckStatus:
+        mapping = {
+            "success": CheckStatus.OK,
+            "failed": CheckStatus.ERROR,
+            "canceled": CheckStatus.WARNING,
+            "skipped": CheckStatus.WARNING,
+            "pending": CheckStatus.WARNING,
+            "running": CheckStatus.WARNING,
+            "created": CheckStatus.WARNING,
+        }
+        return mapping.get(status, CheckStatus.UNKNOWN)
+
+
+# Import timedelta for GitHubPlugin
+from datetime import timedelta
