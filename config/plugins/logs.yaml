@@ -1,0 +1,23 @@
+logs:
+  enabled: true
+  poll_interval: 60
+  config:
+    sources:
+      - type: "journal"
+        units: ["docker", "kubelet", "nginx", "containerd"]
+      - type: "file"
+        paths: ["/var/log/nginx/error.log", "/var/log/app/*.log", "/var/log/syslog"]
+    patterns:
+      - "ERROR"
+      - "FATAL"
+      - "CRITICAL"
+      - "Exception"
+      - "Traceback"
+      - "Failed"
+      - "Error"
+      - "timeout"
+      - "connection refused"
+      - "connection reset"
+      - "OutOfMemory"
+      - "OOMKilled"
+    error_threshold_per_min: 10

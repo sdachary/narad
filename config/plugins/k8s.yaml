@@ -1,0 +1,14 @@
+k8s:
+  enabled: true
+  poll_interval: 30
+  config:
+    kubeconfig: "/root/.kube/config"
+    namespaces:
+      - production
+      - staging
+      - monitoring
+    checks:
+      - pods
+      - nodes
+      - certificates
+      - resources

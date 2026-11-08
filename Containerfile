@@ -1,20 +1,32 @@
-# opencode runs inside the same container; auth mounted at start (no interactive login)
+# Narad - Security & DevOps Observer
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates openssh-client \
-    && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir httpx \
-    && (curl -fsSL https://opencode.ai/install | bash) \
-    # binary installs to /root/.opencode/bin (root-only traversal) -> relocate for the narad user
-    && mv /root/.opencode/bin/opencode /usr/local/bin/opencode && chmod 755 /usr/local/bin/opencode
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl git ca-certificates \
+    kubectl \
+    sops \
+    age \
+    psutil \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-COPY daemon/ daemon/
-COPY config/ config/
-COPY rules/ rules/
-COPY workflows/ workflows/
-COPY scripts/healthcheck.sh /usr/local/bin/narad-healthcheck
-RUN chmod +x /usr/local/bin/narad-healthcheck
-RUN adduser --disabled-password --gecos "" narad && mkdir -p /data
-ENV HOME=/home/narad
-USER narad
-# opencode auth: OPENCODE_API_KEY arrives via env_file; entrypoint writes auth.json (opencode zen)
-CMD ["/bin/bash", "-c", "mkdir -p \"$HOME/.local/share/opencode\"; if [ -n \"${OPENCODE_API_KEY:-}\" ]; then printf '{\"opencode\":{\"type\":\"api\",\"key\":\"%s\"}}' \"$OPENCODE_API_KEY\" > \"$HOME/.local/share/opencode/auth.json\"; fi; exec python3 -m daemon.main"]
+
+# Install Python dependencies
+COPY pyproject.toml .
+RUN pip install --no-cache-dir -e .
+
+# Copy application code
+COPY daemon/ ./daemon/
+COPY config/ ./config/
+COPY narad_tui.py .
+
+# Create data directories
+RUN mkdir -p /data/events
+
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app
+
+EXPOSE 8082
+
+CMD ["python", "-m", "daemon.main"]

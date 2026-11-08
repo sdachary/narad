@@ -1,0 +1,132 @@
+# Narad Global Configuration
+narad:
+  name: "narad-observer"
+  poll_interval: 300
+  sse_retry: 3000
+  data_dir: "/data"
+  log_level: "INFO"
+
+redis:
+  host: "redis"
+  port: 6379
+  db: 0
+
+ai:
+  enabled: true
+  strategy: "hybrid"
+  ollama:
+    host: "http://ollama:11434"
+    model: "llama3.1:8b"
+    timeout: 60
+  rules_enabled: true
+  thresholds:
+    cpu_percent: 80
+    memory_percent: 85
+    disk_percent: 90
+    error_rate_per_min: 10
+
+notifications:
+  telegram:
+    enabled: true
+    bot_token: "${TELEGRAM_BOT_TOKEN}"
+    allowed_users: [7757121908]
+    parse_mode: "Markdown"
+
+plugins:
+  github:
+    enabled: true
+    poll_interval: 60
+    config:
+      token: "${GITHUB_TOKEN}"
+      repos:
+        - owner: "myorg"
+          repo: "app1"
+        - owner: "myorg"
+          repo: "app2"
+  
+  gitlab:
+    enabled: false
+    config:
+      token: "${GITLAB_TOKEN}"
+      url: "https://gitlab.com"
+      projects:
+        - id: "mygroup/myproject"
+  
+  k8s:
+    enabled: true
+    poll_interval: 30
+    config:
+      kubeconfig: "/root/.kube/config"
+      namespaces: ["production", "staging"]
+      checks:
+        - pods
+        - nodes
+        - certificates
+        - resources
+  
+  secrets:
+    enabled: true
+    poll_interval: 3600
+    config:
+      method: "sops"
+      namespaces: ["production", "staging"]
+  
+  certs:
+    enabled: true
+    poll_interval: 86400
+    config:
+      checks:
+        - letsencrypt
+        - internal
+        - certmanager
+      critical_days: 7
+      warning_days: 30
+  
+  system:
+    enabled: true
+    poll_interval: 60
+    config:
+      checks:
+        - disk
+        - cpu
+        - memory
+        - load
+        - network
+      thresholds:
+        disk_percent: 90
+        cpu_percent: 80
+        memory_percent: 85
+        load_per_core: 2.0
+  
+  logs:
+    enabled: true
+    poll_interval: 60
+    config:
+      sources:
+        - type: "journal"
+          units: ["docker", "kubelet", "nginx"]
+        - type: "file"
+          paths: ["/var/log/nginx/error.log", "/var/log/app/*.log"]
+      patterns:
+        - "ERROR"
+        - "FATAL"
+        - "CRITICAL"
+        - "Exception"
+        - "Traceback"
+        - "Failed"
+        - "Error"
+        - "timeout"
+        - "connection refused"
+      error_threshold_per_min: 10
+  
+  health:
+    enabled: true
+    poll_interval: 30
+    config:
+      endpoints:
+        - name: "api-gateway"
+          url: "https://api.mydomain.com/health"
+          expected_status: 200
+        - name: "database"
+          url: "http://db:5432/health"
+          expected_status: 200

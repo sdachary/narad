@@ -1,0 +1,10 @@
+certs:
+  enabled: true
+  poll_interval: 86400
+  config:
+    checks:
+      - letsencrypt
+      - internal
+      - certmanager
+    critical_days: 7
+    warning_days: 30
