@@ -37,8 +37,9 @@ PROVIDER_CONFIGS = {
         name=CloudProvider.GROQ,
         base_url="https://api.groq.com/openai/v1",
         api_key_env="GROQ_API_KEY",
-        models=["llama-3.1-8b-instant", "llama-3.1-70b-versatile", "mixtral-8x7b-32768", "gemma2-9b-it"],
-        default_model="llama-3.1-8b-instant",
+        # Groq free tier (verified 2026-11): llama-3.x removed, gpt-oss family is current
+        models=["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "allam-2-7b"],
+        default_model="openai/gpt-oss-20b",
         max_tokens=8192,
         timeout=60,
         rate_limit_rpm=30,  # Free tier: 30 RPM
@@ -57,8 +58,9 @@ PROVIDER_CONFIGS = {
         name=CloudProvider.OPENROUTER,
         base_url="https://openrouter.ai/api/v1",
         api_key_env="OPENROUTER_API_KEY",
-        models=["meta-llama/llama-3.1-8b-instruct:free", "mistralai/mistral-7b-instruct:free", "google/gemma-2-9b-it:free"],
-        default_model="meta-llama/llama-3.1-8b-instruct:free",
+        # OpenRouter free tier (verified 2026-11): current :free variants
+        models=["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-lightning:free"],
+        default_model="google/gemma-4-31b-it:free",
         max_tokens=4096,
         timeout=60,
         rate_limit_rpm=20,  # Free tier: 20 RPM
@@ -250,7 +252,12 @@ class CloudAIClient:
         - recommendations: list of actions
         """
         system = "You are a DevOps expert analyzing system logs. Return only valid JSON."
-        return await self.generate(prompt, system=system, temperature=0.1)
+        response = await self.generate(prompt, system=system, temperature=0.1)
+        try:
+            parsed = json.loads(response)
+            return parsed if isinstance(parsed, dict) else {"summary": "No summary", "raw": response}
+        except Exception:
+            return {"summary": "No summary", "raw": response}
     
     async def analyze_deployment_failure(self, logs: str, deployment_info: dict) -> Dict:
         """Analyze deployment failure."""
@@ -267,19 +274,21 @@ class CloudAIClient:
         """
         response = await self.generate(prompt, temperature=0.1)
         try:
-            return json.loads(response)
-        except:
-            return {"failure_type": "unknown", "raw": response}
+            parsed = json.loads(response)
+            return parsed if isinstance(parsed, dict) else {"raw": response}
+        except Exception:
+            return {"raw": response}
     
     async def health_check(self) -> Dict[CloudProvider, bool]:
         """Check health of all providers."""
         results = {}
         for provider in self._get_available_providers():
             try:
-                config = self.provider_configs[provider]
-                client = self._clients.get(provider) if hasattr(self, '_clients') else self.clients.get(provider)
+                client = self.clients.get(provider)
                 if client:
-                    resp = await client.get(f"{config.base_url.replace('/v1', '')}/models", timeout=5)
+                    # Relative path: httpx appends it to the client's base_url,
+                    # which already includes /v1 where applicable.
+                    resp = await client.get("/models", timeout=5)
                     results[provider] = resp.status_code == 200
                 else:
                     results[provider] = False

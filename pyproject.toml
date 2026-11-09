@@ -24,7 +24,6 @@ dependencies = [
     "python-dateutil>=2.8",
     "psutil>=5.9",
     "click>=8.1",
-    "sops>=3.8",
 ]
 
 [project.optional-dependencies]

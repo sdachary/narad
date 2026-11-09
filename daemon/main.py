@@ -65,7 +65,7 @@ class Narad:
             if self.config.ai.strategy in ("cloud", "hybrid", "ollama"):
                 # Build preferred provider list from config
                 preferred = []
-                provider_order = getattr(self.config.ai, "provider_order", ["groq", "together", "openrouter", "ollama"])
+                provider_order = getattr(self.config.ai, "provider_order", ["groq", "openrouter", "ollama"])
                 
                 for provider_name in provider_order:
                     try:
@@ -76,7 +76,7 @@ class Narad:
                 
                 if not preferred:
                     # Default fallback order
-                    preferred = [CloudProvider.GROQ, CloudProvider.TOGETHER, CloudProvider.OPENROUTER, CloudProvider.OLLAMA]
+                    preferred = [CloudProvider.GROQ, CloudProvider.OPENROUTER, CloudProvider.OLLAMA]
                 
                 self.cloud_ai_client = CloudAIClient(
                     preferred_providers=preferred,
@@ -106,12 +106,12 @@ class Narad:
         # Initialize plugins
         await self._initialize_plugins()
         
-        # Initialize scheduler
+        # Initialize scheduler - pass cloud_ai_client as ollama_client for backward compatibility
         self.scheduler = Scheduler(
             state_manager=self.state,
             plugins=self.plugins,
             rules_engine=self.rules_engine,
-            cloud_ai_client=getattr(self, 'cloud_ai_client', None),
+            ollama_client=self.cloud_ai_client,  # Pass cloud_ai_client as ollama_client for backward compatibility
             alert_engine=self.alert_engine,
             config=self.config,
         )

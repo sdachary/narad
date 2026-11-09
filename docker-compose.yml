@@ -24,13 +24,7 @@ services:
     restart: unless-stopped
     depends_on:
       - redis
-      - ollama
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-  
+
   redis:
     image: redis:7-alpine
     container_name: narad-redis
@@ -39,22 +33,9 @@ services:
       - redis-data:/data
     mem_limit: 128m
     command: redis-server --appendonly yes --maxmemory 100mb --maxmemory-policy allkeys-lru
-  
-  ollama:
-    image: ollama/ollama:latest
-    container_name: narad-ollama
-    restart: unless-stopped
-    volumes:
-      - ollama-data:/root/.ollama
-    mem_limit: 4g
-    environment:
-      - OLLAMA_NUM_PARALLEL=1
-      - OLLAMA_MAX_LOADED_MODELS=1
-    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 10 && ollama pull llama3.1:8b && wait"]
 
 volumes:
   redis-data:
-  ollama-data:
 
 networks:
   default:
