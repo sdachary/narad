@@ -37,12 +37,15 @@ log = logging.getLogger("narad.webui")
 STATE = {}  # refreshed by main loop each cycle
 
 
+# Module-level poll_seconds that can be set by the application
+POLLS_SECONDS = 300
+
 def snapshot(conn) -> dict:
     runs = [dict(r) for r in conn.execute(
         "SELECT id, title, status_in, started, finished, outcome FROM runs ORDER BY id DESC LIMIT 15")]
     events = [dict(e) for e in conn.execute("SELECT ts, kind, text FROM events ORDER BY ts DESC LIMIT 40")]
     return {"runs": runs, "events": events, "paused": STATE.get("paused", False),
-            "poll_seconds": cfg.POLL_SECONDS, "ts": STATE.get("ts", 0),
+            "poll_seconds": POLLS_SECONDS, "ts": STATE.get("ts", 0),
             "cycle": {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}}
 
 
@@ -639,21 +642,48 @@ async def _card(title: str, desc: str) -> dict:
 
 
 def start_webui(conn, state) -> None:
-    port = int(cfg.CFG.get("web_port", 8082))
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    srv.conn = conn  # type: ignore[attr-defined]
-    srv.pause = state  # type: ignore[attr-defined]
+    """Start the web UI server using the new FastAPI app."""
+    import uvicorn
+    from types import SimpleNamespace
+    from .state import StateManager
+    import asyncio
+    
+    def run_server():
+        async def init_app():
+            state_manager = StateManager("/data")
+            await state_manager.initialize()
+            
+            narad_app = SimpleNamespace(
+                state=state_manager,
+                config=SimpleNamespace(
+                    narad=SimpleNamespace(poll_interval=300),
+                    ai=SimpleNamespace(enabled=False),
+                    notifications=SimpleNamespace(telegram=SimpleNamespace(enabled=False))
+                )
+            )
+            from .api import create_webui_app
+            app = create_webui_app(narad_app)
+            return app
+        
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        app = loop.run_until_complete(init_app())
+        
+        config = uvicorn.Config(
+            app,
+            host="0.0.0.0",
+            port=8082,
+            log_level="info",
+            loop="asyncio",
+        )
+        server = uvicorn.Server(config)
+        loop.run_until_complete(server.serve())
 
-    def loop():
-        def get_state():
-            import time
-            snap = snapshot(conn)
-            snap["paused"] = state["paused"]
-            snap["ts"] = time.time()
-            snap["cycle"] = {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}
-            return snap
-        srv.db_state = get_state  # type: ignore[attr-defined]
-        srv.serve_forever()
+    thread = threading.Thread(target=run_server, daemon=True)
+    thread.start()
+    
+    log.info("webui on :8082 (FastAPI)")
 
-    threading.Thread(target=loop, daemon=True).start()
-    log.info("webui on :%s", port)
+
+# For backward compatibility, also export the old Handler class
+# (some tests might depend on it)
