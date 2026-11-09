@@ -78,6 +78,19 @@ plugins:
         - owner: "sdachary"
           repo: "karma"
           token: "${GITHUB_TOKEN_SAMPADA}"
+        # owner requests (2026-11-09): baldie, nisha, sdachary.github.io
+        - owner: "sdachary"
+          repo: "baldie"
+          token: "${GITHUB_TOKEN_SAMPADA}"
+        - owner: "sdachary"
+          repo: "nisha"
+          token: "${GITHUB_TOKEN_SAMPADA}"
+        - owner: "sdachary"
+          repo: "sdachary.github.io"
+          token: "${GITHUB_TOKEN_SAMPADA}"
+        - owner: "sdachary"
+          repo: "vayalabs"
+          token: "${GITHUB_TOKEN_SAMPADA}"
   
   gitlab:
     enabled: false
