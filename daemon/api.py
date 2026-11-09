@@ -33,6 +33,7 @@ def create_webui_app(narad_app) -> FastAPI:
                     "started_at": r.started_at.isoformat() if r.started_at else None,
                     "finished_at": r.finished_at.isoformat() if r.finished_at else None,
                     "details": r.details,
+                    "plugin_results": r.plugin_results,
                 }
                 for r in runs
             ],

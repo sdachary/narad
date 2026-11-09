@@ -120,28 +120,20 @@ class Scheduler:
         
         logger.info("Scheduler stopped")
     
-    async def _create_run(self) -> None:
-        """Create a new monitoring run."""
-        from .state import Run
-        
-        run = Run(
-            app_name="narad",
-            environment="production",
-            status="running",
-            details={"scheduler_started": True},
-        )
-        
-        run_id = await self.state.create_run(run)
-        self._current_run = await self.state.get_run(run_id)
-        logger.info(f"Created run #{run_id}")
-    
     async def _run_loop(self):
         """Main scheduler loop - checks every 10 seconds for due plugins."""
         while True:
             try:
                 await asyncio.sleep(10)  # Check every 10 seconds
                 
-                now = datetime.utcnow()
+                # Runs span one global cycle, then close and reopen
+                if self._current_run and (datetime.utcnow() - self._current_run.started_at).total_seconds() >= self.global_poll_interval:
+                    await self.state.finish_run(
+                        self._current_run.id,
+                        outcome="ok",
+                        details={"reason": "cycle_complete"},
+                    )
+                    await self._create_run()
                 
                 # Check each plugin if it's due to run
                 for plugin_name, schedule in self.plugin_schedules.items():
@@ -205,111 +197,6 @@ class Scheduler:
         except Exception as e:
             logger.error(f"Error in plugin check for {plugin_name}: {e}")
     
-    async def _run_checks_cycle(self):
-        """Run a full cycle of plugin checks (legacy method for compatibility)."""
-        if not self._current_run:
-            await self._create_run()
-        
-        run_id = self._current_run.id
-        
-        context = RunContext(
-            run_id=run_id,
-            app_name="narad",
-            environment="production",
-            config={},
-            state={},
-        )
-        
-        logger.info(f"Running checks for run #{run_id}")
-        
-        try:
-            results = await plugin_registry.run_all_checks(context)
-            
-            # Process results
-            all_results = []
-            for plugin_name, plugin_results in results.items():
-                all_results.extend(plugin_results)
-            
-            # Evaluate rules
-            if self.rules_engine:
-                rule_data = self._collect_rule_data(results)
-                alerts = self.rules_engine.evaluate(rule_data)
-                
-                if alerts:
-                    await self._process_alerts(alerts)
-            
-            # Run Ollama analysis for errors (if hybrid mode)
-            if self.ollama_client:
-                await self._run_ollama_analysis(results)
-            
-            # Store results in run
-            plugin_results_dict = {name: [r.to_dict() for r in res] for name, res in results.items()}
-            await self.state.update_run(
-                run_id,
-                plugin_results=plugin_results_dict,
-            )
-            
-            logger.info(f"Completed checks for run #{run_id}: {len(all_results)} results")
-            
-        except Exception as e:
-            logger.error(f"Error in checks cycle: {e}")
-    
-    def _collect_rule_data(self, results: Dict[str, List]) -> Dict:
-        """Collect data for rules evaluation."""
-        data = {}
-        
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.details:
-                    data.update(result.details)
-        
-        return data
-    
-    async def _process_alerts(self, alerts: List[dict]):
-        """Process and send alerts."""
-        if self.alert_engine:
-            await self.alert_engine.process(alerts)
-    
-    async def _run_ollama_analysis(self, results: Dict[str, List]):
-        """Run Ollama analysis on error results."""
-        error_logs = []
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.status.value in ("error", "warning"):
-                    error_logs.append(f"[{plugin_name}] {result.message}: {result.details}")
-        
-        if error_logs and self.ollama_client:
-            logs_text = "\n".join(error_logs)
-            try:
-                analysis = await self.ollama_client.analyze_logs(logs_text)
-                logger.info(f"Ollama analysis: {analysis.get('summary', 'No summary')}")
-            except Exception as e:
-                logger.error(f"Ollama analysis failed: {e}")
-    
-    async def _monitor_loop(self):
-        """Monitor loop for health checks."""
-        while True:
-            try:
-                await asyncio.sleep(300)  # 5 minutes
-                
-                # Check if current run has been running too long
-                if self._current_run:
-                    elapsed = (datetime.utcnow() - self._current_run.started_at).total_seconds()
-                    if elapsed > 3600:  # 1 hour max
-                        logger.info("Run exceeded max duration, creating new run")
-                        await self.state.finish_run(
-                            self._current_run.id,
-                            outcome="timeout",
-                            details={"reason": "max_duration_exceeded"}
-                        )
-                        await self._create_run()
-                        
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                logger.error(f"Monitor loop error: {e}")
-                await asyncio.sleep(60)
-    
     async def _create_run(self) -> None:
         """Create a new monitoring run."""
         from .state import Run
@@ -324,167 +211,6 @@ class Scheduler:
         run_id = await self.state.create_run(run)
         self._current_run = await self.state.get_run(run_id)
         logger.info(f"Created run #{run_id}")
-    
-    def _collect_rule_data(self, results: Dict[str, List]) -> Dict:
-        """Collect data for rules evaluation."""
-        data = {}
-        
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.details:
-                    data.update(result.details)
-        
-        return data
-    
-    async def _process_alerts(self, alerts: List[dict]):
-        """Process and send alerts."""
-        if self.alert_engine:
-            await self.alert_engine.process(alerts)
-    
-    async def _run_ollama_analysis(self, results: Dict[str, List]):
-        """Run Ollama analysis on error results."""
-        error_logs = []
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.status.value in ("error", "warning"):
-                    error_logs.append(f"[{plugin_name}] {result.message}: {result.details}")
-        
-        if error_logs and self.ollama_client:
-            logs_text = "\n".join(error_logs)
-            try:
-                analysis = await self.ollama_client.analyze_logs(logs_text)
-                logger.info(f"Ollama analysis: {analysis.get('summary', 'No summary')}")
-            except Exception as e:
-                logger.error(f"Ollama analysis failed: {e}")
-    
-    async def _monitor_loop(self):
-        """Monitor loop for health checks."""
-        while True:
-            try:
-                await asyncio.sleep(300)  # 5 minutes
-                
-                # Check if current run has been running too long
-                if self._current_run:
-                    elapsed = (datetime.utcnow() - self._current_run.started_at).total_seconds()
-                    if elapsed > 3600:  # 1 hour max
-                        logger.info("Run exceeded max duration, creating new run")
-                        await self.state.finish_run(
-                            self._current_run.id,
-                            outcome="timeout",
-                            details={"reason": "max_duration_exceeded"}
-                        )
-                        await self._create_run()
-                        
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                logger.error(f"Monitor loop error: {e}")
-                await asyncio.sleep(60)
-    
-    async def _run_checks_cycle(self):
-        """Run a full cycle of plugin checks."""
-        if not self._current_run:
-            await self._create_run()
-        
-        run_id = self._current_run.id
-        
-        context = RunContext(
-            run_id=run_id,
-            app_name="narad",
-            environment="production",
-            config={},
-            state={},
-        )
-        
-        logger.info(f"Running checks for run #{run_id}")
-        
-        try:
-            results = await plugin_registry.run_all_checks(context)
-            
-            # Process results
-            all_results = []
-            for plugin_name, plugin_results in results.items():
-                all_results.extend(plugin_results)
-            
-            # Evaluate rules
-            if self.rules_engine:
-                rule_data = self._collect_rule_data(results)
-                alerts = self.rules_engine.evaluate(rule_data)
-                
-                if alerts:
-                    await self._process_alerts(alerts)
-            
-            # Run Ollama analysis for errors (if hybrid mode)
-            if self.ollama_client:
-                await self._run_ollama_analysis(results)
-            
-            # Store results in run
-            plugin_results_dict = {name: [r.to_dict() for r in res] for name, res in results.items()}
-            await self.state.update_run(
-                run_id,
-                plugin_results=plugin_results_dict,
-            )
-            
-            logger.info(f"Completed checks for run #{run_id}: {len(all_results)} results")
-            
-        except Exception as e:
-            logger.error(f"Error in checks cycle: {e}")
-    
-    def _collect_rule_data(self, results: Dict[str, List]) -> Dict:
-        """Collect data for rules evaluation."""
-        data = {}
-        
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.details:
-                    data.update(result.details)
-        
-        return data
-    
-    async def _process_alerts(self, alerts: List[dict]):
-        """Process and send alerts."""
-        if self.alert_engine:
-            await self.alert_engine.process(alerts)
-    
-    async def _run_ollama_analysis(self, results: Dict[str, List]):
-        """Run Ollama analysis on error results."""
-        error_logs = []
-        for plugin_name, plugin_results in results.items():
-            for result in plugin_results:
-                if result.status.value in ("error", "warning"):
-                    error_logs.append(f"[{plugin_name}] {result.message}: {result.details}")
-        
-        if error_logs and self.ollama_client:
-            logs_text = "\n".join(error_logs)
-            try:
-                analysis = await self.ollama_client.analyze_logs(logs_text)
-                logger.info(f"Ollama analysis: {analysis.get('summary', 'No summary')}")
-            except Exception as e:
-                logger.error(f"Ollama analysis failed: {e}")
-    
-    async def _monitor_loop(self):
-        """Monitor loop for health checks."""
-        while True:
-            try:
-                await asyncio.sleep(300)  # 5 minutes
-                
-                # Check if current run has been running too long
-                if self._current_run:
-                    elapsed = (datetime.utcnow() - self._current_run.started_at).total_seconds()
-                    if elapsed > 3600:  # 1 hour max
-                        logger.info("Run exceeded max duration, creating new run")
-                        await self.state.finish_run(
-                            self._current_run.id,
-                            outcome="timeout",
-                            details={"reason": "max_duration_exceeded"}
-                        )
-                        await self._create_run()
-                        
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                logger.error(f"Monitor loop error: {e}")
-                await asyncio.sleep(60)
     
     async def _run_checks_cycle(self):
         """Run a full cycle of plugin checks."""

@@ -203,6 +203,13 @@ class CloudAIClient:
         providers = self._get_available_providers()
         
         if not providers:
+            # Transient failures (e.g. DNS blip) mark providers unhealthy;
+            # re-probe once so they can recover
+            results = await self.health_check()
+            self._provider_health.update(results)
+            providers = self._get_available_providers()
+        
+        if not providers:
             raise RuntimeError("No available AI providers configured")
         
         last_error = None
@@ -280,9 +287,9 @@ class CloudAIClient:
             return {"raw": response}
     
     async def health_check(self) -> Dict[CloudProvider, bool]:
-        """Check health of all providers."""
+        """Check health of all configured providers (including ones marked unhealthy)."""
         results = {}
-        for provider in self._get_available_providers():
+        for provider in self._available_providers:
             try:
                 client = self.clients.get(provider)
                 if client:

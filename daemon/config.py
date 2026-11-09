@@ -92,23 +92,22 @@ def load_config(config_dir: str = "/app/config") -> Settings:
     Priority: env vars > YAML files > defaults
     """
     config_dir = Path(config_dir)
-    settings = Settings()
     
-    # Load global config
     global_config_path = config_dir / "narad.yaml"
     if global_config_path.exists():
         with open(global_config_path) as f:
-            yaml_config = yaml.safe_load(f) or {}
-            # Merge YAML into settings
-            settings = _merge_yaml_into_settings(settings, yaml_config)
+            yaml_config = _walk_env(yaml.safe_load(f) or {})
+        settings = Settings(**yaml_config)
+    else:
+        settings = Settings()
     
-    # Load plugin configs
+    # Load optional per-plugin config files (config/plugins/<name>.yaml)
     plugins_dir = config_dir / "plugins"
     if plugins_dir.exists():
         for plugin_file in plugins_dir.glob("*.yaml"):
             plugin_name = plugin_file.stem
             with open(plugin_file) as f:
-                plugin_config = yaml.safe_load(f) or {}
+                plugin_config = _walk_env(yaml.safe_load(f) or {})
                 if hasattr(settings.plugins, plugin_name):
                     plugin_config_obj = getattr(settings.plugins, plugin_name)
                     plugin_config_obj.config = plugin_config.get(plugin_name, {}).get("config", {})
@@ -118,10 +117,20 @@ def load_config(config_dir: str = "/app/config") -> Settings:
     return settings
 
 
-def _merge_yaml_into_settings(settings: Settings, yaml_config: Dict) -> Settings:
-    """Merge YAML config into settings object."""
-    # This is a simplified merge - in production you'd want a more robust merge
-    return settings
+def _walk_env(node: Any) -> Any:
+    """Expand ${VAR} in every string of a config tree; unset vars become empty string."""
+    if isinstance(node, dict):
+        return {k: _walk_env(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_walk_env(v) for v in node]
+    if isinstance(node, str) and "${" in node:
+        import re
+        return re.sub(
+            r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
+            lambda m: os.environ.get(m.group(1), ""),
+            node,
+        )
+    return node
 
 
 def get_plugin_config(settings: Settings, plugin_name: str) -> Optional[PluginConfig]:

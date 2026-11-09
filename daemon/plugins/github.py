@@ -23,18 +23,22 @@ class GitHubPlugin(BasePlugin):
         self.poll_interval = config.get("poll_interval", 60)
         self._client: Optional[httpx.AsyncClient] = None
     
-    async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None:
+    async def _get_client(self, token: Optional[str] = None) -> httpx.AsyncClient:
+        token = token or self.token
+        # Cache one client per token (repos may use different PATs)
+        if not hasattr(self, "_clients"):
+            self._clients: Dict[str, httpx.AsyncClient] = {}
+        if token not in self._clients:
             headers = {}
-            if self.token:
-                headers["Authorization"] = f"Bearer {self.token}"
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
             headers["Accept"] = "application/vnd.github+json"
-            self._client = httpx.AsyncClient(
+            self._clients[token] = httpx.AsyncClient(
                 base_url="https://api.github.com",
                 headers=headers,
                 timeout=30.0,
             )
-        return self._client
+        return self._clients[token]
     
     async def check(self, context: RunContext) -> List[CheckResult]:
         """Check GitHub Actions workflow runs for configured repos."""
@@ -57,13 +61,14 @@ class GitHubPlugin(BasePlugin):
             )]
         
         results = []
-        client = await self._get_client()
         
         for repo_config in self.repos:
             owner = repo_config.get("owner")
             repo = repo_config.get("repo")
             if not owner or not repo:
                 continue
+            
+            client = await self._get_client(repo_config.get("token") or self.token)
             
             try:
                 results.extend(await self._check_repo_deployments(

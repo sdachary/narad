@@ -29,6 +29,7 @@ class CertsPlugin(BasePlugin):
         super().__init__(config, state_manager)
         self.kubeconfig = config.get("kubeconfig")
         self.checks = config.get("checks", ["letsencrypt", "internal", "certmanager"])
+        self.domains = config.get("domains", [])
         self.poll_interval = config.get("poll_interval", 86400)
         self.thresholds = {
             "critical": config.get("critical_days", 7),
@@ -145,18 +146,19 @@ class CertsPlugin(BasePlugin):
         return []
     
     async def _check_internal_certs(self, context: RunContext) -> List[CheckResult]:
-        """Check internal service certificates."""
+        """Check certificates on configured domains (internal check)."""
         results = []
         
-        # This would check internal service endpoints
-        # For now, we'll check common internal services
-        internal_endpoints = [
-            ("api-gateway", "https://api.internal/health", 443),
-            ("database", "postgresql://db:5432", 5432),
-            ("redis", "redis://redis:6379", 6379),
-        ]
+        endpoints = []
+        # domains: ["host.name"] or [{"name": "...", "url": "https://..."}]
+        for d in (self.domains or []):
+            if isinstance(d, dict):
+                url = d.get("url", f"https://{d.get('name', '?')}")
+                endpoints.append((d.get("name", url), url, d.get("port", 443)))
+            else:
+                endpoints.append((d, f"https://{d}", 443))
         
-        for name, url, port in internal_endpoints:
+        for name, url, port in endpoints:
             try:
                 results.extend(await self._check_tls_endpoint(name, url, port, context.run_id))
             except Exception as e:
@@ -176,7 +178,16 @@ class CertsPlugin(BasePlugin):
                 port = parsed.port or 443
                 
                 cert = ssl.get_server_certificate((host, port))
-                x509 = ssl._ssl._test_decode_cert(cert)
+                
+                # _test_decode_cert needs a file path, not PEM contents
+                import tempfile, os
+                with tempfile.NamedTemporaryFile(suffix=".pem", delete=False, mode="w") as pem:
+                    pem.write(cert)
+                    pem_path = pem.name
+                try:
+                    x509 = ssl._ssl._test_decode_cert(pem_path)
+                finally:
+                    os.unlink(pem_path)
                 
                 expiry_str = x509.get("notAfter", "")
                 if expiry_str:

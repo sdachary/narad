@@ -139,6 +139,16 @@ class StateManager:
         if not kwargs:
             return
         
+        # plugin_results is merged per-plugin, not overwritten
+        if "plugin_results" in kwargs:
+            async with self._db.execute(
+                "SELECT plugin_results FROM runs WHERE id = ?", (run_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+            existing = json.loads(row["plugin_results"]) if row and row["plugin_results"] else {}
+            existing.update(kwargs.pop("plugin_results"))
+            kwargs["plugin_results"] = existing
+        
         # Convert datetime to ISO string
         for key, value in kwargs.items():
             if isinstance(value, datetime):

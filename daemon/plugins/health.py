@@ -115,12 +115,12 @@ class HealthPlugin(BasePlugin):
             
             # Make request
             if method.upper() == "GET":
-                resp = await client.get(url, **request_kwargs)
+                resp = await client.get(**request_kwargs)
             elif method.upper() == "POST":
                 body = endpoint.get("body")
-                resp = await client.post(url, json=body, **request_kwargs)
+                resp = await client.post(json=body, **request_kwargs)
             else:
-                resp = await client.request(method, url, **request_kwargs)
+                resp = await client.request(method, **request_kwargs)
             
             results = []
             

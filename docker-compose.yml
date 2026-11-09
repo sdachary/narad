@@ -16,6 +16,7 @@ services:
       - ./config:/app/config:ro
       - ./data:/data
       - ./config/hooks:/app/narad/hooks:ro
+      - /var/log:/host/logs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /root/.kube:/root/.kube:ro
     ports:
