@@ -5,7 +5,7 @@ import asyncio
 import logging
 import signal
 import sys
-from typing import Optional
+from typing import Optional, Any
 
 from .config import load_config
 from .state import StateManager
@@ -13,7 +13,13 @@ from .scheduler import Scheduler
 from .api import create_webui_app as create_app
 from .plugins import plugin_registry
 from .plugins.github import GitHubPlugin, GitLabPlugin
-from .ai import RulesEngine, OllamaClient
+from .plugins.k8s import K8sPlugin
+from .plugins.secrets import SecretsPlugin
+from .plugins.certs import CertsPlugin
+from .plugins.system import SystemPlugin
+from .plugins.logs import LogsPlugin
+from .plugins.health import HealthPlugin
+from .ai import RulesEngine, CloudAIClient, CloudProvider
 from .alerts import AlertEngine, TelegramNotifier
 from .api import create_webui_app
 
@@ -33,7 +39,7 @@ class Narad:
         
         # Components
         self.rules_engine: Optional[RulesEngine] = None
-        self.ollama_client: Optional[OllamaClient] = None
+        self.cloud_ai_client: Optional[Any] = None
         self.alert_engine: Optional[Any] = None
         self.telegram_notifier: Optional[Any] = None
         
@@ -52,16 +58,38 @@ class Narad:
         self.state = StateManager(self.config.narad.data_dir)
         await self.state.initialize()
         
-        # Initialize AI components
+        # Initialize AI components - Multi-provider with fallback
         if self.config.ai.enabled:
             self.rules_engine = RulesEngine()
             
-            if self.config.ai.strategy in ("ollama", "hybrid"):
-                self.ollama_client = OllamaClient(
-                    host=self.config.ai.ollama.host,
-                    model=self.config.ai.ollama.model,
+            if self.config.ai.strategy in ("cloud", "hybrid", "ollama"):
+                # Build preferred provider list from config
+                preferred = []
+                provider_order = getattr(self.config.ai, "provider_order", ["groq", "together", "openrouter", "ollama"])
+                
+                for provider_name in provider_order:
+                    try:
+                        provider = CloudProvider(provider_name)
+                        preferred.append(provider)
+                    except ValueError:
+                        logger.warning(f"Unknown AI provider: {provider_name}")
+                
+                if not preferred:
+                    # Default fallback order
+                    preferred = [CloudProvider.GROQ, CloudProvider.TOGETHER, CloudProvider.OPENROUTER, CloudProvider.OLLAMA]
+                
+                self.cloud_ai_client = CloudAIClient(
+                    preferred_providers=preferred,
+                    ollama_host=self.config.ai.ollama.host,
+                    ollama_model=self.config.ai.ollama.model,
                     timeout=self.config.ai.ollama.timeout,
+                    enable_fallback=self.config.ai.strategy in ("hybrid", "cloud"),
                 )
+                
+                # Health check providers
+                health = await self.cloud_ai_client.health_check()
+                healthy = [p.value for p, h in health.items() if h]
+                logger.info(f"AI Providers healthy: {healthy}")
         
         # Initialize alert engine
         self.telegram_notifier = TelegramNotifier(
@@ -83,7 +111,7 @@ class Narad:
             state_manager=self.state,
             plugins=self.plugins,
             rules_engine=self.rules_engine,
-            ollama_client=self.ollama_client,
+            cloud_ai_client=getattr(self, 'cloud_ai_client', None),
             alert_engine=self.alert_engine,
             config=self.config,
         )
@@ -96,18 +124,34 @@ class Narad:
     async def _initialize_plugins(self):
         """Initialize all enabled plugins."""
         from .plugins.github import GitHubPlugin, GitLabPlugin
+        from .plugins.k8s import K8sPlugin
+        from .plugins.secrets import SecretsPlugin
+        from .plugins.certs import CertsPlugin
+        from .plugins.system import SystemPlugin
+        from .plugins.logs import LogsPlugin
+        from .plugins.health import HealthPlugin
         
         # Register plugin classes
         from .plugins import plugin_registry
         plugin_registry.register_class(GitHubPlugin)
         plugin_registry.register_class(GitLabPlugin)
-        # TODO: Register other plugins
+        plugin_registry.register_class(K8sPlugin)
+        plugin_registry.register_class(SecretsPlugin)
+        plugin_registry.register_class(CertsPlugin)
+        plugin_registry.register_class(SystemPlugin)
+        plugin_registry.register_class(LogsPlugin)
+        plugin_registry.register_class(HealthPlugin)
         
         # Create plugin instances from config
         plugin_configs = {
             "github": self.config.plugins.github,
             "gitlab": self.config.plugins.gitlab,
-            # TODO: Add other plugins
+            "k8s": self.config.plugins.k8s,
+            "secrets": self.config.plugins.secrets,
+            "certs": self.config.plugins.certs,
+            "system": self.config.plugins.system,
+            "logs": self.config.plugins.logs,
+            "health": self.config.plugins.health,
         }
         
         for name, plugin_config in plugin_configs.items():
@@ -155,6 +199,9 @@ class Narad:
         
         if self.state:
             await self.state.close()
+        
+        if hasattr(self, 'cloud_ai_client') and self.cloud_ai_client:
+            await self.cloud_ai_client.close()
         
         logger.info("Narad shutdown complete")
 

@@ -37,15 +37,12 @@ log = logging.getLogger("narad.webui")
 STATE = {}  # refreshed by main loop each cycle
 
 
-# Module-level poll_seconds that can be set by the application
-POLLS_SECONDS = 300
-
 def snapshot(conn) -> dict:
     runs = [dict(r) for r in conn.execute(
         "SELECT id, title, status_in, started, finished, outcome FROM runs ORDER BY id DESC LIMIT 15")]
     events = [dict(e) for e in conn.execute("SELECT ts, kind, text FROM events ORDER BY ts DESC LIMIT 40")]
     return {"runs": runs, "events": events, "paused": STATE.get("paused", False),
-            "poll_seconds": POLLS_SECONDS, "ts": STATE.get("ts", 0),
+            "poll_seconds": cfg.POLL_SECONDS, "ts": STATE.get("ts", 0),
             "cycle": {"last": STATE.get("last_cycle", 0), "count": STATE.get("cycles", 0)}}
 
 
@@ -680,10 +677,3 @@ def start_webui(conn, state) -> None:
         loop.run_until_complete(server.serve())
 
     thread = threading.Thread(target=run_server, daemon=True)
-    thread.start()
-    
-    log.info("webui on :8082 (FastAPI)")
-
-
-# For backward compatibility, also export the old Handler class
-# (some tests might depend on it)
