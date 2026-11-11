@@ -11,6 +11,7 @@ from pathlib import Path
 import daemon.cardcheck as cardcheck
 import daemon.config as cfg
 import daemon.db as db
+import daemon.donecheck as donecheck
 import daemon.executor as executor
 import daemon.gitops as gitops
 import daemon.intent as intent
@@ -109,11 +110,15 @@ async def act(client, conn, page):
             db.append_lesson(f"protected change awaiting approval {page['title']}",
                              {"run_id": run_id})
             return
-        # stage M1: push to a branch, open PR. Auto-merge only for Tier A under
-        # the blast-radius caps; Tier B/C leave the PR for the owner (G2 §5/§6.1).
+        # stage M1: push to a branch, open PR. Auto-merge only for Tier A with
+        # done-criteria all green and under the blast-radius caps; anything else
+        # leaves the PR for the owner (G2 §5/§6.1, G3 D1).
         tier = gitops.tier_for(paths[0])
         files_n, lines_n = info["numstat"]
-        auto = tier == "A" and gitops.caps_ok(info)
+        criteria = donecheck.parse(page.get("desc", ""))
+        done_results = donecheck.evaluate(criteria, paths[0]) if criteria else []
+        done_ok = bool(criteria) and all(ok for ok, _ in done_results)
+        auto = tier == "A" and gitops.caps_ok(info) and done_ok
         branch = f"narad/{page['id']}"
         try:
             sha = gitops.push_branch(paths[0], branch)
@@ -126,15 +131,25 @@ async def act(client, conn, page):
             return
         db.record_push(conn, run_id, branch, sha, protected=info["protected"], diff_stats=info["stats"],
                        verify_status=verdict)
+        done_str = ("no-done-criteria" if not criteria else
+                    "done " + "/".join(("+" if ok else "-") for ok, _ in done_results))
         # Audit trail for the push (G1 §10.9 merges table)
         db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
                               tier=tier, files=files_n, lines=lines_n,
-                              done_check=verdict, decision="pushed_pr", executor="daemon")
+                              done_check=f"{verdict} {done_str}", decision="pushed_pr", executor="daemon")
         if auto:
             await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                  f"tier {tier}, auto-merge enabled, merges when CI green")
+                                  f"tier {tier}, {done_str}, auto-merge enabled, merges when CI green")
         else:
-            why = "over blast-radius caps" if tier == "A" else f"tier {tier}"
+            if tier != "A":
+                why = f"tier {tier}"
+            elif not criteria:
+                why = "no Done: criteria (scheduled as tier B)"
+            elif not done_ok:
+                fails = [c["raw"][:60] for c, (ok, _) in zip(criteria, done_results) if not ok]
+                why = "done-criteria red: " + " | ".join(fails)
+            else:
+                why = "over blast-radius caps"
             await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
                                   f"{why}, owner merges")
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
