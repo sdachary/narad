@@ -9,6 +9,7 @@ import asyncio
 from pathlib import Path
 
 import daemon.cardcheck as cardcheck
+import daemon.checkwatch as checkwatch
 import daemon.config as cfg
 import daemon.db as db
 import daemon.donecheck as donecheck
@@ -110,21 +111,17 @@ async def act(client, conn, page):
             db.append_lesson(f"protected change awaiting approval {page['title']}",
                              {"run_id": run_id})
             return
-        # stage M1: push to a branch, open PR. Auto-merge only for Tier A with
-        # done-criteria all green and under the blast-radius caps; anything else
-        # leaves the PR for the owner (G2 §5/§6.1, G3 D1).
+        # stage M1: push to a branch, open PR. Enabling auto-merge is the
+        # check-watcher's job (G4): SHA-pinned, retry-capped, dry-run aware.
         tier = gitops.tier_for(paths[0])
         files_n, lines_n = info["numstat"]
         criteria = donecheck.parse(page.get("desc", ""))
         done_results = donecheck.evaluate(criteria, paths[0]) if criteria else []
         done_ok = bool(criteria) and all(ok for ok, _ in done_results)
-        auto = tier == "A" and gitops.caps_ok(info) and done_ok
         branch = f"narad/{page['id']}"
         try:
             sha = gitops.push_branch(paths[0], branch)
             pr = gitops.create_pr(paths[0], branch, f"narad: {page['title']} ({page['id']})")
-            if auto:
-                gitops.enable_auto_merge(paths[0], pr["number"])
         except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
             await tg.send(client, f"push/PR failed for {page['title']}: {e}")
             db.log_event(conn, "push_failed", str(e)[:300])
@@ -137,9 +134,9 @@ async def act(client, conn, page):
         db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
                               tier=tier, files=files_n, lines=lines_n,
                               done_check=f"{verdict} {done_str}", decision="pushed_pr", executor="daemon")
-        if auto:
+        if tier == "A" and gitops.caps_ok(info) and done_ok:
             await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                  f"tier {tier}, {done_str}, auto-merge enabled, merges when CI green")
+                                  f"tier {tier}, {done_str}; check-watcher will auto-merge when CI green")
         else:
             if tier != "A":
                 why = f"tier {tier}"
@@ -287,6 +284,8 @@ async def main_loop(client, conn, pause):
             page = pick_next(pages, conn, cfg.CFG["status_priority"])
             if page:
                 await act(client, conn, page)
+            # G4: SHA-pinned check-watcher owns auto-merge enabling (paced internally)
+            checkwatch.tick(conn, lambda msg: asyncio.create_task(tg.send(client, msg)))
         except Exception as e:
             import logging as log
             log.exception("main loop error")

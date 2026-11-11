@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS merges(
   executor TEXT NOT NULL,
   ts REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watch_retries(
+  ref TEXT PRIMARY KEY, count INTEGER DEFAULT 0, updated REAL);
 """
 
 # additive-only migrations for DBs created before the column existed
