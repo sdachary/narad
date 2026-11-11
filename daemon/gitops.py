@@ -8,6 +8,7 @@ the default branch.
 
 G1 addition: PR creation via GitHub API (daemon holds the credential).
 """
+import fnmatch
 import json
 import os
 import re
@@ -41,6 +42,25 @@ def protected_files() -> list[str]:
     return list(cfg.CFG.get("protected_files", []))
 
 
+def tier_for(repo_path: str) -> str:
+    """Merge tier for a repo (G2 §5): A auto-merge, B one-tap, C unverified,
+    never-auto = Telegram gate. Unknown repo -> C (fail-safe: no CI = no green)."""
+    name = os.path.basename(repo_path.rstrip("/")).lower()
+    for tier, repos in (cfg.CFG.get("merge_tiers") or {}).items():
+        if name in repos:
+            return tier
+    return "C"
+
+
+def caps_ok(info: dict) -> bool:
+    """Blast-radius cap (D3 §6.1): <= max_files / max_lines changed.
+    Missing numstat is treated as zero (fail-open there is fail-safe here: the
+    stats gate the *auto* merge only; over-cap just means owner review)."""
+    caps = cfg.CFG.get("caps") or {}
+    files_n, lines_n = info.get("numstat", (0, 0))
+    return files_n <= caps.get("max_files", 10) and lines_n <= caps.get("max_lines", 500)
+
+
 def touches_protected(files: list[str], patch: str = "") -> bool:
     """True when the change touches a protected path or defines a gate.
 
@@ -50,7 +70,7 @@ def touches_protected(files: list[str], patch: str = "") -> bool:
         norm = f.replace("\\", "/")
         if any(norm.startswith(d) for d in protected_dirs()):
             return True
-        if os.path.basename(norm) in protected_files():
+        if any(fnmatch.fnmatch(os.path.basename(norm), pat) for pat in protected_files()):
             return True
     added = "\n".join(l for l in (patch or "").splitlines()
                       if l.startswith("+") and not l.startswith("+++"))
@@ -67,7 +87,14 @@ def stage_and_diff(repo_path: str) -> dict:
              if l.strip()]
     patch = _git(repo_path, "diff", "--cached").stdout
     stats = _git(repo_path, "diff", "--cached", "--stat").stdout.strip()
+    files_n, lines_n = 0, 0
+    for line in _git(repo_path, "diff", "--cached", "--numstat").stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[0] != "-":  # "-" = binary, no line counts
+            files_n += 1
+            lines_n += int(parts[0]) + int(parts[1])
     return {"files": files, "patch": patch, "stats": stats[:2000],
+            "numstat": (files_n, lines_n),
             "protected": touches_protected(files, patch)}
 
 

@@ -109,24 +109,34 @@ async def act(client, conn, page):
             db.append_lesson(f"protected change awaiting approval {page['title']}",
                              {"run_id": run_id})
             return
-        # stage M1: push to a branch, open PR, and queue for the merge window - never to main
+        # stage M1: push to a branch, open PR. Auto-merge only for Tier A under
+        # the blast-radius caps; Tier B/C leave the PR for the owner (G2 §5/§6.1).
+        tier = gitops.tier_for(paths[0])
+        files_n, lines_n = info["numstat"]
+        auto = tier == "A" and gitops.caps_ok(info)
         branch = f"narad/{page['id']}"
         try:
             sha = gitops.push_branch(paths[0], branch)
             pr = gitops.create_pr(paths[0], branch, f"narad: {page['title']} ({page['id']})")
-            gitops.enable_auto_merge(paths[0], pr["number"])
+            if auto:
+                gitops.enable_auto_merge(paths[0], pr["number"])
         except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
             await tg.send(client, f"push/PR failed for {page['title']}: {e}")
             db.log_event(conn, "push_failed", str(e)[:300])
             return
-        db.record_push(conn, run_id, branch, sha, protected=0, diff_stats=info["stats"],
+        db.record_push(conn, run_id, branch, sha, protected=info["protected"], diff_stats=info["stats"],
                        verify_status=verdict)
         # Audit trail for the push (G1 §10.9 merges table)
         db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
-                              tier="B", files=len(info["files"]), lines=0,
+                              tier=tier, files=files_n, lines=lines_n,
                               done_check=verdict, decision="pushed_pr", executor="daemon")
-        await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                              f"auto-merge enabled, merges when CI green")
+        if auto:
+            await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
+                                  f"tier {tier}, auto-merge enabled, merges when CI green")
+        else:
+            why = "over blast-radius caps" if tier == "A" else f"tier {tier}"
+            await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
+                                  f"{why}, owner merges")
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
     except Exception as e:
         db.finish_run(conn, run_id, f"error: {e}", notes="")

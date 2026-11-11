@@ -25,17 +25,46 @@
   "protected_paths": [
     "daemon/",
     "config/",
-    ".github/workflows/",
+    ".github/",
     "workflows/",
     "rules/"
   ],
   "protected_files": [
+    "wrangler.toml",
+    "pages.toml",
     "Dockerfile",
     "Containerfile",
     "docker-compose.yml",
     "compose.yml",
-    "Makefile"
+    "Makefile",
+    "*.lock",
+    "package-lock.json",
+    "poetry.lock",
+    "Gemfile.lock",
+    ".env*",
+    "*.pem",
+    "*.key",
+    "*.crt",
+    "id_rsa*",
+    "*deploy*"
   ],
+  "merge_tiers": {
+    "A": ["karma", "sampada"],
+    "B": ["fno", "portfolio", "vishwakarma", "udhyam"],
+    "C": ["prayog"],
+    "never-auto": ["narad"]
+  },
+  "caps": {"max_files": 10, "max_lines": 500},
+  "ci_cost_class": {
+    "sampada": "public-unmetered",
+    "prayog": "public-unmetered",
+    "karma": "private-metered",
+    "fno": "private-metered",
+    "portfolio": "private-metered",
+    "vishwakarma": "private-metered",
+    "udhyam": "private-metered",
+    "narad": "private-metered"
+  },
   "repos": {
     "karma": "git@github.com:sdachary/karma.git",
     "fno": "git@github.com:sdachary/fno.git",
