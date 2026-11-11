@@ -48,8 +48,14 @@ def pick_next(pages, conn, cfg_priority, notify=None):
                     (page["id"],)).fetchone()
                 if last and last["finished"] is None:
                     continue
-                if last and last["outcome"].startswith(("ok", "blocked")):
+                if last and last["outcome"].startswith("ok"):
                     continue
+                if last and last["outcome"].startswith("blocked"):
+                    # a blocked:no-repo card whose desc now resolves a repo is retried;
+                    # every other blocked:* outcome still waits for the owner
+                    if not (last["outcome"] == "blocked:no-repo"
+                            and executor.resolve_repos(page["title"], page.get("desc", ""))):
+                        continue
                 if last and last["outcome"].startswith("planned") and notion.status_matches(["to do"], page["status"]):
                     continue
                 if last and time.time() - last["started"] <= 1800:
