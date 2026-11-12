@@ -314,6 +314,21 @@ async def telegram_loop(client, conn, pause):
                 await resolve(client, conn, command.split()[1], u["chat"], "approved")
             elif command.startswith("/reject "):
                 await resolve(client, conn, command.split()[1], u["chat"], "rejected")
+            elif command.startswith("/agree ") or command.startswith("/disagree "):
+                # G5 dry-run qualification mark
+                import daemon.dryrun as dryrun
+                sha, agree = command.split()[1], command.startswith("/agree")
+                res = dryrun.record_for_sha(conn, sha, agree)
+                if res is None:
+                    await tg.send(client, f"no dry-run merge recorded for {sha}", chat_id=u["chat"])
+                elif res[1] is False:
+                    await tg.send(client, f"{sha} already marked", chat_id=u["chat"])
+                else:
+                    repo = res[0]
+                    agree_n, n = dryrun.agree_count(repo)
+                    await tg.send(client, f"{sha[:8]} {'agree' if agree else 'disagree'} "
+                                          f"recorded ({repo}: {agree_n}/{n} agree, "
+                                          f"live at >=9/10)", chat_id=u["chat"])
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:

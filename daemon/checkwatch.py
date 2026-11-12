@@ -18,11 +18,11 @@ import urllib.request
 
 import daemon.config as cfg
 import daemon.db as db
+import daemon.dryrun as dryrun
 import daemon.gitops as gitops
 
 CHECK_INTERVAL = 600  # seconds between watch ticks
 MAX_RETRIES = 2       # pending-check cycles per PR before fail-closed
-DRY_RUN_N = 5         # §6.5: first N qualified merges per repo are announce-only
 
 _last_tick = 0.0
 _tokenless: set[str] = set()
@@ -138,17 +138,20 @@ def watch_pr(conn, name: str, pr: dict, notify) -> None:
         if _row_once(conn, name, sha, "checks_red"):
             notify(f"checks red on {ref} ({sha[:8]}) in {name}: {', '.join(names[:4])}")
         return
-    # green: all §4.1 conditions, then dry-run gate
+    # green: all §4.1 conditions, then the dry-run qualifier gate (G5)
     ok, why = _conditions_ok(conn, name, sha)
     if not ok:
         if _row_once(conn, name, sha, f"auto_merge_blocked:{why[:40]}"):
             notify(f"{ref} ({sha[:8]}) green but not auto-mergeable: {why}")
         return
-    if _merged_count(conn, name) < DRY_RUN_N:
+    state, why = dryrun.status(conn, name)
+    if state != "live":
+        tag = "SUSPENDED" if state == "suspended" else "DRY-RUN"
         if _row_once(conn, name, sha, "dry-run-would-merge"):
-            notify(f"DRY-RUN would merge {ref} ({sha[:8]}) in {name} - "
-                   f"conditions met, announce only (merge {_merged_count(conn, name)}/{DRY_RUN_N})")
+            notify(f"{tag} would merge {ref} ({sha[:8]}) in {name} - conditions met, "
+                   f"announce only ({why}); owner: /agree {sha[:8]} or /disagree {sha[:8]}")
         return
+    first_enable = _merged_count(conn, name) == 0
     if _row_once(conn, name, sha, "auto_merge_enabled"):
         try:
             _api(name, f"pulls/{pr['number']}/auto-merge", method="PUT",
@@ -157,7 +160,11 @@ def watch_pr(conn, name: str, pr: dict, notify) -> None:
             db.log_event(conn, "auto_merge_failed", f"{name} {sha[:8]}: {e}")
             notify(f"enabling auto-merge failed for {ref}: {e}")
             return
-        notify(f"auto-merge enabled for {ref} ({sha[:8]}) in {name} - GitHub merges when green")
+        extra = (" Owner (O9): enable branch protection on the default branch - "
+                 "GitHub > repo > Settings > Branches > Add branch protection rule: "
+                 "require pull request + require status checks to pass.") if first_enable else ""
+        notify(f"auto-merge enabled for {ref} ({sha[:8]}) in {name} - GitHub merges when "
+               f"green ({why}){extra}")
 
 
 def tick(conn, notify=print) -> int:

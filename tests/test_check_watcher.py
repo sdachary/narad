@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import sys
+import tempfile
 import urllib.error
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,8 @@ import daemon.checkwatch as checkwatch
 import daemon.config as cfg
 
 cfg.CFG = json.loads((Path(__file__).resolve().parents[1] / "config" / "narad.json").read_text())
+_TMP = tempfile.TemporaryDirectory()
+cfg.MEMORY_DIR = Path(_TMP.name)  # empty dry-run state: every repo starts in dry-run
 
 SCHEMA = """
 CREATE TABLE merges(
@@ -58,18 +61,59 @@ def test_sha_pin_recorded():
     """Green + conditions ok -> merges row with the PR head sha pinned (dry-run)."""
     conn = make_conn()
     with patch.object(checkwatch, "_api") as api, \
-         patch.object(checkwatch, "open_prs", return_value=[PR]), \
-         patch.object(checkwatch, "_merged_count", return_value=0):
+         patch.object(checkwatch, "open_prs", return_value=[PR]):
         api.return_value = {"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]}
         lines = []
         checkwatch.watch_pr(conn, "karma", PR, lines.append)
         assert "dry-run-would-merge" in decisions(conn)
         row = conn.execute("SELECT sha, decision FROM merges WHERE decision='dry-run-would-merge'").fetchone()
         assert row["sha"] == SHA  # the checked head, not something else
-        assert any("DRY-RUN" in l for l in lines)
+        assert any("DRY-RUN" in l and "/agree" in l for l in lines)
         # second tick for the same sha+decision: deduped, no second row
         checkwatch.watch_pr(conn, "karma", PR, lines.append)
         assert len(decisions(conn)) == 2  # pushed_pr + one dry-run row
+
+
+def test_live_after_qualification():
+    """9/10 owner agree -> repo live -> auto-merge PUT fires with the sha pin; 2 reverts suspends."""
+    import daemon.dryrun as dryrun
+    agrees = [f"a{i:07x}00000000" for i in range(9)]
+    for i, s in enumerate(agrees):
+        dryrun.record("karma", s, True)
+    dryrun.record("karma", "disagree00000001", False)
+    assert dryrun.status(make_conn(), "karma")[0] == "live"
+
+    conn = make_conn()
+    with patch.object(checkwatch, "_api") as api:
+        api.return_value = {"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]}
+        lines = []
+        checkwatch.watch_pr(conn, "karma", PR, lines.append)
+        assert "auto_merge_enabled" in decisions(conn)
+        put = [c for c in api.call_args_list if c.kwargs.get("method") == "PUT" or
+               (len(c.args) > 2 and c.args[2] == "PUT")]
+        assert put, api.call_args_list
+        assert any("auto-merge enabled" in l and "O9" in l for l in lines)
+
+    # >= 2 reverts in 7 days -> suspended back to dry-run announce
+    for i in range(2):
+        conn.execute("INSERT INTO merges(repo, card, sha, tier, files, lines, done_check, "
+                     "decision, executor, ts) VALUES('karma','c',?, 'A',0,0,'','reverted','x',?)",
+                     (f"rev{i:016x}", __import__("time").time()))
+    conn.execute("INSERT INTO merges(repo, card, sha, tier, files, lines, done_check, "
+                 "decision, executor, ts) VALUES('karma','c2',?,'A',2,30,"
+                 "'green done +/+','pushed_pr','daemon',0)", ("bbbb" * 8,))
+    conn.commit()
+    state, why = dryrun.status(conn, "karma")
+    assert state == "suspended", (state, why)
+    pr2 = {**PR, "head": {"ref": "narad/card-2", "sha": "bbbb" * 8}}
+    lines = []
+    with patch.object(checkwatch, "_api") as api:
+        api.return_value = {"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]}
+        checkwatch.watch_pr(conn, "karma", pr2, lines.append)
+    row = conn.execute("SELECT decision FROM merges WHERE sha=? AND "
+                       "decision='dry-run-would-merge'", ("bbbb" * 8,)).fetchone()
+    assert row is not None
+    assert any("SUSPENDED" in l for l in lines)
 
 
 def test_retry_cap_fail_closed():
@@ -104,8 +148,7 @@ def test_fail_closed_paths():
     # green but conditions fail (over caps in the pushed_pr row)
     conn.execute("UPDATE merges SET lines=999 WHERE decision='pushed_pr'")
     conn.execute("DELETE FROM merges WHERE decision='checks_red'")
-    with patch.object(checkwatch, "checks_state", return_value=("green", [])), \
-         patch.object(checkwatch, "_merged_count", return_value=99):
+    with patch.object(checkwatch, "checks_state", return_value=("green", [])):
         checkwatch.watch_pr(conn, "karma", PR, lines.append)
         assert any(d.startswith("auto_merge_blocked:") for d in decisions(conn))
     # merged PR detection records narad_merged with the sha
@@ -141,8 +184,9 @@ def test_tick_no_token_fail_closed():
 
 
 if __name__ == "__main__":
-    for fn in [test_check_state_parse, test_sha_pin_recorded, test_retry_cap_fail_closed,
-               test_fail_closed_paths, test_tick_paces_and_skips_non_a, test_tick_no_token_fail_closed]:
+    for fn in [test_check_state_parse, test_sha_pin_recorded, test_live_after_qualification,
+               test_retry_cap_fail_closed, test_fail_closed_paths,
+               test_tick_paces_and_skips_non_a, test_tick_no_token_fail_closed]:
         fn()
         print(f"{fn.__name__}: pass")
     assert Path(__file__).parents[1].joinpath("daemon", "checkwatch.py").is_file()
