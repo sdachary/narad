@@ -8,6 +8,7 @@ import sys
 from typing import Optional, Any
 
 from .config import load_config
+from . import config as cfg
 from .state import StateManager
 from .scheduler import Scheduler
 from .api import create_webui_app as create_app
@@ -180,7 +181,24 @@ class Narad:
         
         # Run server in background
         server_task = asyncio.create_task(server.serve())
-        
+
+        # v2 agent loop (G1-G4): Notion poll -> act -> check-watcher + Telegram
+        # commands. Fail-safe: missing creds disables the agent, observer runs on.
+        missing = cfg.check_env()
+        if missing:
+            logger.warning("agent loop disabled - missing env: %s", ", ".join(missing))
+        else:
+            import httpx
+            import daemon.db as agent_db
+            import daemon.orchestrator as orchestrator
+
+            self._agent_client = httpx.AsyncClient()
+            conn = agent_db.open_db()
+            self._agent_task = asyncio.create_task(
+                orchestrator.agent_run(self._agent_client, conn, {"paused": False}))
+            logger.info("agent loop started (Notion poll %ss, check-watcher 600s)",
+                        cfg.POLL_SECONDS)
+
         logger.info("Narad started on port 8082")
         
         # Wait for shutdown signal
@@ -196,6 +214,13 @@ class Narad:
         
         if self.scheduler:
             await self.scheduler.stop()
+
+        agent = getattr(self, "_agent_task", None)
+        if agent:
+            agent.cancel()
+            client = getattr(self, "_agent_client", None)
+            if client:
+                await client.aclose()
         
         if self.state:
             await self.state.close()
