@@ -1,5 +1,6 @@
 """Needs-you panel (U-8, X-2, X-3): live panel feed, daily ping (max 1/day, only if
-waiting, ≤7 lines), Tier B auto-drop after 7 days untapped. State in DB."""
+waiting, ≤7 lines), Tier B auto-drop after 7 days untapped. State in DB.
+G7: deploy results tracking (version + URL)."""
 import sqlite3
 import time
 from pathlib import Path
@@ -14,7 +15,8 @@ CREATE TABLE IF NOT EXISTS needs_you(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   repo TEXT NOT NULL, card TEXT NOT NULL, sha TEXT NOT NULL,
   tier TEXT NOT NULL, action TEXT NOT NULL, created REAL NOT NULL,
-  state TEXT DEFAULT 'waiting'  -- waiting|merged|dropped|reverted
+  state TEXT DEFAULT 'waiting',  -- waiting|merged|dropped|reverted|deployed
+  deploy_version TEXT, deploy_url TEXT
 );
 CREATE TABLE IF NOT EXISTS daily_ping(
   date TEXT PRIMARY KEY, sent INTEGER DEFAULT 0, lines INTEGER DEFAULT 0
@@ -109,10 +111,15 @@ def format_panel_lines(rows: list[sqlite3.Row]) -> list[str]:
     """Format needs-you rows for panel/ping. Verb-first, ≤7 lines."""
     lines = []
     for r in rows[:7]:
-        verb = {"merged": "merged (auto)", "dropped": "fell back", "waiting": "awaiting tap"}.get(r["state"], r["state"])
+        if r["state"] == "deployed":
+            verb = "deployed"
+            extra = f" — v{r['deploy_version']} → {r['deploy_url']}" if r["deploy_version"] and r["deploy_url"] else ""
+        else:
+            verb = {"merged": "merged (auto)", "dropped": "fell back", "waiting": "awaiting tap"}.get(r["state"], r["state"])
+            extra = ""
         sha8 = r["sha"][:8]
         action = r["action"][:30] if r["action"] else "no action"
-        lines.append(f"{verb}  {r['repo']}@{sha8} — {action}")
+        lines.append(f"{verb}  {r['repo']}@{sha8} — {action}{extra}")
     return lines
 
 
@@ -134,3 +141,29 @@ async def send_daily_ping(client) -> bool:
         return True
     except Exception:
         return False
+
+
+def add_deploy_result(repo: str, card: str, sha: str, version: str, url: str) -> int:
+    """Record a successful deploy result for the needs-you panel.
+    Updates the waiting card to 'deployed' state with version + URL."""
+    c = _conn()
+    # Find the waiting card for this repo+sha
+    row = c.execute("""
+        SELECT id FROM needs_you
+        WHERE repo=? AND card=? AND sha=? AND state='waiting'
+        ORDER BY created DESC LIMIT 1
+    """, (repo, card, sha)).fetchone()
+    if row:
+        c.execute("""
+            UPDATE needs_you SET state='deployed', deploy_version=?, deploy_url=?
+            WHERE id=?
+        """, (version, url, row["id"]))
+    else:
+        # Create new entry if not found
+        cur = c.execute("""
+            INSERT INTO needs_you(repo, card, sha, tier, action, created, state, deploy_version, deploy_url)
+            VALUES(?,?,?,'A','deploy',?,'deployed',?,?)
+        """, (repo, card, sha, time.time(), version, url))
+        row = {"id": cur.lastrowid}
+    c.commit()
+    return row["id"]
