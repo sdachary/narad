@@ -286,6 +286,10 @@ async def main_loop(client, conn, pause):
                 await act(client, conn, page)
             # G4: SHA-pinned check-watcher owns auto-merge enabling (paced internally)
             checkwatch.tick(conn, lambda msg: asyncio.create_task(tg.send(client, msg)))
+            # G6: needs-you auto-drop + daily ping
+            import daemon.needsyou as ny
+            ny.auto_drop_tier_b()
+            await ny.send_daily_ping(client)
         except Exception as e:
             import logging as log
             log.exception("main loop error")
@@ -329,6 +333,23 @@ async def telegram_loop(client, conn, pause):
                     await tg.send(client, f"{sha[:8]} {'agree' if agree else 'disagree'} "
                                           f"recorded ({repo}: {agree_n}/{n} agree, "
                                           f"live at >=9/10)", chat_id=u["chat"])
+            elif command == "/freeze":
+                import daemon.killswitch as ks
+                await ks.handle_freeze(client, conn, u["chat"])
+            elif command == "/liftfreeze":
+                import daemon.killswitch as ks
+                await ks.handle_liftfreeze(client, conn, u["chat"], command.split()[1:])
+            elif command.startswith("/revert"):
+                import daemon.killswitch as ks
+                await ks.handle_revert(client, conn, u["chat"], command.split()[1:])
+            elif command == "/needsyou":
+                import daemon.needsyou as ny
+                rows = ny.get_waiting()
+                if rows:
+                    lines = ny.format_panel_lines(rows)
+                    await tg.send(client, "\n".join(lines), chat_id=u["chat"])
+                else:
+                    await tg.send(client, "needs-you panel empty", chat_id=u["chat"])
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:
@@ -352,6 +373,10 @@ async def agent_run(client, conn, pause):
     # re-cloning after restarts ever hurts.
     """
     try:
+        # G6: init needs-you schema
+        import daemon.needsyou as ny
+        ny.init_schema()
+        
         conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' "
                      "WHERE finished IS NULL", (time.time(),))
         conn.commit()
