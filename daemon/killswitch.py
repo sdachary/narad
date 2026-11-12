@@ -1,7 +1,14 @@
 """Kill switches (M5, X-4): /freeze (no step-up), /liftfreeze (step-up required),
-/revert last|<sha>. Deterministic, bypass LLM classifier. State in DB flags."""
+/revert last|<sha>. Deterministic, bypass LLM classifier. State in DB flags.
+
+Out-of-band kill switch: revoke narad's GitHub token via GitHub API.
+Independent of narad being up - can be run from anywhere with admin token."""
+import json
+import os
 import sqlite3
+import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
 import daemon.config as cfg
@@ -109,3 +116,62 @@ async def handle_revert(client, conn, chat: int, args: list[str]) -> None:
         else:
             msg = revert_sha(conn, row["repo"], sha)
     await tg.send(client, msg, chat_id=chat)
+
+
+# --- Out-of-band kill switch (independent of narad process) --------------------
+
+def revoke_github_token(token: str | None = None) -> str:
+    """Revoke a GitHub fine-grained PAT via the API.
+    Requires admin:org or admin:repo scope on a separate admin token.
+    Pass the token to revoke, or it reads from env GITHUB_TOKEN_TO_REVOKE.
+    Returns status message."""
+    tok = token or os.environ.get("GITHUB_TOKEN_TO_REVOKE")
+    if not tok:
+        return "error: no token provided (arg or GITHUB_TOKEN_TO_REVOKE env)"
+    
+    # GitHub API: DELETE /applications/{client_id}/token
+    # For fine-grained PATs, use the token itself as the client_id equivalent
+    # Actually, fine-grained PATs are revoked via: DELETE /user/tokens/{token_id}
+    # But we don't have token_id. Alternative: use the token to authenticate and delete itself
+    # Fine-grained PATs can be revoked by the token owner via: DELETE /user/tokens/{token_id}
+    # We need to list tokens first to find the ID, then delete.
+    
+    admin_tok = os.environ.get("GITHUB_ADMIN_TOKEN")
+    if not admin_tok:
+        return "error: GITHUB_ADMIN_TOKEN required (admin:org scope to list/revoke tokens)"
+    
+    # List PATs for the authenticated user
+    req = urllib.request.Request(
+        "https://api.github.com/user/tokens",
+        headers={"Authorization": f"Bearer {admin_tok}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            tokens = json.loads(r.read())
+    except Exception as e:
+        return f"error listing tokens: {e}"
+    
+    # Find the token to revoke (match by last 8 chars or full token)
+    target_id = None
+    for t in tokens:
+        if t.get("token", "").endswith(tok[-8:]) or t.get("token") == tok:
+            target_id = t.get("id")
+            break
+    
+    if not target_id:
+        return f"error: token not found in user's tokens (match by last 8: {tok[-8:]})"
+    
+    # Revoke the token
+    req = urllib.request.Request(
+        f"https://api.github.com/user/tokens/{target_id}",
+        method="DELETE",
+        headers={"Authorization": f"Bearer {admin_tok}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return f"✅ Token revoked (id: {target_id})"
+    except Exception as e:
+        return f"error revoking token: {e}"
+
+
+def revoke_narad_token() -> str:
+    """Convenience: revoke the narad token (GITHUB_TOKEN_NARAD from .env)."""
+    return revoke_github_token(os.environ.get("GITHUB_TOKEN_NARAD"))
