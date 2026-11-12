@@ -336,11 +336,20 @@ async def agent_run(client, conn, pause):
     # mounted volume) - clone-once per container lifetime; move to a volume if
     # re-cloning after restarts ever hurts.
     """
-    conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' "
-                 "WHERE finished IS NULL", (time.time(),))
-    conn.commit()
-    await tg.send(client, "narad agent loop up")
-    await asyncio.gather(main_loop(client, conn, pause), telegram_loop(client, conn, pause))
+    try:
+        conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' "
+                     "WHERE finished IS NULL", (time.time(),))
+        conn.commit()
+        await tg.send(client, "narad agent loop up")
+        await asyncio.gather(main_loop(client, conn, pause), telegram_loop(client, conn, pause))
+    except Exception:
+        import logging as log
+        log.exception("agent loop died")
+        try:
+            await tg.send(client, "narad agent loop DIED - check container logs")
+        except Exception:  # noqa: BLE001
+            pass
+        raise
 
 async def run():
     missing = cfg.check_env()
