@@ -198,6 +198,17 @@ MIT License - see LICENSE file for details.
 
 See [NARAD-DECISIONS.md](NARAD-DECISIONS.md) for detailed architecture decision records.
 
+## Design Samples
+
+See [design-samples/](design-samples/) for interactive dashboard prototypes:
+
+- **Narad Collider** - Three.js particle accelerator visualization (6 stations, 26 runs)
+- **Futuristic Trading Dashboard** - Real-time candlesticks, RSI/MACD, order book
+- **Node Network Particles** - Force-directed graph with particle trails
+- **Futuristic Terminal** - Command input, tabs, positions table, order book
+
+See [design-samples/README.md](design-samples/README.md) for details.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
