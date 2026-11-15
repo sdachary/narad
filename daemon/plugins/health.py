@@ -1,10 +1,13 @@
 """
 Custom Health Endpoint Monitoring Plugin for Narad.
-Monitors HTTP/HTTPS health endpoints.
+Monitors HTTP/HTTPS health endpoints AND host health (from host script).
 """
 import asyncio
 import httpx
+import json
 import ssl
+import time
+from pathlib import Path
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from .base import BasePlugin, CheckResult, RunContext, CheckStatus
@@ -22,6 +25,7 @@ class HealthPlugin(BasePlugin):
         self.endpoints = config.get("endpoints", [])
         self.poll_interval = config.get("poll_interval", 30)
         self.timeout = config.get("timeout", 10)
+        self.host_health_path = Path(config.get("host_health_path", "/opt/narad/health/host_health.json"))
         self._client: Optional[httpx.AsyncClient] = None
     
     async def _get_client(self) -> httpx.AsyncClient:
@@ -39,41 +43,48 @@ class HealthPlugin(BasePlugin):
         return self._client
     
     async def check(self, context: RunContext) -> List[CheckResult]:
-        """Check all configured health endpoints."""
+        """Check all configured health endpoints AND host health."""
+        results = []
+        
+        # Host health check (from host script JSON)
+        host_result = await self._check_host_health(context.run_id)
+        if host_result:
+            results.append(host_result)
+        
+        # HTTP endpoint checks
         if not self.endpoints:
-            return [CheckResult(
+            results.append(CheckResult(
                 plugin=self.name,
                 check="config",
                 status=CheckStatus.WARNING,
                 message="No health endpoints configured",
                 run_id=context.run_id,
-            )]
-        
-        results = []
-        client = await self._get_client()
-        
-        # Check endpoints concurrently
-        tasks = [
-            self._check_endpoint(client, endpoint, context.run_id)
-            for endpoint in self.endpoints
-        ]
-        
-        endpoint_results = await asyncio.gather(*tasks, return_exceptions=True)
-        
-        for i, result in enumerate(endpoint_results):
-            if isinstance(result, Exception):
-                endpoint = self.endpoints[i]
-                name = endpoint.get("name", f"endpoint-{i}")
-                results.append(CheckResult(
-                    plugin=self.name,
-                    check=f"health:{name}",
-                    status=CheckStatus.ERROR,
-                    message=f"Health check failed: {str(result)}",
-                    details={"endpoint": name, "error": str(result)},
-                    run_id=context.run_id,
-                ))
-            elif result:
-                results.extend(result)
+            ))
+        else:
+            client = await self._get_client()
+            
+            # Check endpoints concurrently
+            tasks = [
+                self._check_endpoint(client, endpoint, context.run_id)
+                for endpoint in self.endpoints
+            ]
+            
+            endpoint_results = await asyncio.gather(*tasks, return_exceptions=True)
+            
+            for i, result in enumerate(endpoint_results):
+                if isinstance(result, Exception):
+                    endpoint = self.endpoints[i]
+                    name = endpoint.get("name", f"endpoint-{i}")
+                    results.append(CheckResult(
+                        plugin=self.name,
+                        check=f"health:{name}",
+                        status=CheckStatus.ERROR,
+                        message=f"Health check failed: {str(result)}",
+                        details={"endpoint": name, "error": str(result)},
+                        run_id=context.run_id,
+                    ))
+                elif result:
+                    results.extend(result)
         
         return results
     
@@ -215,3 +226,85 @@ class HealthPlugin(BasePlugin):
                 message=f"Health endpoint {name} check failed: {str(e)}",
                 run_id=run_id,
             )]
+
+    async def _check_host_health(self, run_id: int) -> Optional[CheckResult]:
+        """Check host health from the JSON file written by host script."""
+        try:
+            if not self.host_health_path.exists():
+                return CheckResult(
+                    plugin=self.name,
+                    check="host_health",
+                    status=CheckStatus.WARNING,
+                    message="Host health file not found",
+                    details={"path": str(self.host_health_path)},
+                    run_id=run_id,
+                )
+            
+            # Read file in thread pool to avoid blocking
+            def read_file():
+                with open(self.host_health_path, "r") as f:
+                    return f.read()
+            
+            content = await asyncio.to_thread(read_file)
+            
+            data = json.loads(content)
+            
+            # Check overall health
+            overall = data.get("overall", "unknown")
+            timestamp = data.get("timestamp", 0)
+            age = time.time() - timestamp
+            
+            if age > 120:  # 2 minutes stale
+                return CheckResult(
+                    plugin=self.name,
+                    check="host_health",
+                    status=CheckStatus.WARNING,
+                    message=f"Host health data stale ({age:.0f}s old)",
+                    details={"age_seconds": age, "timestamp": timestamp},
+                    run_id=run_id,
+                )
+            
+            if overall == "healthy":
+                return CheckResult(
+                    plugin=self.name,
+                    check="host_health",
+                    status=CheckStatus.OK,
+                    message=f"Host healthy (data {age:.0f}s old)",
+                    details={
+                        "containers": data.get("containers", {}),
+                        "disk": data.get("disk", {}),
+                        "memory": data.get("memory", {}),
+                        "load": data.get("load", {}),
+                        "narad_api": data.get("narad_api", {}),
+                        "age_seconds": age,
+                    },
+                    run_id=run_id,
+                )
+            
+            # Degraded
+            return CheckResult(
+                plugin=self.name,
+                check="host_health",
+                status=CheckStatus.WARNING,
+                message=f"Host degraded: {data.get('overall', 'unknown')}",
+                details=data,
+                run_id=run_id,
+            )
+            
+        except json.JSONDecodeError:
+            return CheckResult(
+                plugin=self.name,
+                check="host_health",
+                status=CheckStatus.ERROR,
+                message="Host health JSON invalid",
+                details={"path": str(self.host_health_path)},
+                run_id=run_id,
+            )
+        except Exception as e:
+            return CheckResult(
+                plugin=self.name,
+                check="host_health",
+                status=CheckStatus.ERROR,
+                message=f"Host health check failed: {e}",
+                run_id=run_id,
+            )

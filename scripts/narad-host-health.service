@@ -1,0 +1,12 @@
+[Unit]
+Description=Narad Host Health Check
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/narad/scripts/host_health.py
+User=root
+WorkingDirectory=/opt/narad
+StandardOutput=journal
+StandardError=journal
