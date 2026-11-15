@@ -17,6 +17,10 @@ def create_webui_app(narad_app) -> FastAPI:
     async def health():
         return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
 
+    @app.get("/api/healthz")
+    async def healthz():
+        return {"ok": True}
+
     @app.get("/api/state")
     async def get_state():
         state = narad_app.state

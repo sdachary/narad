@@ -25,6 +25,13 @@ services:
     restart: unless-stopped
     depends_on:
       - redis
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - narad-network
 
   redis:
     image: redis:7-alpine
@@ -34,10 +41,24 @@ services:
       - redis-data:/data
     mem_limit: 128m
     command: redis-server --appendonly yes --maxmemory 100mb --maxmemory-policy allkeys-lru
+    networks:
+      - narad-network
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: narad-cloudflared
+    restart: unless-stopped
+    command: tunnel run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    environment:
+      - CLOUDFLARE_TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - narad-network
+    depends_on:
+      - narad
 
 volumes:
   redis-data:
 
 networks:
-  default:
+  narad-network:
     name: narad-network
