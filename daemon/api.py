@@ -1,21 +1,291 @@
 """
-FastAPI application for Narad.
+FastAPI application for Narad with typed event stream.
 """
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, StreamingResponse
-from typing import List, Optional
-from datetime import datetime
+from typing import List, Optional, Any, Dict, AsyncGenerator
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field
+from enum import Enum
+import asyncio
+import json
 
 from .state import StateManager, Run, Event
+
+
+class EventType(str, Enum):
+    """Types of events in the narad event stream."""
+    STATE = "state"           # Full state snapshot
+    RUN_STARTED = "run_started"
+    RUN_FINISHED = "run_finished"
+    RUN_STEP = "run_step"     # Step within a run
+    CI_UPDATE = "ci_update"   # CI status change
+    CHECK_WATCH = "check_watch"  # Check-watcher update
+    NEEDS_YOU = "needs_you"   # Needs-you panel update
+    FREEZE = "freeze"         # Freeze/liftfreeze
+    REVERT = "revert"         # Revert action
+    DEPLOY = "deploy"         # Deploy status
+    HEALTH = "health"         # Health check
+    LOG = "log"               # Log entry
+    ERROR = "error"           # Error event
+
+
+class StreamEvent(BaseModel):
+    """Typed event in the stream."""
+    type: EventType
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    run_id: Optional[int] = None
+    source: str = "narad"
+    payload: Dict[str, Any] = Field(default_factory=dict)
+    sequence: int = 0  # Monotonic sequence number for ordering
+    
+    def to_sse(self) -> str:
+        """Format as Server-Sent Event."""
+        data = self.model_dump(mode="json")
+        # Convert datetime to ISO string
+        data["timestamp"] = self.timestamp.isoformat()
+        return f"event: {self.type.value}\ndata: {json.dumps(data)}\n\n"
+
+
+class StateSnapshot(BaseModel):
+    """Full state snapshot for initial sync."""
+    runs: List[Dict[str, Any]] = []
+    events: List[Dict[str, Any]] = []
+    needs_you: List[Dict[str, Any]] = []
+    paused: bool = False
+    poll_seconds: int = 60
+    ts: float = 0
+    cycle: Dict[str, Any] = Field(default_factory=lambda: {"last": 0, "count": 0})
+    frozen: bool = False
+    sequence: int = 0
+
+
+class TypedEventStream:
+    """Manages typed event stream with subscribers."""
+    
+    def __init__(self, state_manager: StateManager):
+        self.state = state_manager
+        self._subscribers: List[asyncio.Queue] = []
+        self._sequence = 0
+        self._heartbeat_interval = 15  # seconds
+        self._running = False
+    
+    def _next_seq(self) -> int:
+        self._sequence += 1
+        return self._sequence
+    
+    def subscribe(self) -> asyncio.Queue:
+        """Create a new subscriber queue."""
+        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        self._subscribers.append(queue)
+        return queue
+    
+    def unsubscribe(self, queue: asyncio.Queue) -> None:
+        """Remove a subscriber."""
+        if queue in self._subscribers:
+            self._subscribers.remove(queue)
+    
+    async def publish(self, event: StreamEvent) -> None:
+        """Publish event to all subscribers."""
+        dead = []
+        for queue in self._subscribers:
+            try:
+                queue.put_nowait(event)
+            except asyncio.QueueFull:
+                dead.append(queue)
+        for q in dead:
+            self._subscribers.remove(q)
+    
+    async def broadcast_state_snapshot(self) -> None:
+        """Broadcast a full state snapshot."""
+        snapshot = await self._build_snapshot()
+        event = StreamEvent(
+            type=EventType.STATE,
+            payload=snapshot.model_dump(mode="json"),
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def _build_snapshot(self) -> StateSnapshot:
+        """Build a full state snapshot."""
+        runs = await self.state.get_runs(limit=15)
+        events = await self.state.get_events(limit=40)
+        
+        # Try to get needs-you from needsyou module
+        needs_you = []
+        try:
+            import daemon.needsyou as ny
+            waiting = ny.get_waiting()
+            needs_you = [
+                {
+                    "id": r["id"],
+                    "repo": r["repo"],
+                    "card": r["card"],
+                    "sha": r["sha"][:8],
+                    "tier": r["tier"],
+                    "action": r["action"],
+                    "created": r["created"],
+                    "state": r["state"]
+                } for r in waiting
+            ]
+        except Exception:
+            pass
+        
+        return StateSnapshot(
+            runs=[
+                {
+                    "id": r.id,
+                    "app_name": r.app_name,
+                    "environment": r.environment,
+                    "status": r.status,
+                    "outcome": r.outcome,
+                    "started_at": r.started_at.isoformat() if r.started_at else None,
+                    "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+                    "details": r.details,
+                    "plugin_results": r.plugin_results,
+                }
+                for r in runs
+            ],
+            events=[
+                {
+                    "timestamp": e.timestamp.isoformat(),
+                    "level": e.level,
+                    "source": e.source,
+                    "message": e.message,
+                    "details": e.details,
+                    "run_id": e.run_id,
+                }
+                for e in events
+            ],
+            needs_you=needs_you,
+            paused=False,  # Would come from orchestrator
+            poll_seconds=60,
+            ts=datetime.now(timezone.utc).timestamp(),
+            cycle={"last": 0, "count": 0},
+            frozen=False,  # Would come from killswitch
+            sequence=self._next_seq()
+        )
+    
+    async def emit_run_started(self, run_id: int, app_name: str, environment: str) -> None:
+        event = StreamEvent(
+            type=EventType.RUN_STARTED,
+            run_id=run_id,
+            payload={"app_name": app_name, "environment": environment},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_run_finished(self, run_id: int, outcome: str, details: Dict = None) -> None:
+        event = StreamEvent(
+            type=EventType.RUN_FINISHED,
+            run_id=run_id,
+            payload={"outcome": outcome, "details": details or {}},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_ci_update(self, repo: str, sha: str, status: str, details: Dict = None) -> None:
+        event = StreamEvent(
+            type=EventType.CI_UPDATE,
+            payload={"repo": repo, "sha": sha, "status": status, "details": details or {}},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_check_watch(self, repo: str, pr_number: int, sha: str, action: str) -> None:
+        event = StreamEvent(
+            type=EventType.CHECK_WATCH,
+            payload={"repo": repo, "pr_number": pr_number, "sha": sha, "action": action},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_needs_you_update(self, items: List[Dict]) -> None:
+        event = StreamEvent(
+            type=EventType.NEEDS_YOU,
+            payload={"items": items},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_freeze(self, frozen: bool, reason: str = "") -> None:
+        event = StreamEvent(
+            type=EventType.FREEZE,
+            payload={"frozen": frozen, "reason": reason},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_revert(self, repo: str, sha: str, reason: str = "") -> None:
+        event = StreamEvent(
+            type=EventType.REVERT,
+            payload={"repo": repo, "sha": sha, "reason": reason},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_deploy(self, repo: str, status: str, url: str = "", version: str = "") -> None:
+        event = StreamEvent(
+            type=EventType.DEPLOY,
+            payload={"repo": repo, "status": status, "url": url, "version": version},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_health(self, component: str, status: str, details: Dict = None) -> None:
+        event = StreamEvent(
+            type=EventType.HEALTH,
+            payload={"component": component, "status": status, "details": details or {}},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_log(self, level: str, source: str, message: str, details: Dict = None) -> None:
+        event = StreamEvent(
+            type=EventType.LOG,
+            source=source,
+            payload={"level": level, "message": message, "details": details or {}},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+    
+    async def emit_error(self, message: str, source: str, details: Dict = None) -> None:
+        event = StreamEvent(
+            type=EventType.ERROR,
+            source=source,
+            payload={"message": message, "details": details or {}},
+            sequence=self._next_seq()
+        )
+        await self.publish(event)
+
+
+# Global event stream instance (initialized by main)
+_event_stream: Optional[TypedEventStream] = None
+
+
+def get_event_stream() -> Optional[TypedEventStream]:
+    """Get the global event stream instance."""
+    return _event_stream
+
+
+def init_event_stream(state_manager: StateManager) -> TypedEventStream:
+    """Initialize the global event stream."""
+    global _event_stream
+    _event_stream = TypedEventStream(state_manager)
+    return _event_stream
+
 
 def create_webui_app(narad_app) -> FastAPI:
     """Create FastAPI application with all routes."""
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
     app.state.narad = narad_app
+    
+    # Initialize event stream
+    init_event_stream(narad_app.state)
 
     @app.get("/health")
     async def health():
-        return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+        return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
     @app.get("/api/healthz")
     async def healthz():
@@ -52,18 +322,64 @@ def create_webui_app(narad_app) -> FastAPI:
             ],
             "paused": False,
             "poll_seconds": 60,
-            "ts": datetime.utcnow().timestamp(),
+            "ts": datetime.now(timezone.utc).timestamp(),
             "cycle": {"last": 0, "count": 0},
         }
 
     @app.get("/api/stream")
-    async def stream_state():
-        async def event_generator():
-            import asyncio
-            yield f"event: state\ndata: {StateManager.format_sse(narad_app.state)}\n\n"
-            while True:
-                await asyncio.sleep(1)
-                yield f"retry: 3000\n\n"
+    async def stream_state(
+        last_seq: int = Query(0, description="Last sequence number received"),
+        types: Optional[str] = Query(None, description="Comma-separated event types to filter")
+    ):
+        """Typed Server-Sent Events stream.
+        
+        Query params:
+        - last_seq: Only send events with sequence > last_seq (for reconnection)
+        - types: Comma-separated event types to filter (e.g., "state,run_started,ci_update")
+        """
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        # Parse type filter
+        type_filter = None
+        if types:
+            try:
+                type_filter = {EventType(t.strip()) for t in types.split(",")}
+            except ValueError:
+                pass  # Invalid types ignored
+        
+        queue = event_stream.subscribe()
+        
+        async def event_generator() -> AsyncGenerator[str, None]:
+            try:
+                # Send initial snapshot if requested (last_seq == 0)
+                if last_seq == 0:
+                    await event_stream.broadcast_state_snapshot()
+                
+                # Send any buffered events with seq > last_seq
+                # (In practice, we'd need a buffer; for now just send new events)
+                
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=event_stream._heartbeat_interval)
+                        
+                        # Filter by type
+                        if type_filter and event.type not in type_filter:
+                            continue
+                        
+                        # Filter by sequence
+                        if event.sequence <= last_seq:
+                            continue
+                        
+                        yield event.to_sse()
+                    except asyncio.TimeoutError:
+                        # Heartbeat
+                        yield f"retry: 3000\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                event_stream.unsubscribe(queue)
         
         return StreamingResponse(
             event_generator(),
@@ -74,6 +390,15 @@ def create_webui_app(narad_app) -> FastAPI:
                 "X-Accel-Buffering": "no",
             }
         )
+
+    @app.get("/api/state/snapshot")
+    async def get_state_snapshot():
+        """Get a full state snapshot (for initial page load)."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        snapshot = await event_stream._build_snapshot()
+        return snapshot.model_dump(mode="json")
 
     @app.get("/api/runs")
     async def get_runs(app_name: str = None, environment: str = None, status: str = None, limit: int = 50, offset: int = 0):
@@ -98,6 +423,47 @@ def create_webui_app(narad_app) -> FastAPI:
         events = await state.get_events(level=level, source=source, limit=limit)
         return {"events": [{"timestamp": e.timestamp.isoformat(), "level": e.level, "source": e.source, "message": e.message, "details": e.details, "run_id": e.run_id} for e in events], "total": len(events)}
 
+    @app.get("/api/needs-you")
+    async def get_needs_you():
+        """Get current needs-you panel items."""
+        try:
+            import daemon.needsyou as ny
+            waiting = ny.get_waiting()
+            return {
+                "items": [
+                    {
+                        "id": r["id"],
+                        "repo": r["repo"],
+                        "card": r["card"],
+                        "sha": r["sha"][:8],
+                        "tier": r["tier"],
+                        "action": r["action"],
+                        "created": r["created"],
+                        "state": r["state"]
+                    } for r in waiting
+                ]
+            }
+        except Exception as e:
+            raise HTTPException(500, str(e))
+
+    @app.get("/api/freeze")
+    async def get_freeze_status():
+        """Get current freeze status."""
+        try:
+            import daemon.killswitch as ks
+            return {"frozen": ks.is_frozen()}
+        except Exception as e:
+            raise HTTPException(500, str(e))
+
+    @app.get("/api/freeze/status")
+    async def get_freeze_status_alt():
+        """Alternative freeze status endpoint."""
+        try:
+            import daemon.killswitch as ks
+            return {"frozen": ks.is_frozen()}
+        except Exception as e:
+            raise HTTPException(500, str(e))
+
     @app.get("/")
     async def root():
         return HTMLResponse(content=get_dashboard_html())
@@ -107,3 +473,15 @@ def create_webui_app(narad_app) -> FastAPI:
 
 def get_dashboard_html() -> str:
     return """<!doctype html><html><head><title>Narad Dashboard</title></head><body><h1>Narad Dashboard</h1><p>Dashboard loading...</p></body></html>"""
+
+
+# Imports
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, StreamingResponse
+from typing import List, Optional, Any, Dict, AsyncGenerator
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field
+from enum import Enum
+import asyncio
+import json
+import html
