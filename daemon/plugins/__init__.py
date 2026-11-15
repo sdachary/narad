@@ -1,16 +1,24 @@
 """
 Plugin registry for Narad.
 """
-from .base import PluginRegistry, plugin_registry, BasePlugin, CheckResult, RunContext, PluginHook, CheckStatus
+from .base import (
+    BasePlugin,
+    CheckResult,
+    CheckStatus,
+    PluginHook,
+    PluginRegistry,
+    RunContext,
+    plugin_registry,
+)
+from .certs import CertsPlugin
 
 # Import all plugins to register them
 from .github import GitHubPlugin, GitLabPlugin
-from .k8s import K8sPlugin
-from .secrets import SecretsPlugin
-from .certs import CertsPlugin
-from .system import SystemPlugin
-from .logs import LogsPlugin
 from .health import HealthPlugin
+from .k8s import K8sPlugin
+from .logs import LogsPlugin
+from .secrets import SecretsPlugin
+from .system import SystemPlugin
 
 # Register all plugin classes
 plugin_registry.register_class(GitHubPlugin)
@@ -23,19 +31,19 @@ plugin_registry.register_class(LogsPlugin)
 plugin_registry.register_class(HealthPlugin)
 
 __all__ = [
-    "PluginRegistry",
-    "plugin_registry",
     "BasePlugin",
+    "CertsPlugin",
     "CheckResult",
-    "RunContext",
-    "PluginHook",
     "CheckStatus",
     "GitHubPlugin",
     "GitLabPlugin",
-    "K8sPlugin",
-    "SecretsPlugin",
-    "CertsPlugin",
-    "SystemPlugin",
-    "LogsPlugin",
     "HealthPlugin",
+    "K8sPlugin",
+    "LogsPlugin",
+    "PluginHook",
+    "PluginRegistry",
+    "RunContext",
+    "SecretsPlugin",
+    "SystemPlugin",
+    "plugin_registry",
 ]

@@ -15,8 +15,8 @@ from pathlib import Path
 
 _KEY_LINE = re.compile(
     r"(?m)^\s*(goal|repos?|repo|verify|verification|tests?|constraints?|guardrails?|limits?|"
-    r"done|done[- ]criteria|acceptance)\s*:", re.I)
-_DONE_LINE = re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:\s*", re.I)
+    r"done|done[- ]criteria|acceptance)\s*:", re.IGNORECASE)
+_DONE_LINE = re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:\s*", re.IGNORECASE)
 
 
 def has_done(desc: str) -> bool:
@@ -46,13 +46,13 @@ def parse(desc: str) -> list[dict]:
 
 
 def _classify(raw: str) -> dict:
-    m = re.match(r"test:\s*(\S+)", raw, re.I)
+    m = re.match(r"test:\s*(\S+)", raw, re.IGNORECASE)
     if m:
         return {"kind": "test", "id": m.group(1)}
-    m = re.match(r"(https?://\S+?)(?:\s*=\s*(\d{3}))?$", raw, re.I)
+    m = re.match(r"(https?://\S+?)(?:\s*=\s*(\d{3}))?$", raw, re.IGNORECASE)
     if m:
         return {"kind": "http", "url": m.group(1), "status": int(m.group(2) or 200)}
-    m = re.match(r"file:(\S+)\s+(exists|contains)(?:\s+(.*))?", raw, re.I)
+    m = re.match(r"file:(\S+)\s+(exists|contains)(?:\s+(.*))?", raw, re.IGNORECASE)
     if m:
         return {"kind": "file", "path": m.group(1), "op": m.group(2).lower(),
                 "needle": (m.group(3) or "").strip().strip("'\"")}

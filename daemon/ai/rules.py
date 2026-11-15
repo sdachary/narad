@@ -2,15 +2,16 @@
 Rules engine for Narad.
 Evaluates conditions against data and generates alerts.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Dict, List, Any, Callable
 from datetime import datetime
+from typing import Any
 
 
 @dataclass
 class Rule:
     name: str
-    condition: Callable[[Dict], bool]
+    condition: Callable[[dict], bool]
     severity: str  # info, warning, critical
     message: str
     action: str = "alert"  # alert, log, escalate
@@ -18,7 +19,7 @@ class Rule:
 
 class RulesEngine:
     def __init__(self):
-        self.rules: List[Rule] = []
+        self.rules: list[Rule] = []
         self._register_default_rules()
     
     def _register_default_rules(self):
@@ -75,7 +76,7 @@ class RulesEngine:
     def add_rule(self, rule: Rule):
         self.rules.append(rule)
     
-    def evaluate(self, data: Dict[str, Any]) -> List[Dict]:
+    def evaluate(self, data: dict[str, Any]) -> list[dict]:
         """Evaluate all rules against data."""
         alerts = []
         for rule in self.rules:
@@ -89,6 +90,6 @@ class RulesEngine:
                         "timestamp": datetime.utcnow().isoformat(),
                         "data": data
                     })
-            except Exception as e:
+            except Exception:
                 pass  # Log error
         return alerts

@@ -1,11 +1,11 @@
 """R4 Host Health tests: host script JSON, daemon plugin reads it, panel formatting."""
 import json
+import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import MagicMock
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
@@ -14,8 +14,6 @@ import daemon.plugins.health as health_plugin
 
 def test_host_health_script_output():
     """host_health.py emits valid JSON with expected structure."""
-    import subprocess
-    import sys
     
     # Just verify the script can be imported/run
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "host_health.py"
@@ -75,7 +73,7 @@ def test_host_health_plugin_stale_data():
     with tempfile.TemporaryDirectory() as d:
         cfg.MEMORY_DIR = Path(d)
         
-        health_file = Path(d) / "host_health.json"
+        Path(d) / "host_health.json"
         health_data = {
             "timestamp": time.time() - 300,  # 5 minutes old
             "overall": "healthy",
@@ -138,7 +136,7 @@ def test_host_health_overall_degraded():
     with tempfile.TemporaryDirectory() as d:
         cfg.MEMORY_DIR = Path(d)
         
-        health_file = Path(d) / "host_health.json"
+        Path(d) / "host_health.json"
         health_data = {
             "timestamp": time.time(),
             "overall": "degraded",

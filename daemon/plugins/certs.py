@@ -4,11 +4,11 @@ Monitors Let's Encrypt, cert-manager, and internal certificates.
 """
 import asyncio
 import ssl
-import subprocess
-from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
+from datetime import datetime
+from typing import Any
 from urllib.parse import urlparse
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 try:
     from kubernetes import client, config
@@ -25,7 +25,7 @@ class CertsPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 86400  # 24 hours default
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.kubeconfig = config.get("kubeconfig")
         self.checks = config.get("checks", ["letsencrypt", "internal", "certmanager"])
@@ -53,7 +53,7 @@ class CertsPlugin(BasePlugin):
         self._v1 = client.CoreV1Api()
         self._custom_objects = client.CustomObjectsApi()
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Run all configured certificate checks."""
         results = []
         
@@ -68,7 +68,7 @@ class CertsPlugin(BasePlugin):
         
         return results
     
-    async def _check_letsencrypt(self, context: RunContext) -> List[CheckResult]:
+    async def _check_letsencrypt(self, context: RunContext) -> list[CheckResult]:
         """Check Let's Encrypt certificates via certbot or ACME."""
         results = []
         
@@ -102,9 +102,8 @@ class CertsPlugin(BasePlugin):
         
         return []
     
-    def _parse_certbot_output(self, output: str, run_id: int) -> List[CheckResult]:
+    def _parse_certbot_output(self, output: str, run_id: int) -> list[CheckResult]:
         """Parse certbot certificates output."""
-        results = []
         lines = output.split('\n')
         current_cert = {}
         
@@ -122,13 +121,11 @@ class CertsPlugin(BasePlugin):
                     days = (expiry - datetime.utcnow()).days
                     if days < 0:
                         status = CheckStatus.ERROR
-                        msg = f"Certificate EXPIRED ({abs(days)} days ago)"
+                        f"Certificate EXPIRED ({abs(days)} days ago)"
                     elif days < 7:
                         status = CheckStatus.ERROR
-                        msg = f"Certificate expires in {days} days"
                     elif days < 30:
                         status = CheckStatus.WARNING
-                        msg = f"Certificate expires in {days} days"
                     else:
                         continue
                     
@@ -145,7 +142,7 @@ class CertsPlugin(BasePlugin):
         
         return []
     
-    async def _check_internal_certs(self, context: RunContext) -> List[CheckResult]:
+    async def _check_internal_certs(self, context: RunContext) -> list[CheckResult]:
         """Check certificates on configured domains (internal check)."""
         results = []
         
@@ -166,9 +163,8 @@ class CertsPlugin(BasePlugin):
         
         return results
     
-    async def _check_tls_endpoint(self, name: str, url: str, port: int, run_id: int) -> List[CheckResult]:
+    async def _check_tls_endpoint(self, name: str, url: str, port: int, run_id: int) -> list[CheckResult]:
         """Check TLS certificate on an endpoint."""
-        results = []
         
         try:
             # For HTTPS endpoints
@@ -180,7 +176,8 @@ class CertsPlugin(BasePlugin):
                 cert = ssl.get_server_certificate((host, port))
                 
                 # _test_decode_cert needs a file path, not PEM contents
-                import tempfile, os
+                import os
+                import tempfile
                 with tempfile.NamedTemporaryFile(suffix=".pem", delete=False, mode="w") as pem:
                     pem.write(cert)
                     pem_path = pem.name
@@ -219,13 +216,13 @@ class CertsPlugin(BasePlugin):
                 plugin=self.name,
                 check="internal_certs",
                 status=CheckStatus.WARNING,
-                message=f"Failed to check {name} certificate: {str(e)}",
+                message=f"Failed to check {name} certificate: {e!s}",
                 run_id=run_id,
             )]
         
         return []
     
-    async def _check_certmanager(self, context: RunContext) -> List[CheckResult]:
+    async def _check_certmanager(self, context: RunContext) -> list[CheckResult]:
         """Check cert-manager certificates in Kubernetes."""
         results = []
         
@@ -245,7 +242,7 @@ class CertsPlugin(BasePlugin):
                 # Check expiry
                 if "notAfter" in status:
                     try:
-                        expiry = datetime.fromisoformat(status["notAfter"].replace("Z", "+00:00"))
+                        expiry = datetime.fromisoformat(status["notAfter"])
                         days = (expiry - datetime.utcnow()).days
                         
                         if days < 0:
@@ -300,7 +297,7 @@ class CertsPlugin(BasePlugin):
                             run_id=context.run_id,
                         ))
                         
-        except Exception as e:
+        except Exception:
             # cert-manager might not be installed
             pass
         

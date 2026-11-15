@@ -1,10 +1,7 @@
 """Self-improvement: append lessons after every run; rule edits always need Telegram diff approval."""
-import json
 import subprocess
 
-import daemon.config as cfg
-import daemon.db as db
-import daemon.executor as executor
+from daemon import db
 
 
 def learn(conn, run_id: int, run_meta: dict) -> None:

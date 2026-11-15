@@ -28,7 +28,7 @@ def canonical_status(raw: str) -> str:
     return CANONICAL_STATUS.get(_squash(name), name)
 
 
-def Headers() -> dict:  # noqa: N802
+def Headers() -> dict:
     return {
         "Authorization": f"Bearer {cfg.NOTION_TOKEN}",
         "Notion-Version": cfg.CFG["notion_version"],

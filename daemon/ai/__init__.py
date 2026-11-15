@@ -1,15 +1,16 @@
 """
 AI layer for Narad - Rules engine, Ollama client, and Cloud AI client.
 """
-from .rules import RulesEngine, Rule
+from .cloud_ai import CloudAIClient, CloudProvider
+from .cloud_ai import CloudAIClient as CloudAIClientClass
 from .ollama import OllamaClient
-from .cloud_ai import CloudAIClient, CloudProvider, CloudAIClient as CloudAIClientClass
+from .rules import Rule, RulesEngine
 
 __all__ = [
-    "RulesEngine",
-    "Rule",
-    "OllamaClient",
     "CloudAIClient",
-    "CloudProvider",
     "CloudAIClientClass",
+    "CloudProvider",
+    "OllamaClient",
+    "Rule",
+    "RulesEngine",
 ]

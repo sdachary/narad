@@ -1,17 +1,14 @@
 """G6 needs-you + killswitch tests: data model, freeze semantics, daily ping cap,
 auto-drop after 7d, revert determinism."""
 import sqlite3
-import time
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import daemon.config as cfg
 import daemon.killswitch as ks
 import daemon.needsyou as ny
-import daemon.db as db
-
 
 SCHEMA = """
 CREATE TABLE merges(
@@ -68,7 +65,6 @@ def test_freeze_semantics():
 def test_freeze_bypasses_classifier():
     """freeze/liftfreeze/revert are deterministic slash commands, never LLM."""
     # This is verified by their presence in telegram_loop as direct elifs
-    import daemon.orchestrator as o
     src = Path("daemon/orchestrator.py").read_text()
     assert 'command == "/freeze"' in src
     assert 'command == "/liftfreeze"' in src

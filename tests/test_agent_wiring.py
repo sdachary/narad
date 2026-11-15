@@ -1,9 +1,7 @@
 """Agent-loop wiring: config constants exist, orchestrator loop is runnable,
 main.py would start it with creds present and skip (not crash) without."""
-import json
 import os
 import sys
-import unittest.mock as mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

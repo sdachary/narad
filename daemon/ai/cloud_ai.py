@@ -3,13 +3,13 @@ Cloud AI Client for Narad.
 Supports multiple free-tier providers with automatic failover.
 """
 import asyncio
-import httpx
 import json
 import os
-from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
 from enum import Enum
-import random
+from typing import Any
+
+import httpx
 
 
 class CloudProvider(str, Enum):
@@ -24,7 +24,7 @@ class ProviderConfig:
     name: CloudProvider
     base_url: str
     api_key_env: str
-    models: List[str]
+    models: list[str]
     default_model: str
     max_tokens: int = 4096
     timeout: int = 60
@@ -110,7 +110,7 @@ class CloudAIClient:
     
     def __init__(
         self,
-        preferred_providers: List[CloudProvider] = None,
+        preferred_providers: list[CloudProvider] | None = None,
         ollama_host: str = "http://ollama:11434",
         ollama_model: str = "llama3.1:8b",
         timeout: int = 60,
@@ -126,11 +126,11 @@ class CloudAIClient:
         self.timeout = timeout
         
         # Initialize provider clients
-        self.clients: Dict[CloudProvider, httpx.AsyncClient] = {}
-        self.rate_limiters: Dict[CloudProvider, RateLimiter] = {}
-        self.provider_configs: Dict[CloudProvider, ProviderConfig] = {}
-        self._available_providers: List[CloudProvider] = []
-        self._provider_health: Dict[CloudProvider, bool] = {}
+        self.clients: dict[CloudProvider, httpx.AsyncClient] = {}
+        self.rate_limiters: dict[CloudProvider, RateLimiter] = {}
+        self.provider_configs: dict[CloudProvider, ProviderConfig] = {}
+        self._available_providers: list[CloudProvider] = []
+        self._provider_health: dict[CloudProvider, bool] = {}
         
         # Initialize providers
         for provider in self.preferred_providers:
@@ -158,7 +158,7 @@ class CloudAIClient:
             self._available_providers.append(provider)
             self._provider_health[provider] = True
     
-    def _get_available_providers(self) -> List[CloudProvider]:
+    def _get_available_providers(self) -> list[CloudProvider]:
         """Get list of healthy providers in priority order."""
         return [p for p in self.preferred_providers if p in self._available_providers and self._provider_health.get(p, False)]
     
@@ -167,7 +167,7 @@ class CloudAIClient:
         provider: CloudProvider,
         endpoint: str,
         payload: dict,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Make request with rate limiting and error handling."""
         config = self.provider_configs[provider]
         client = self.clients[provider]
@@ -186,17 +186,17 @@ class CloudAIClient:
                 # Mark as temporarily unhealthy
                 self._provider_health[provider] = False
             raise
-        except Exception as e:
+        except Exception:
             self._provider_health[provider] = False
             raise
     
     async def generate(
         self,
         prompt: str,
-        system: Optional[str] = None,
-        model: Optional[str] = None,
+        system: str | None = None,
+        model: str | None = None,
         temperature: float = 0.1,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
         **kwargs
     ) -> str:
         """Generate text with automatic provider failover."""
@@ -242,7 +242,7 @@ class CloudAIClient:
         
         raise RuntimeError(f"All providers failed. Last error: {last_error}")
     
-    async def analyze_logs(self, logs: str, context: str = "") -> Dict:
+    async def analyze_logs(self, logs: str, context: str = "") -> dict:
         """Analyze logs for errors, patterns, root cause."""
         prompt = f"""
         Analyze these logs for errors, anomalies, and root causes.
@@ -266,7 +266,7 @@ class CloudAIClient:
         except Exception:
             return {"summary": "No summary", "raw": response}
     
-    async def analyze_deployment_failure(self, logs: str, deployment_info: dict) -> Dict:
+    async def analyze_deployment_failure(self, logs: str, deployment_info: dict) -> dict:
         """Analyze deployment failure."""
         prompt = f"""
         Analyze this deployment failure.
@@ -286,7 +286,7 @@ class CloudAIClient:
         except Exception:
             return {"raw": response}
     
-    async def health_check(self) -> Dict[CloudProvider, bool]:
+    async def health_check(self) -> dict[CloudProvider, bool]:
         """Check health of all configured providers (including ones marked unhealthy)."""
         results = {}
         for provider in self._available_providers:

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import daemon.config as cfg
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 N = 10                 # marks needed before a repo can qualify
 LIVE_RATE = 0.9        # >= 9/10 agree
@@ -36,6 +37,26 @@ def record(repo: str, sha: str, agree: bool) -> bool:
         return False
     rows.append({"sha": sha[:8], "agree": bool(agree), "ts": time.time()})
     _path(repo).write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    
+    # Emit DRYRUN_MARK event for Collider
+    event_stream = get_event_stream()
+    if event_stream:
+        agree_n, n = agree_count(repo)
+        event = StreamEvent(
+            type=EventType.DRYRUN_MARK,
+            payload={
+                "repo": repo,
+                "sha": sha[:8],
+                "agree": agree,
+                "agree_count": agree_n,
+                "total_count": n,
+                "qualified": qualified(repo),
+            },
+            sequence=event_stream._next_seq()
+        )
+        # Fire and forget
+        import asyncio
+        asyncio.create_task(event_stream.publish(event))
     return True
 
 
@@ -46,7 +67,9 @@ def record_for_sha(conn, sha: str, agree: bool) -> tuple[str, bool] | None:
         (sha[:8] + "%",)).fetchone()
     if row is None:
         return None
-    return row["repo"], record(row["repo"], sha, agree)
+    repo = row["repo"]
+    success = record(repo, sha, agree)
+    return (repo, success) if success else (repo, False)
 
 
 def agree_count(repo: str) -> tuple[int, int]:

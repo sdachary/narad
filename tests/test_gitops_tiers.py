@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
-import daemon.gitops as gitops
+from daemon import gitops
 
 cfg.CFG = json.loads((Path(__file__).resolve().parents[1] / "config" / "narad.json").read_text())
 

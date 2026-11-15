@@ -1,14 +1,12 @@
 """Read-only Knowledge Mode (R1): FTS5 index over wiki, repos, Notion, run history.
 No action tools - read-only R&D context for the owner."""
-import os
-import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any
 
 import daemon.config as cfg
-import daemon.db as db
+from daemon import db
 
 
 def _index_dir() -> Path:
@@ -172,7 +170,7 @@ def index_lessons() -> int:
     return count
 
 
-def rebuild_index() -> Dict[str, int]:
+def rebuild_index() -> dict[str, int]:
     """Full rebuild of the knowledge index."""
     conn = init_index()
     # Clear existing
@@ -202,7 +200,7 @@ def rebuild_index() -> Dict[str, int]:
     return results
 
 
-def search(query: str, source: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+def search(query: str, source: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
     """Search the knowledge index."""
     conn = get_conn()
     
@@ -219,7 +217,7 @@ def search(query: str, source: Optional[str] = None, limit: int = 20) -> List[Di
     ]
 
 
-def get_stats() -> Dict[str, Any]:
+def get_stats() -> dict[str, Any]:
     """Get index statistics."""
     conn = get_conn()
     stats = {}
@@ -249,7 +247,7 @@ When the owner asks about a topic, you'll receive relevant index hits as context
 Use them to answer accurately. If the index doesn't have it, say so."""
 
 
-def rnd_mode_query(question: str, model: str = None) -> str:
+def rnd_mode_query(question: str, model: str | None = None) -> str:
     """Process an R&D mode query - search index, return context for model."""
     # Search the index
     hits = search(question, limit=10)

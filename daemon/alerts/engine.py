@@ -2,10 +2,9 @@
 Alert engine for Narad.
 Handles alert deduplication, notification routing, and lifecycle management.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import List, Dict, Any, Optional
-from collections import defaultdict
+from typing import Any
 
 
 @dataclass
@@ -14,24 +13,24 @@ class Alert:
     rule: str
     severity: str
     message: str
-    data: Dict
+    data: dict
     timestamp: datetime
     acknowledged: bool = False
     resolved: bool = False
-    resolved_at: Optional[datetime] = None
+    resolved_at: datetime | None = None
 
 
 class AlertEngine:
-    def __init__(self, notifiers: List[Any] = None, dedup_window: int = 300):
+    def __init__(self, notifiers: list[Any] | None = None, dedup_window: int = 300):
         self.notifiers = notifiers or []
         self.dedup_window = timedelta(seconds=dedup_window)
-        self.alerts: Dict[str, Alert] = {}
-        self.recent_alerts: Dict[str, datetime] = {}
+        self.alerts: dict[str, Alert] = {}
+        self.recent_alerts: dict[str, datetime] = {}
     
-    def _dedup_key(self, alert: Dict) -> str:
+    def _dedup_key(self, alert: dict) -> str:
         return f"{alert['rule']}:{alert['data'].get('namespace', '')}:{alert['data'].get('pod', '')}"
     
-    async def process(self, alerts: List[Dict]) -> None:
+    async def process(self, alerts: list[dict]) -> None:
         for alert_data in alerts:
             key = self._dedup_key(alert_data)
             now = datetime.utcnow()
@@ -69,8 +68,8 @@ class AlertEngine:
             self.alerts[alert_id].resolved = True
             self.alerts[alert_id].resolved_at = datetime.utcnow()
     
-    def get_active_alerts(self) -> List[Alert]:
+    def get_active_alerts(self) -> list[Alert]:
         return [a for a in self.alerts.values() if not a.resolved]
     
-    def get_all_alerts(self) -> List[Alert]:
+    def get_all_alerts(self) -> list[Alert]:
         return list(self.alerts.values())

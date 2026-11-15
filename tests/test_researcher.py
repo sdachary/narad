@@ -1,18 +1,18 @@
 """R2 Researcher Context tests: web search, fetch, query logging, untrusted output,
 hybrid knowledge+research query."""
 import json
+import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
-import daemon.researcher as rs
-import daemon.db as db
 import daemon.knowledge as kn
+import daemon.researcher as rs
+from daemon import db
 
 
 def test_search_web_mock():

@@ -1,17 +1,15 @@
 """R3 Cloudflare Read-only tests: client structure, deploy status, token validation,
 panel formatting, query logging."""
 import json
-import tempfile
-import time
-from pathlib import Path
-from unittest.mock import patch, MagicMock
-
 import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import daemon.config as cfg
 import daemon.cloudflare as cf
-import daemon.db as db
+from daemon import db
 
 
 def test_client_requires_token():
@@ -157,7 +155,6 @@ def test_get_cloudflare_deploy_context():
 
 
 if __name__ == "__main__":
-    import time
     from pathlib import Path
     
     for fn in [test_client_requires_token, test_client_init_with_token,

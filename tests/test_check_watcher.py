@@ -3,14 +3,13 @@ import json
 import sqlite3
 import sys
 import tempfile
-import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import daemon.checkwatch as checkwatch
 import daemon.config as cfg
+from daemon import checkwatch
 
 cfg.CFG = json.loads((Path(__file__).resolve().parents[1] / "config" / "narad.json").read_text())
 _TMP = tempfile.TemporaryDirectory()
@@ -76,7 +75,7 @@ def test_sha_pin_recorded():
 
 def test_live_after_qualification():
     """9/10 owner agree -> repo live -> auto-merge PUT fires with the sha pin; 2 reverts suspends."""
-    import daemon.dryrun as dryrun
+    from daemon import dryrun
     agrees = [f"a{i:07x}00000000" for i in range(9)]
     for i, s in enumerate(agrees):
         dryrun.record("karma", s, True)

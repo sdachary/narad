@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import daemon.donecheck as donecheck
+from daemon import donecheck
 
 DESC = """Goal: fix the flaky invoice rounding
 Repos: karma

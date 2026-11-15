@@ -1,10 +1,9 @@
 """R1 Read-only Knowledge Mode tests: FTS5 index, search, rebuild, R&D mode."""
-import sqlite3
+import sys
 import tempfile
 import time
 from pathlib import Path
 
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
@@ -44,7 +43,7 @@ def test_wiki_indexing():
         (subdir / "nested.md").write_text("## Nested\nMore content here.")
         
         # Patch wiki root
-        original_wiki = Path("/home/deepak/Work/wiki")
+        Path("/home/deepak/Work/wiki")
         import daemon.knowledge as kn_mod
         kn_mod.wiki_root = wiki  # This won't work, need different approach
         

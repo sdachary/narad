@@ -4,16 +4,13 @@ Manages periodic plugin checks and run lifecycle with per-plugin poll intervals.
 """
 import asyncio
 import logging
-from typing import Optional, Dict, List, Any
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from dataclasses import dataclass, field
+from typing import Any
 
-from .state import StateManager, Run
-from .plugins.base import RunContext
 from .plugins import plugin_registry
-from .ai import RulesEngine, OllamaClient
-from .alerts import AlertEngine
-from .config import Settings
+from .plugins.base import RunContext
+from .state import Run
 
 logger = logging.getLogger("narad.scheduler")
 
@@ -23,8 +20,8 @@ class PluginSchedule:
     """Tracks scheduling state for a plugin."""
     name: str
     interval: int  # seconds
-    last_run: Optional[datetime] = None
-    next_run: Optional[datetime] = None
+    last_run: datetime | None = None
+    next_run: datetime | None = None
     enabled: bool = True
     
     def should_run(self, now: datetime) -> bool:
@@ -45,11 +42,11 @@ class Scheduler:
     def __init__(
         self,
         state_manager,
-        plugins: Dict[str, Any],
-        rules_engine: Optional[Any] = None,
-        ollama_client: Optional[Any] = None,
-        alert_engine: Optional[Any] = None,
-        config: Optional[Any] = None,
+        plugins: dict[str, Any],
+        rules_engine: Any | None = None,
+        ollama_client: Any | None = None,
+        alert_engine: Any | None = None,
+        config: Any | None = None,
     ):
         self.state = state_manager
         self.plugins = plugins
@@ -59,11 +56,11 @@ class Scheduler:
         self.config = config
         
         self.running = False
-        self._tasks: List[asyncio.Task] = []
+        self._tasks: list[asyncio.Task] = []
         self._current_run = None
         
         # Per-plugin scheduling
-        self.plugin_schedules: Dict[str, PluginSchedule] = {}
+        self.plugin_schedules: dict[str, PluginSchedule] = {}
         self._init_schedules()
         
         # Default global poll interval from config
@@ -79,7 +76,7 @@ class Scheduler:
         for plugin_name, plugin_config in self.config.plugins.__dict__.items():
             if isinstance(plugin_config, object) and hasattr(plugin_config, 'enabled'):
                 if plugin_config.enabled:
-                    interval = getattr(plugin_config, 'poll_interval', 300)
+                    getattr(plugin_config, 'poll_interval', 300)
                     self.plugin_schedules[plugin_config.name if hasattr(plugin_config, 'name') else plugin_name] = PluginSchedule(
                         name=plugin_name,
                         interval=plugin_config.poll_interval if hasattr(plugin_config, 'poll_interval') else 300,
@@ -158,7 +155,6 @@ class Scheduler:
         if not self._current_run:
             await self._create_run()
         
-        run_id = self._current_run.id
         
         context = RunContext(
             run_id=self._current_run.id,
@@ -199,7 +195,6 @@ class Scheduler:
     
     async def _create_run(self) -> None:
         """Create a new monitoring run."""
-        from .state import Run
         
         run = Run(
             app_name="narad",
@@ -234,7 +229,7 @@ class Scheduler:
             
             # Process results
             all_results = []
-            for plugin_name, plugin_results in results.items():
+            for plugin_results in results.values():
                 all_results.extend(plugin_results)
             
             # Evaluate rules
@@ -261,23 +256,23 @@ class Scheduler:
         except Exception as e:
             logger.error(f"Error in checks cycle: {e}")
     
-    def _collect_rule_data(self, results: Dict[str, List]) -> Dict:
+    def _collect_rule_data(self, results: dict[str, list]) -> dict:
         """Collect data for rules evaluation."""
         data = {}
         
-        for plugin_name, plugin_results in results.items():
+        for plugin_results in results.values():
             for result in plugin_results:
                 if result.details:
                     data.update(result.details)
         
         return data
     
-    async def _process_alerts(self, alerts: List[dict]):
+    async def _process_alerts(self, alerts: list[dict]):
         """Process and send alerts."""
         if self.alert_engine:
             await self.alert_engine.process(alerts)
     
-    async def _run_ollama_analysis(self, results: Dict[str, List]):
+    async def _run_ollama_analysis(self, results: dict[str, list]):
         """Run Ollama analysis on error results."""
         error_logs = []
         for plugin_name, plugin_results in results.items():

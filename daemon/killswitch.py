@@ -3,19 +3,18 @@
 
 Out-of-band kill switch: revoke narad's GitHub token via GitHub API.
 Independent of narad being up - can be run from anywhere with admin token."""
+import asyncio
 import json
 import os
 import sqlite3
 import subprocess
-import time
 import urllib.request
 from pathlib import Path
 
 import daemon.config as cfg
-import daemon.db as db
 import daemon.telegram as tg
-import daemon.gitops as gitops
-
+import daemon.db as db
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 FREEZE_KEY = "global_freeze"
 FREEZE_LIFT_STEPUP_KEY = "freeze_lift_stepup"  # owner must set this flag to lift
@@ -38,6 +37,17 @@ def freeze() -> str:
     # clear any pending step-up
     c.execute("DELETE FROM flags WHERE k=?", (FREEZE_LIFT_STEPUP_KEY,))
     c.commit()
+    
+    # Emit FREEZE event for Collider
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.FREEZE,
+            payload={"frozen": True, "reason": "manual /freeze command"},
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
+    
     return "🧊 narad frozen - all merging suspended. /liftfreeze requires step-up."
 
 
@@ -48,6 +58,17 @@ def lift_freeze(stepup: bool) -> str:
     c.execute("DELETE FROM flags WHERE k=?", (FREEZE_KEY,))
     c.execute("DELETE FROM flags WHERE k=?", (FREEZE_LIFT_STEPUP_KEY,))
     c.commit()
+    
+    # Emith FREEZE event for Collider (unfrozen)
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.FREEZE,
+            payload={"frozen": False, "reason": "manual /liftfreeze --stepup command"},
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
+    
     return "☀️ narad unfrozen - merging resumed."
 
 
@@ -57,7 +78,6 @@ def revert_sha(conn: sqlite3.Connection, repo: str, sha: str) -> str:
     work = Path(cfg.WORK_DIR) / repo
     if not work.exists():
         return f"repo {repo} not found in work dir"
-    import subprocess
     r = subprocess.run(["git", "-C", str(work), "revert", "--no-commit", sha],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
@@ -74,6 +94,21 @@ def revert_sha(conn: sqlite3.Connection, repo: str, sha: str) -> str:
     db.record_merge_audit(conn, repo=repo, card="", sha=sha[:8], tier="A", files=0, lines=0,
                           done_check="revert", decision="reverted", executor="killswitch")
     conn.commit()
+    
+    # Emit REVERT event for Collider
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.REVERT,
+            payload={
+                "repo": repo,
+                "sha": sha[:8],
+                "reason": "manual /revert command",
+            },
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
+    
     return f"reverted {sha[:8]} in {repo} and pushed"
 
 

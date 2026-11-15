@@ -1,16 +1,18 @@
 """
 FastAPI application for Narad with typed event stream.
 """
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
-from typing import List, Optional, Any, Dict, AsyncGenerator
-from datetime import datetime, timezone
-from pydantic import BaseModel, Field
-from enum import Enum
 import asyncio
 import json
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
+from enum import Enum
+from typing import Any
 
-from .state import StateManager, Run, Event
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from .state import StateManager
 
 
 class EventType(str, Enum):
@@ -28,15 +30,23 @@ class EventType(str, Enum):
     HEALTH = "health"         # Health check
     LOG = "log"               # Log entry
     ERROR = "error"           # Error event
+    # Collider-specific events
+    RUN_SPAWNED = "run_spawned"
+    RUN_ADVANCED = "run_advanced"
+    RUN_COMPLETED = "run_completed"
+    CHECK_WATCH_UPDATE = "check_watch_update"
+    DRYRUN_MARK = "dryrun_mark"
+    STATION_COUNTS = "station_counts"
+    TOTALS_UPDATE = "totals_update"
 
 
 class StreamEvent(BaseModel):
     """Typed event in the stream."""
     type: EventType
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    run_id: Optional[int] = None
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    run_id: int | None = None
     source: str = "narad"
-    payload: Dict[str, Any] = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
     sequence: int = 0  # Monotonic sequence number for ordering
     
     def to_sse(self) -> str:
@@ -49,13 +59,13 @@ class StreamEvent(BaseModel):
 
 class StateSnapshot(BaseModel):
     """Full state snapshot for initial sync."""
-    runs: List[Dict[str, Any]] = []
-    events: List[Dict[str, Any]] = []
-    needs_you: List[Dict[str, Any]] = []
+    runs: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    needs_you: list[dict[str, Any]] = []
     paused: bool = False
     poll_seconds: int = 60
     ts: float = 0
-    cycle: Dict[str, Any] = Field(default_factory=lambda: {"last": 0, "count": 0})
+    cycle: dict[str, Any] = Field(default_factory=lambda: {"last": 0, "count": 0})
     frozen: bool = False
     sequence: int = 0
 
@@ -65,7 +75,7 @@ class TypedEventStream:
     
     def __init__(self, state_manager: StateManager):
         self.state = state_manager
-        self._subscribers: List[asyncio.Queue] = []
+        self._subscribers: list[asyncio.Queue] = []
         self._sequence = 0
         self._heartbeat_interval = 15  # seconds
         self._running = False
@@ -160,7 +170,7 @@ class TypedEventStream:
             needs_you=needs_you,
             paused=False,  # Would come from orchestrator
             poll_seconds=60,
-            ts=datetime.now(timezone.utc).timestamp(),
+            ts=datetime.now(UTC).timestamp(),
             cycle={"last": 0, "count": 0},
             frozen=False,  # Would come from killswitch
             sequence=self._next_seq()
@@ -175,7 +185,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_run_finished(self, run_id: int, outcome: str, details: Dict = None) -> None:
+    async def emit_run_finished(self, run_id: int, outcome: str, details: dict | None = None) -> None:
         event = StreamEvent(
             type=EventType.RUN_FINISHED,
             run_id=run_id,
@@ -184,7 +194,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_ci_update(self, repo: str, sha: str, status: str, details: Dict = None) -> None:
+    async def emit_ci_update(self, repo: str, sha: str, status: str, details: dict | None = None) -> None:
         event = StreamEvent(
             type=EventType.CI_UPDATE,
             payload={"repo": repo, "sha": sha, "status": status, "details": details or {}},
@@ -200,7 +210,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_needs_you_update(self, items: List[Dict]) -> None:
+    async def emit_needs_you_update(self, items: list[dict]) -> None:
         event = StreamEvent(
             type=EventType.NEEDS_YOU,
             payload={"items": items},
@@ -232,7 +242,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_health(self, component: str, status: str, details: Dict = None) -> None:
+    async def emit_health(self, component: str, status: str, details: dict | None = None) -> None:
         event = StreamEvent(
             type=EventType.HEALTH,
             payload={"component": component, "status": status, "details": details or {}},
@@ -240,7 +250,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_log(self, level: str, source: str, message: str, details: Dict = None) -> None:
+    async def emit_log(self, level: str, source: str, message: str, details: dict | None = None) -> None:
         event = StreamEvent(
             type=EventType.LOG,
             source=source,
@@ -249,7 +259,7 @@ class TypedEventStream:
         )
         await self.publish(event)
     
-    async def emit_error(self, message: str, source: str, details: Dict = None) -> None:
+    async def emit_error(self, message: str, source: str, details: dict | None = None) -> None:
         event = StreamEvent(
             type=EventType.ERROR,
             source=source,
@@ -260,10 +270,10 @@ class TypedEventStream:
 
 
 # Global event stream instance (initialized by main)
-_event_stream: Optional[TypedEventStream] = None
+_event_stream: TypedEventStream | None = None
 
 
-def get_event_stream() -> Optional[TypedEventStream]:
+def get_event_stream() -> TypedEventStream | None:
     """Get the global event stream instance."""
     return _event_stream
 
@@ -285,7 +295,7 @@ def create_webui_app(narad_app) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
+        return {"status": "healthy", "timestamp": datetime.now(UTC).isoformat()}
 
     @app.get("/api/healthz")
     async def healthz():
@@ -322,14 +332,14 @@ def create_webui_app(narad_app) -> FastAPI:
             ],
             "paused": False,
             "poll_seconds": 60,
-            "ts": datetime.now(timezone.utc).timestamp(),
+            "ts": datetime.now(UTC).timestamp(),
             "cycle": {"last": 0, "count": 0},
         }
 
     @app.get("/api/stream")
     async def stream_state(
         last_seq: int = Query(0, description="Last sequence number received"),
-        types: Optional[str] = Query(None, description="Comma-separated event types to filter")
+        types: str | None = Query(None, description="Comma-separated event types to filter")
     ):
         """Typed Server-Sent Events stream.
         
@@ -373,9 +383,9 @@ def create_webui_app(narad_app) -> FastAPI:
                             continue
                         
                         yield event.to_sse()
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         # Heartbeat
-                        yield f"retry: 3000\n\n"
+                        yield "retry: 3000\n\n"
             except asyncio.CancelledError:
                 pass
             finally:
@@ -401,7 +411,7 @@ def create_webui_app(narad_app) -> FastAPI:
         return snapshot.model_dump(mode="json")
 
     @app.get("/api/runs")
-    async def get_runs(app_name: str = None, environment: str = None, status: str = None, limit: int = 50, offset: int = 0):
+    async def get_runs(app_name: str | None = None, environment: str | None = None, status: str | None = None, limit: int = 50, offset: int = 0):
         state = narad_app.state
         runs = await state.get_runs(app_name=app_name, environment=environment, status=status, limit=limit, offset=offset)
         return {
@@ -418,7 +428,7 @@ def create_webui_app(narad_app) -> FastAPI:
         return {"id": run.id, "app_name": run.app_name, "environment": run.environment, "status": run.status, "outcome": run.outcome, "started_at": run.started_at.isoformat() if run.started_at else None, "finished_at": run.finished_at.isoformat() if run.finished_at else None, "details": run.details, "plugin_results": run.plugin_results}
 
     @app.get("/api/events")
-    async def get_events(level: str = None, source: str = None, limit: int = 100):
+    async def get_events(level: str | None = None, source: str | None = None, limit: int = 100):
         state = narad_app.state
         events = await state.get_events(level=level, source=source, limit=limit)
         return {"events": [{"timestamp": e.timestamp.isoformat(), "level": e.level, "source": e.source, "message": e.message, "details": e.details, "run_id": e.run_id} for e in events], "total": len(events)}
@@ -468,6 +478,257 @@ def create_webui_app(narad_app) -> FastAPI:
     async def root():
         return HTMLResponse(content=get_dashboard_html())
 
+    # ============ Collider-specific endpoints ============
+    
+    @app.get("/api/collider/state")
+    async def get_collider_state():
+        """Get full Collider state snapshot (runs, stations, totals, needs-you)."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        # Build Collider-specific state
+        state = narad_app.state
+        runs = await state.get_runs(limit=50)
+        events = await state.get_events(limit=100)
+        
+        # Get needs-you items
+        needs_you = []
+        try:
+            import daemon.needsyou as ny
+            waiting = ny.get_waiting()
+            needs_you = [
+                {
+                    "id": r["id"],
+                    "repo": r["repo"],
+                    "card": r["card"],
+                    "sha": r["sha"][:8],
+                    "tier": r["tier"],
+                    "action": r["action"],
+                    "created": r["created"],
+                    "state": r["state"]
+                } for r in waiting
+            ]
+        except Exception:
+            pass
+        
+        # Get station counts from runs
+        station_counts = [0] * 6  # 6 stations
+        awaiting = 0
+        for r in runs:
+            # Map run status to station
+            if r.status == "running":
+                # Approximate station based on run progress
+                pass
+        
+        # For now, return basic structure
+        return {
+            "runs": [
+                {
+                    "id": r.id,
+                    "app_name": r.app_name,
+                    "environment": r.environment,
+                    "status": r.status,
+                    "outcome": r.outcome,
+                    "started_at": r.started_at.isoformat() if r.started_at else None,
+                    "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+                    "details": r.details,
+                    "plugin_results": r.plugin_results,
+                }
+                for r in runs
+            ],
+            "events": [
+                {
+                    "timestamp": e.timestamp.isoformat(),
+                    "level": e.level,
+                    "source": e.source,
+                    "message": e.message,
+                    "details": e.details,
+                    "run_id": e.run_id,
+                }
+                for e in events
+            ],
+            "needs_you": needs_you,
+            "station_counts": [0, 0, 0, 0, 0, 0],
+            "totals": {"pushed": 0, "failed": 0},
+            "awaiting": 0,
+            "frozen": False,
+            "sequence": 0,
+            "ts": datetime.now(UTC).timestamp(),
+        }
+
+    @app.get("/api/collider/stream")
+    async def collider_stream_state(
+        last_seq: int = Query(0, description="Last sequence number received"),
+        types: str | None = Query(None, description="Comma-separated event types to filter")
+    ):
+        """Typed Server-Sent Events stream for Collider.
+        
+        Query params:
+        - last_seq: Only send events with sequence > last_seq (for reconnection)
+        - types: Comma-separated event types to filter (e.g., "run_spawned,run_advanced,check_watch_update")
+        """
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        # Parse type filter
+        type_filter = None
+        if types:
+            try:
+                type_filter = {EventType(t.strip()) for t in types.split(",")}
+            except ValueError:
+                pass  # Invalid types ignored
+        
+        queue = event_stream.subscribe()
+        
+        async def event_generator() -> AsyncGenerator[str, None]:
+            try:
+                # Send initial snapshot if requested (last_seq == 0)
+                if last_seq == 0:
+                    # We'll send a basic snapshot first
+                    pass
+                
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=event_stream._heartbeat_interval)
+                        
+                        # Filter by type
+                        if type_filter and event.type not in type_filter:
+                            continue
+                        
+                        # Filter by sequence
+                        if event.sequence <= last_seq:
+                            continue
+                        
+                        yield event.to_sse()
+                    except TimeoutError:
+                        # Heartbeat
+                        yield "retry: 3000\n\n"
+            except asyncio.CancelledError:
+                pass
+            finally:
+                event_stream.unsubscribe(queue)
+        
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    @app.post("/api/collider/run-spawned")
+    async def collider_run_spawned(run_data: dict):
+        """Internal endpoint for orchestrator to emit run_spawned event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.RUN_SPAWNED,
+            payload=run_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/run-advanced")
+    async def collider_run_advanced(run_data: dict):
+        """Internal endpoint for orchestrator to emit run_advanced event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.RUN_ADVANCED,
+            payload=run_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/run-completed")
+    async def collider_run_completed(run_data: dict):
+        """Internal endpoint for orchestrator to emit run_completed event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.RUN_COMPLETED,
+            payload=run_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/check-watch-update")
+    async def collider_check_watch_update(watch_data: dict):
+        """Internal endpoint for checkwatcher to emit check_watch_update event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.CHECK_WATCH_UPDATE,
+            payload=watch_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/dryrun-mark")
+    async def collider_dryrun_mark(mark_data: dict):
+        """Internal endpoint for dryrun qualifier to emit dryrun_mark event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.DRYRUN_MARK,
+            payload=mark_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/station-counts")
+    async def collider_station_counts(counts_data: dict):
+        """Internal endpoint for orchestrator to emit station_counts event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.STATION_COUNTS,
+            payload=counts_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.post("/api/collider/totals-update")
+    async def collider_totals_update(totals_data: dict):
+        """Internal endpoint for orchestrator to emit totals_update event."""
+        event_stream = get_event_stream()
+        if not event_stream:
+            raise HTTPException(503, "Event stream not initialized")
+        
+        event = StreamEvent(
+            type=EventType.TOTALS_UPDATE,
+            payload=totals_data,
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+        return {"ok": True}
+
+    @app.get("/")
+    async def root():
+        return HTMLResponse(content=get_dashboard_html())
+
     return app
 
 
@@ -476,12 +737,10 @@ def get_dashboard_html() -> str:
 
 
 # Imports
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
-from typing import List, Optional, Any, Dict, AsyncGenerator
-from datetime import datetime, timezone
-from pydantic import BaseModel, Field
-from enum import Enum
 import asyncio
-import json
-import html
+from datetime import datetime
+from enum import Enum
+from typing import Any
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field

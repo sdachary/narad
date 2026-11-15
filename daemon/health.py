@@ -7,6 +7,7 @@ condition and is reported, never raised.
 import json
 import time
 
+
 def read_health(path: str) -> dict | None:
     """The parsed snapshot, or None when the file is missing, unreadable, not JSON,
     or not a JSON object. Never raises."""

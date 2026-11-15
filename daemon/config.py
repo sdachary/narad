@@ -4,9 +4,10 @@ Supports YAML config files with environment variable interpolation.
 """
 import json
 import os
-import yaml
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
+
+import yaml
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -28,7 +29,7 @@ class AIConfig(BaseModel):
     strategy: str = "hybrid"  # rules, ollama, hybrid
     ollama: OllamaConfig = Field(default_factory=OllamaConfig)
     rules_enabled: bool = True
-    thresholds: Dict[str, float] = Field(default_factory=lambda: {
+    thresholds: dict[str, float] = Field(default_factory=lambda: {
         "cpu_percent": 80,
         "memory_percent": 85,
         "disk_percent": 90,
@@ -50,7 +51,7 @@ class NotificationsConfig(BaseModel):
 class PluginConfig(BaseModel):
     enabled: bool = True
     poll_interval: int = 300
-    config: Dict = Field(default_factory=dict)
+    config: dict = Field(default_factory=dict)
 
 
 class PluginsConfig(BaseModel):
@@ -134,7 +135,7 @@ def _walk_env(node: Any) -> Any:
     return node
 
 
-def get_plugin_config(settings: Settings, plugin_name: str) -> Optional[PluginConfig]:
+def get_plugin_config(settings: Settings, plugin_name: str) -> PluginConfig | None:
     """Get plugin configuration by name."""
     return getattr(settings.plugins, plugin_name, None)
 

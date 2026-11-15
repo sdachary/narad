@@ -2,11 +2,12 @@
 GitHub/GitLab CI/CD Plugin for Narad.
 Monitors deployment status from GitHub Actions and GitLab CI/CD.
 """
-import asyncio
-import httpx
-from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from typing import Any
+
+import httpx
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 
 class GitHubPlugin(BasePlugin):
@@ -16,18 +17,18 @@ class GitHubPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 60
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.token = config.get("token") or config.get("github_token")
         self.repos = config.get("repos", [])
         self.poll_interval = config.get("poll_interval", 60)
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
     
-    async def _get_client(self, token: Optional[str] = None) -> httpx.AsyncClient:
+    async def _get_client(self, token: str | None = None) -> httpx.AsyncClient:
         token = token or self.token
         # Cache one client per token (repos may use different PATs)
         if not hasattr(self, "_clients"):
-            self._clients: Dict[str, httpx.AsyncClient] = {}
+            self._clients: dict[str, httpx.AsyncClient] = {}
         if token not in self._clients:
             headers = {}
             if token:
@@ -40,7 +41,7 @@ class GitHubPlugin(BasePlugin):
             )
         return self._clients[token]
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Check GitHub Actions workflow runs for configured repos."""
         if not self.token:
             return [CheckResult(
@@ -79,7 +80,7 @@ class GitHubPlugin(BasePlugin):
                     plugin=self.name,
                     check=f"{owner}/{repo}",
                     status=CheckStatus.ERROR,
-                    message=f"Failed to check {owner}/{repo}: {str(e)}",
+                    message=f"Failed to check {owner}/{repo}: {e!s}",
                     run_id=context.run_id,
                 ))
         
@@ -91,7 +92,7 @@ class GitHubPlugin(BasePlugin):
         owner: str, 
         repo: str, 
         run_id: int
-    ) -> List[CheckResult]:
+    ) -> list[CheckResult]:
         """Check recent workflow runs for a repository."""
         results = []
         
@@ -142,7 +143,7 @@ class GitHubPlugin(BasePlugin):
         
         return results
     
-    def _map_github_status(self, conclusion: Optional[str]) -> CheckStatus:
+    def _map_github_status(self, conclusion: str | None) -> CheckStatus:
         mapping = {
             "success": CheckStatus.OK,
             "failure": CheckStatus.ERROR,
@@ -161,13 +162,13 @@ class GitLabPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 60
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.token = config.get("token") or config.get("gitlab_token")
         self.url = config.get("url", "https://gitlab.com")
         self.projects = config.get("projects", [])
         self.poll_interval = config.get("poll_interval", 60)
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
     
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -181,7 +182,7 @@ class GitLabPlugin(BasePlugin):
             )
         return self._client
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Check GitLab CI/CD pipelines for configured projects."""
         if not self.token:
             return [CheckResult(
@@ -218,7 +219,7 @@ class GitLabPlugin(BasePlugin):
                     plugin=self.name,
                     check=f"project:{project_id}",
                     status=CheckStatus.ERROR,
-                    message=f"Failed to check project {project_id}: {str(e)}",
+                    message=f"Failed to check project {project_id}: {e!s}",
                     run_id=context.run_id,
                 ))
         
@@ -229,7 +230,7 @@ class GitLabPlugin(BasePlugin):
         client: httpx.AsyncClient, 
         project_id: str, 
         run_id: int
-    ) -> List[CheckResult]:
+    ) -> list[CheckResult]:
         """Check recent pipelines for a project."""
         results = []
         
@@ -280,7 +281,7 @@ class GitLabPlugin(BasePlugin):
         
         return results
     
-    def _map_gitlab_status(self, status: Optional[str]) -> CheckStatus:
+    def _map_gitlab_status(self, status: str | None) -> CheckStatus:
         mapping = {
             "success": CheckStatus.OK,
             "failed": CheckStatus.ERROR,
@@ -294,4 +295,3 @@ class GitLabPlugin(BasePlugin):
 
 
 # Import timedelta for GitHubPlugin
-from datetime import timedelta

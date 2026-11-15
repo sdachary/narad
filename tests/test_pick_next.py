@@ -7,8 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from unittest.mock import patch
 
-import daemon.cardcheck as cardcheck
-import daemon.executor as executor
+from daemon import cardcheck, executor
 from daemon.orchestrator import pick_next
 
 RUNS = """CREATE TABLE runs(

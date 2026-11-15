@@ -6,15 +6,12 @@ narad's own CI workflow, .github/CODEOWNERS.
 Mechanism: daemon rejects any run whose diff touches immutable core before push.
 For those paths, narad drafts suggestion as a card; owner makes the change by hand.
 """
-import os
-import re
 import subprocess
 from pathlib import Path
-from typing import List, Dict, Any, Optional, Set
+from typing import Any
 
 import daemon.config as cfg
-import daemon.db as db
-
+from daemon import db
 
 # Immutable core paths - changes to these are REJECTED by the daemon
 IMMUTABLE_CORE_PATHS = {
@@ -70,7 +67,7 @@ def _get_git_diff() -> str:
         return ""
 
 
-def _get_changed_files() -> List[str]:
+def _get_changed_files() -> list[str]:
     """Get list of changed files in the current diff."""
     repo = _repo_root()
     try:
@@ -117,7 +114,7 @@ def _is_protected_never_auto(path: str) -> bool:
     return False
 
 
-def check_immutable_core() -> Dict[str, Any]:
+def check_immutable_core() -> dict[str, Any]:
     """Check if current changes touch immutable core paths.
     Returns dict with 'ok' (bool), 'violations' (list), 'message' (str)."""
     changed = _get_changed_files()
@@ -195,7 +192,7 @@ def create_core_change_card(conn, file_path: str, diff: str) -> int:
     return cursor.lastrowid
 
 
-def get_core_change_cards(conn) -> List[Dict[str, Any]]:
+def get_core_change_cards(conn) -> list[dict[str, Any]]:
     """Get pending core change cards."""
     cursor = conn.execute("""
         SELECT id, notion_id, title, status_in, notes, created
@@ -207,7 +204,7 @@ def get_core_change_cards(conn) -> List[Dict[str, Any]]:
 
 
 # Integration with push flow
-def pre_push_check(conn) -> Dict[str, Any]:
+def pre_push_check(conn) -> dict[str, Any]:
     """Run before any push - rejects if immutable core touched."""
     result = check_immutable_core()
     

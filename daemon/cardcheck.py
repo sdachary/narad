@@ -7,13 +7,12 @@ narad_create_card) - both call this same function so the rules cannot drift.
 """
 import re
 
-import daemon.config as cfg
-import daemon.executor as executor
+from daemon import executor
 
 GOAL_MIN = 8
-_LINE = {"verify": re.compile(r"(?m)^\s*(verify|verification|test[s]?)\s*:", re.I),
-         "done": re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:", re.I),
-         "constraints": re.compile(r"(?m)^\s*(constraints?|guardrails?|limits?)\s*:", re.I)}
+_LINE = {"verify": re.compile(r"(?m)^\s*(verify|verification|test[s]?)\s*:", re.IGNORECASE),
+         "done": re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:", re.IGNORECASE),
+         "constraints": re.compile(r"(?m)^\s*(constraints?|guardrails?|limits?)\s*:", re.IGNORECASE)}
 
 
 def validate_card(card: dict) -> tuple[bool, list[str]]:
@@ -52,7 +51,7 @@ def note_blocked(conn, page: dict, problems: list[str]) -> None:
     """One event per card, ever (no nag loop), naming every problem."""
     import sqlite3
 
-    import daemon.db as db
+    from daemon import db
     if already_notified(conn, page["id"]):
         return
     try:

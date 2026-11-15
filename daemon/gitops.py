@@ -8,6 +8,7 @@ the default branch.
 
 G1 addition: PR creation via GitHub API (daemon holds the credential).
 """
+import asyncio
 import fnmatch
 import json
 import os
@@ -16,6 +17,7 @@ import subprocess
 import urllib.request
 
 import daemon.config as cfg
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 # content that must never ride an automatic merge (spec: cost_gate / approvals / auth)
 PROTECTED_WORDS = ("cost_gate", "approval", "narad_api_token", "model_allowlist",
@@ -215,7 +217,26 @@ def merge_branch(repo_path: str, branch: str) -> str:
         if cm.returncode != 0:
             raise RuntimeError(f"merge commit failed: {cm.stderr.strip()[-300:]}")
     _push(repo_path, base)
-    return head_sha(repo_path)
+    sha = head_sha(repo_path)
+    
+    # Emit DEPLOY event for Collider
+    repo_name = os.path.basename(repo_path.rstrip("/"))
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.DEPLOY,
+            payload={
+                "repo": repo_name,
+                "branch": base,
+                "sha": sha,
+                "status": "success",
+                "url": f"https://github.com/{repo_name}/commit/{sha}",
+            },
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
+    
+    return sha
 
 
 def revert_branch(repo_path: str, sha: str) -> tuple[str, str]:

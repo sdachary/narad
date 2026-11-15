@@ -2,30 +2,31 @@
 State manager for Narad.
 Uses SQLite for structured data (runs, state, config) and JSONL for event logs.
 """
-import asyncio
 import json
-import aiosqlite
+import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, AsyncGenerator
-import logging
+from typing import Any
+
+import aiosqlite
 
 logger = logging.getLogger("narad.state")
 
 
 @dataclass
 class Run:
-    id: Optional[int] = None
+    id: int | None = None
     app_name: str = ""
     environment: str = ""
     status: str = "pending"  # pending, running, completed, failed
-    started_at: Optional[datetime] = None
-    finished_at: Optional[datetime] = None
-    outcome: Optional[str] = None  # ok, error, warning
-    details: Dict = None
-    plugin_results: Dict = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    outcome: str | None = None  # ok, error, warning
+    details: dict = None
+    plugin_results: dict = None
 
     def __post_init__(self):
         if self.details is None:
@@ -42,8 +43,8 @@ class Event:
     level: str  # info, warning, error, debug
     source: str  # plugin name or system
     message: str
-    details: Dict = None
-    run_id: Optional[int] = None
+    details: dict = None
+    run_id: int | None = None
 
     def __post_init__(self):
         if self.details is None:
@@ -60,8 +61,8 @@ class StateManager:
         self.db_path = self.data_dir / "narad.db"
         self.events_dir = self.data_dir / "events"
         self.events_dir.mkdir(parents=True, exist_ok=True)
-        self._db: Optional[aiosqlite.Connection] = None
-        self._event_file: Optional[Path] = None
+        self._db: aiosqlite.Connection | None = None
+        self._event_file: Path | None = None
         self._event_file_handle = None
     
     async def initialize(self) -> None:
@@ -165,7 +166,7 @@ class StateManager:
         )
         await self._db.commit()
     
-    async def finish_run(self, run_id: int, outcome: str, details: Dict = None) -> None:
+    async def finish_run(self, run_id: int, outcome: str, details: dict | None = None) -> None:
         """Mark a run as finished."""
         await self.update_run(
             run_id,
@@ -175,7 +176,7 @@ class StateManager:
             details=details or {}
         )
     
-    async def get_run(self, run_id: int) -> Optional[Run]:
+    async def get_run(self, run_id: int) -> Run | None:
         """Get a run by ID."""
         async with self._db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)) as cursor:
             row = await cursor.fetchone()
@@ -185,12 +186,12 @@ class StateManager:
     
     async def get_runs(
         self, 
-        app_name: Optional[str] = None,
-        environment: Optional[str] = None,
-        status: Optional[str] = None,
+        app_name: str | None = None,
+        environment: str | None = None,
+        status: str | None = None,
         limit: int = 100,
         offset: int = 0
-    ) -> List[Run]:
+    ) -> list[Run]:
         """Query runs with filters."""
         query = "SELECT * FROM runs WHERE 1=1"
         params = []
@@ -247,12 +248,12 @@ class StateManager:
     
     async def get_events(
         self,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
-        level: Optional[str] = None,
-        source: Optional[str] = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        level: str | None = None,
+        source: str | None = None,
         limit: int = 1000
-    ) -> List[Event]:
+    ) -> list[Event]:
         """Query events from JSONL files."""
         events = []
         files_to_check = []
@@ -314,7 +315,7 @@ class StateManager:
         return default
     
     # App config
-    async def set_app_config(self, app_name: str, config: Dict) -> None:
+    async def set_app_config(self, app_name: str, config: dict) -> None:
         await self._db.execute(
             """INSERT OR REPLACE INTO app_config (app_name, config, updated_at)
                VALUES (?, ?, ?)""",
@@ -322,7 +323,7 @@ class StateManager:
         )
         await self._db.commit()
     
-    async def get_app_config(self, app_name: str) -> Optional[Dict]:
+    async def get_app_config(self, app_name: str) -> dict | None:
         async with self._db.execute(
             "SELECT config FROM app_config WHERE app_name = ?", (app_name,)
         ) as cursor:
@@ -334,7 +335,7 @@ class StateManager:
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[aiosqlite.Connection, None]:
         """Context manager for database transactions."""
-        async with self._db.execute("BEGIN") as cursor:
+        async with self._db.execute("BEGIN"):
             try:
                 yield self._db
                 await self._db.commit()
@@ -344,17 +345,11 @@ class StateManager:
 
 
 # Imports
-import aiosqlite
-from dataclasses import dataclass, asdict
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Any, Dict, List, Optional, AsyncGenerator
 import logging
-import json
-import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, asdict
-from typing import Any, Dict, List, Optional, AsyncGenerator
-from datetime import datetime, timedelta
-from pathlib import Path
-import logging
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import aiosqlite

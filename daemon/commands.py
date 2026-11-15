@@ -9,11 +9,8 @@ import logging
 import httpx
 
 import daemon.config as cfg
-import daemon.db as db
-import daemon.gitops as gitops
-import daemon.merger as merger
-import daemon.notion as notion
 import daemon.telegram as tg
+from daemon import db, gitops, merger, notion
 
 log = logging.getLogger("narad.commands")
 

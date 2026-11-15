@@ -3,14 +3,15 @@ Custom Health Endpoint Monitoring Plugin for Narad.
 Monitors HTTP/HTTPS health endpoints AND host health (from host script).
 """
 import asyncio
-import httpx
 import json
 import ssl
 import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
-from datetime import datetime
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from typing import Any
+
+import httpx
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 
 class HealthPlugin(BasePlugin):
@@ -20,13 +21,13 @@ class HealthPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 30
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.endpoints = config.get("endpoints", [])
         self.poll_interval = config.get("poll_interval", 30)
         self.timeout = config.get("timeout", 10)
         self.host_health_path = Path(config.get("host_health_path", "/opt/narad/health/host_health.json"))
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
     
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -42,7 +43,7 @@ class HealthPlugin(BasePlugin):
             )
         return self._client
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Check all configured health endpoints AND host health."""
         results = []
         
@@ -79,7 +80,7 @@ class HealthPlugin(BasePlugin):
                         plugin=self.name,
                         check=f"health:{name}",
                         status=CheckStatus.ERROR,
-                        message=f"Health check failed: {str(result)}",
+                        message=f"Health check failed: {result!s}",
                         details={"endpoint": name, "error": str(result)},
                         run_id=context.run_id,
                     ))
@@ -88,7 +89,7 @@ class HealthPlugin(BasePlugin):
         
         return results
     
-    async def _check_endpoint(self, client: httpx.AsyncClient, endpoint: Dict, run_id: int) -> List[CheckResult]:
+    async def _check_endpoint(self, client: httpx.AsyncClient, endpoint: dict, run_id: int) -> list[CheckResult]:
         """Check a single health endpoint."""
         name = endpoint.get("name", "unknown")
         url = endpoint.get("url")
@@ -173,7 +174,7 @@ class HealthPlugin(BasePlugin):
             expected_json = self.endpoints[0].get("expected_json") if self.endpoints else None
             if expected_json:
                 try:
-                    json_data = resp.json()
+                    resp.json()
                     # Simple JSON path check - could be extended
                     # For now, just verify it's valid JSON
                 except Exception:
@@ -223,11 +224,11 @@ class HealthPlugin(BasePlugin):
                 plugin=self.name,
                 check=f"health:{name}",
                 status=CheckStatus.ERROR,
-                message=f"Health endpoint {name} check failed: {str(e)}",
+                message=f"Health endpoint {name} check failed: {e!s}",
                 run_id=run_id,
             )]
 
-    async def _check_host_health(self, run_id: int) -> Optional[CheckResult]:
+    async def _check_host_health(self, run_id: int) -> CheckResult | None:
         """Check host health from the JSON file written by host script."""
         try:
             if not self.host_health_path.exists():

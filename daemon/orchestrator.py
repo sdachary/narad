@@ -1,26 +1,26 @@
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
-import logging
+import asyncio
 import os
 import re
 import subprocess
 import time
-import asyncio
 from pathlib import Path
 
-import daemon.cardcheck as cardcheck
-import daemon.checkwatch as checkwatch
 import daemon.config as cfg
-import daemon.db as db
-import daemon.donecheck as donecheck
-import daemon.executor as executor
-import daemon.gitops as gitops
-import daemon.intent as intent
-import daemon.merger as merger
-import daemon.notion as notion
-import daemon.selfimprove as selfimprove
 import daemon.telegram as tg
-import daemon.webui as webui
+from daemon import (
+    cardcheck,
+    checkwatch,
+    db,
+    donecheck,
+    executor,
+    gitops,
+    merger,
+    notion,
+    selfimprove,
+    webui,
+)
+# Collider event stream
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 WORKFLOWS = {
     "In Progress": "resume.md",
@@ -68,6 +68,23 @@ def pick_next(pages, conn, cfg_priority, notify=None):
 async def act(client, conn, page):
     status = page["status"]
     run_id = db.start_run(conn, page["id"], page["title"], status, repo=None)
+    
+    # Emit RUN_SPAWNED event for Collider
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.RUN_SPAWNED,
+            run_id=run_id,
+            payload={
+                "card": page["title"],
+                "notion_id": page["id"],
+                "status": status,
+                "repo": None,
+            },
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
+    
     await tg.send(client, f"pick up [{status}]: {page["title"]} (run {run_id})")
     try:
         if status == "Hygiene":
@@ -77,11 +94,39 @@ async def act(client, conn, page):
             plan = await executor.run(_build_prompt(status, page), model=cfg.CFG["model_scout"])
             await tg.send(client, f"plan for To Do: {page["title"]}\n\n{plan[:3000]}")
             db.finish_run(conn, run_id, "planned", plan[:800])
+            
+            # Emit RUN_COMPLETED event for Collider (planned)
+            event_stream = get_event_stream()
+            if event_stream:
+                event = StreamEvent(
+                    type=EventType.RUN_COMPLETED,
+                    run_id=run_id,
+                    payload={
+                        "outcome": "planned",
+                        "details": plan[:800],
+                    },
+                    sequence=event_stream._next_seq()
+                )
+                await event_stream.publish(event)
             return
         work_areas = executor.resolve_repos(page["title"], page.get("desc", ""))
         if not work_areas:
             await tg.send(client, f"cannot start {page["title"]}: no repo link")
             db.finish_run(conn, run_id, "blocked:no-repo", page.get("desc", "")[:300])
+            
+            # Emit RUN_COMPLETED event for Collider (blocked:no-repo)
+            event_stream = get_event_stream()
+            if event_stream:
+                event = StreamEvent(
+                    type=EventType.RUN_COMPLETED,
+                    run_id=run_id,
+                    payload={
+                        "outcome": "blocked:no-repo",
+                        "details": page.get("desc", "")[:300],
+                    },
+                    sequence=event_stream._next_seq()
+                )
+                await event_stream.publish(event)
             return
         paths = await asyncio.get_event_loop().run_in_executor(
             None, lambda: [executor.ensure_repo(executor.repo_url(w)) for w in work_areas])
@@ -97,6 +142,21 @@ async def act(client, conn, page):
         conn.execute("UPDATE runs SET verify_status=?, touched_protected=?, diff_stats=? WHERE id=?",
                      (verdict, int(info["protected"]), info["stats"][:2000], run_id))
         conn.commit()
+        
+        # Emit RUN_COMPLETED event for Collider (success)
+        event_stream = get_event_stream()
+        if event_stream:
+            event = StreamEvent(
+                type=EventType.RUN_COMPLETED,
+                run_id=run_id,
+                payload={
+                    "outcome": "ok",
+                    "details": out[-800:],
+                    "verdict": verdict,
+                },
+                sequence=event_stream._next_seq()
+            )
+            await event_stream.publish(event)
         if verdict != "green":
             # a red verify is never pushed and never queued - it waits for the owner
             await tg.send(client, f"verify {verdict} for [{page['title']}] - not pushed, not queued")
@@ -125,6 +185,20 @@ async def act(client, conn, page):
         except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
             await tg.send(client, f"push/PR failed for {page['title']}: {e}")
             db.log_event(conn, "push_failed", str(e)[:300])
+            
+            # Emit RUN_COMPLETED event for Collider (push/PR failed)
+            event_stream = get_event_stream()
+            if event_stream:
+                event = StreamEvent(
+                    type=EventType.RUN_COMPLETED,
+                    run_id=run_id,
+                    payload={
+                        "outcome": "push_failed",
+                        "details": str(e)[:300],
+                    },
+                    sequence=event_stream._next_seq()
+                )
+                await event_stream.publish(event)
             return
         db.record_push(conn, run_id, branch, sha, protected=info["protected"], diff_stats=info["stats"],
                        verify_status=verdict)
@@ -152,6 +226,21 @@ async def act(client, conn, page):
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
     except Exception as e:
         db.finish_run(conn, run_id, f"error: {e}", notes="")
+        
+        # Emit RUN_COMPLETED event for Collider (error)
+        event_stream = get_event_stream()
+        if event_stream:
+            event = StreamEvent(
+                type=EventType.RUN_COMPLETED,
+                run_id=run_id,
+                payload={
+                    "outcome": "error",
+                    "details": str(e)[:1500],
+                },
+                sequence=event_stream._next_seq()
+            )
+            await event_stream.publish(event)
+        
         await tg.send(client, f"run {run_id} FAILED: {page["title"]}\n{str(e)[:1500]}")
         db.log_event(conn, "error", str(e))
 
@@ -160,6 +249,20 @@ async def hygiene_run(client, conn, page):
     if not work_dir.exists():
         await tg.send(client, "Hygiene: work dir not found")
         db.finish_run(conn, 0, "error", "work dir missing")
+        
+        # Emit RUN_COMPLETED event for Collider (hygiene: work dir missing)
+        event_stream = get_event_stream()
+        if event_stream:
+            event = StreamEvent(
+                type=EventType.RUN_COMPLETED,
+                run_id=0,
+                payload={
+                    "outcome": "error",
+                    "details": "work dir missing",
+                },
+                sequence=event_stream._next_seq()
+            )
+            await event_stream.publish(event)
         return
     now = time.time()
     sixty_days = 60 * 86400
@@ -229,6 +332,20 @@ async def hygiene_run(client, conn, page):
     summary_text = "\n".join(lines)
     await tg.send(client, f"```{summary_text}```")
     db.finish_run(conn, 0, "ok", f"hygiene audit complete: {len(table_rows)} candidates reviewed")
+    
+    # Emit RUN_COMPLETED event for Collider (hygiene success)
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.RUN_COMPLETED,
+            run_id=0,
+            payload={
+                "outcome": "ok",
+                "details": f"hygiene audit complete: {len(table_rows)} candidates reviewed",
+            },
+            sequence=event_stream._next_seq()
+        )
+        await event_stream.publish(event)
 
 def _build_prompt(status, page):
     filename = WORKFLOWS.get(status, "execute.md")
@@ -239,7 +356,7 @@ def _build_prompt(status, page):
     prompt = (flow.replace("{title}", page["title"]).replace("{id}", page["id"]).replace("{desc}", page.get("desc", "")))
     # Mem3: the hub's digest is read-only prompt context; missing/stale = no context
     try:
-        import daemon.context as context
+        from daemon import context
         extra = context.digest_text(context.read_context())
     except Exception:  # noqa: BLE001 - context is a nicety, never a blocker
         extra = ""
@@ -318,9 +435,9 @@ async def telegram_loop(client, conn, pause):
                 await resolve(client, conn, command.split()[1], u["chat"], "approved")
             elif command.startswith("/reject "):
                 await resolve(client, conn, command.split()[1], u["chat"], "rejected")
-            elif command.startswith("/agree ") or command.startswith("/disagree "):
+            elif command.startswith(("/agree ", "/disagree ")):
                 # G5 dry-run qualification mark
-                import daemon.dryrun as dryrun
+                from daemon import dryrun
                 sha, agree = command.split()[1], command.startswith("/agree")
                 res = dryrun.record_for_sha(conn, sha, agree)
                 if res is None:

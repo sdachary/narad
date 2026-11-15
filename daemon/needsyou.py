@@ -1,14 +1,13 @@
 """Needs-you panel (U-8, X-2, X-3): live panel feed, daily ping (max 1/day, only if
 waiting, ≤7 lines), Tier B auto-drop after 7 days untapped. State in DB.
 G7: deploy results tracking (version + URL)."""
+import asyncio
 import sqlite3
 import time
-from pathlib import Path
 
-import daemon.config as cfg
-import daemon.db as db
 import daemon.telegram as tg
-import daemon.gitops as gitops
+from daemon import db
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS needs_you(
@@ -41,15 +40,52 @@ def add_waiting(repo: str, card: str, sha: str, tier: str, action: str) -> int:
     c = _conn()
     cur = c.execute("""INSERT INTO needs_you(repo, card, sha, tier, action, created, state)
                        VALUES(?,?,?,?,?,?,?)""",
-                    (repo, card, sha, tier, action, time.time(), "waiting"))
+                     (repo, card, sha, tier, action, time.time(), "waiting"))
     c.commit()
-    return cur.lastrowid
+    row_id = cur.lastrowid
+    
+    # Emit NEEDS_YOU_UPDATE event for Collider
+    event_stream = get_event_stream()
+    if event_stream:
+        event = StreamEvent(
+            type=EventType.NEEDS_YOU,
+            payload={
+                "items": [{
+                    "id": row_id,
+                    "repo": repo,
+                    "card": card,
+                    "sha": sha[:8],
+                    "tier": tier,
+                    "action": action,
+                    "created": time.time(),
+                    "state": "waiting"
+                }]
+            },
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
+    return row_id
 
 
 def update_state(nid: int, state: str) -> bool:
     c = _conn()
     cur = c.execute("UPDATE needs_you SET state=? WHERE id=?", (state, nid))
     c.commit()
+    if cur.rowcount > 0:
+        # Emit NEEDS_YOU_UPDATE event for Collider
+        event_stream = get_event_stream()
+        if event_stream:
+            event = StreamEvent(
+                type=EventType.NEEDS_YOU,
+                payload={
+                    "items": [{
+                        "id": nid,
+                        "state": state,
+                    }]
+                },
+                sequence=event_stream._next_seq()
+            )
+            asyncio.create_task(event_stream.publish(event))
     return cur.rowcount > 0
 
 
@@ -166,4 +202,28 @@ def add_deploy_result(repo: str, card: str, sha: str, version: str, url: str) ->
         """, (repo, card, sha, time.time(), version, url))
         row = {"id": cur.lastrowid}
     c.commit()
+    
+    # Emit NEEDS_YOU_UPDATE event for Collider (deployed state)
+    event_stream = get_event_stream()
+    if event_stream:
+        row_id = row["id"]
+        event = StreamEvent(
+            type=EventType.NEEDS_YOU,
+            payload={
+                "items": [{
+                    "id": row_id,
+                    "repo": repo,
+                    "card": card,
+                    "sha": sha[:8],
+                    "tier": tier if 'tier' in locals() else 'A',
+                    "action": "deploy",
+                    "created": time.time(),
+                    "state": "deployed",
+                    "deploy_version": version,
+                    "deploy_url": url,
+                }]
+            },
+            sequence=event_stream._next_seq()
+        )
+        asyncio.create_task(event_stream.publish(event))
     return row["id"]

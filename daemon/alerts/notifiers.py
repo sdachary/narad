@@ -1,8 +1,9 @@
 """
 Alert notifiers for Narad.
 """
+
 import httpx
-from typing import List
+
 from .engine import Alert
 
 
@@ -16,7 +17,7 @@ class Notifier:
 class TelegramNotifier(Notifier):
     """Telegram bot notifier."""
     
-    def __init__(self, bot_token: str, allowed_users: List[int] = None, parse_mode: str = "Markdown"):
+    def __init__(self, bot_token: str, allowed_users: list[int] | None = None, parse_mode: str = "Markdown"):
         self.bot_token = bot_token
         self.allowed_users = allowed_users or []
         self.parse_mode = parse_mode

@@ -3,12 +3,11 @@ Log Error Rate Monitoring Plugin for Narad.
 Monitors system logs, application logs for error patterns.
 """
 import asyncio
-import re
-import subprocess
-from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
 from collections import defaultdict
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from datetime import datetime, timedelta
+from typing import Any
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 
 class LogsPlugin(BasePlugin):
@@ -18,7 +17,7 @@ class LogsPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 60
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.sources = config.get("sources", [
             {"type": "journal", "units": ["docker", "kubelet", "nginx"]},
@@ -43,7 +42,7 @@ class LogsPlugin(BasePlugin):
         self._error_counts = defaultdict(int)
         self._last_check = {}
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Check all configured log sources for errors."""
         results = []
         total_errors = 0
@@ -88,16 +87,15 @@ class LogsPlugin(BasePlugin):
         
         return results
     
-    async def _check_journal(self, source: Dict, context: RunContext) -> List[CheckResult]:
+    async def _check_journal(self, source: dict, context: RunContext) -> list[CheckResult]:
         """Check systemd journal for errors."""
-        results = []
         units = source.get("units", ["docker", "kubelet", "nginx"])
         since = self._last_check.get("journal", datetime.utcnow() - timedelta(minutes=1))
         
         for unit in units:
             try:
                 # Use journalctl to get recent logs
-                since_str = since.strftime("%Y-%m-%d %H:%M:%S")
+                since.strftime("%Y-%m-%d %H:%M:%S")
                 cmd = [
                     "journalctl", "-u", unit,
                     "--since", since.strftime("%Y-%m-%d %H:%M:%S"),
@@ -109,7 +107,7 @@ class LogsPlugin(BasePlugin):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
-                stdout, stderr = await asyncio.wait_for(
+                stdout, _stderr = await asyncio.wait_for(
                     proc.communicate(), timeout=10
                 )
                 
@@ -139,14 +137,14 @@ class LogsPlugin(BasePlugin):
                 
                 self._last_check["journal"] = datetime.utcnow()
                 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 print(f"Timeout checking journal for {unit}")
             except Exception as e:
                 print(f"Error checking journal for {unit}: {e}")
         
         return []
     
-    async def _check_log_files(self, source: Dict, context: RunContext) -> List[CheckResult]:
+    async def _check_log_files(self, source: dict, context: RunContext) -> list[CheckResult]:
         """Check log files for errors."""
         results = []
         paths = source.get("paths", ["/var/log/nginx/error.log"])
@@ -164,7 +162,7 @@ class LogsPlugin(BasePlugin):
         
         return []
     
-    async def _check_single_log_file(self, path: str, context: RunContext) -> List[CheckResult]:
+    async def _check_single_log_file(self, path: str, context: RunContext) -> list[CheckResult]:
         """Check a single log file for new errors."""
         try:
             # Get file size to track position
@@ -214,7 +212,7 @@ class LogsPlugin(BasePlugin):
         
         return []
     
-    def _count_errors(self, lines: List[str]) -> int:
+    def _count_errors(self, lines: list[str]) -> int:
         """Count error lines matching patterns."""
         count = 0
         for line in lines:
@@ -232,6 +230,4 @@ class LogsPlugin(BasePlugin):
 
 
 # Import required modules
-from datetime import timedelta
-from collections import defaultdict
 import os

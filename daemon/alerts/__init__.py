@@ -1,12 +1,12 @@
 """
 Alert module for Narad.
 """
-from .engine import AlertEngine, Alert
+from .engine import Alert, AlertEngine
 from .notifiers import Notifier, TelegramNotifier
 
 __all__ = [
-    "AlertEngine",
     "Alert",
+    "AlertEngine",
     "Notifier",
     "TelegramNotifier",
 ]

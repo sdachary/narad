@@ -2,13 +2,10 @@
 Secret Drift Detection Plugin for Narad.
 Monitors SOPS and SealedSecrets for drift from GitOps source.
 """
-import asyncio
-import subprocess
-import json
 import base64
-from typing import List, Dict, Any, Optional
-from datetime import datetime
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from typing import Any
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 try:
     from kubernetes import client, config
@@ -25,7 +22,7 @@ class SecretsPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 3600  # 1 hour default
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.kubeconfig = config.get("kubeconfig")
         self.namespaces = config.get("namespaces", ["default"])
@@ -52,7 +49,7 @@ class SecretsPlugin(BasePlugin):
         else:
             self._custom_objects = None
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Check for secret drift in configured namespaces."""
         if not K8S_AVAILABLE:
             return [CheckResult(
@@ -73,7 +70,7 @@ class SecretsPlugin(BasePlugin):
         
         return results
     
-    async def _check_sops_drift(self, context: RunContext) -> List[CheckResult]:
+    async def _check_sops_drift(self, context: RunContext) -> list[CheckResult]:
         """Check for SOPS-encrypted secret drift."""
         results = []
         
@@ -122,7 +119,7 @@ class SecretsPlugin(BasePlugin):
         
         return results
     
-    async def _check_sealedsecrets_drift(self, context: RunContext) -> List[CheckResult]:
+    async def _check_sealedsecrets_drift(self, context: RunContext) -> list[CheckResult]:
         """Check for SealedSecrets drift."""
         results = []
         
@@ -158,24 +155,24 @@ class SecretsPlugin(BasePlugin):
                             },
                             run_id=context.run_id,
                         ))
-        except Exception as e:
+        except Exception:
             # SealedSecrets controller might not be installed
             pass
         
         return results
     
-    async def _get_expected_sops_content(self, secret_name: str, namespace: str) -> Optional[Dict]:
+    async def _get_expected_sops_content(self, secret_name: str, namespace: str) -> dict | None:
         """Get expected SOPS secret content from Git repo."""
         # This would typically read from a Git repo
         # For now, return None to indicate no expected content found
         # Implementation would read .sops.yaml or decrypt from Git
         return None
     
-    async def _get_expected_sealedsecret(self, name: str, namespace: str) -> Optional[Dict]:
+    async def _get_expected_sealedsecret(self, name: str, namespace: str) -> dict | None:
         """Get expected SealedSecret from Git repo."""
         return None
     
-    def _compare_secrets(self, actual: Dict, expected: Dict) -> Dict:
+    def _compare_secrets(self, actual: dict, expected: dict) -> dict:
         """Compare actual vs expected secret data."""
         drift = {}
         all_keys = set(actual.keys()) | set(expected.keys())

@@ -1,17 +1,14 @@
 """R5 Immutable Core Guard tests: pre-push diff check rejects immutable paths,
 CODEOWNERS, draft suggestions, pre-commit hook."""
-import json
-import tempfile
-import time
-from pathlib import Path
-from unittest.mock import patch, MagicMock
-
 import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
 import daemon.immutable_core as ic
-import daemon.db as db
 
 
 def test_immutable_core_paths_defined():

@@ -1,18 +1,14 @@
 """Researcher Context (R2): Web search/fetch with no private data in context.
 Queries logged to events. Output wrapped as untrusted data."""
 import json
-import os
 import re
 import time
 import urllib.request
-from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Any
 from urllib.parse import quote_plus
 
-import daemon.config as cfg
-import daemon.db as db
 import daemon.knowledge as kn
-
+from daemon import db
 
 # DuckDuckGo HTML endpoint (no API key needed)
 DDG_HTML = "https://html.duckduckgo.com/html/?q={}"
@@ -54,19 +50,18 @@ def _fetch_url(url: str, timeout: int = 10) -> str:
         return f"[ERROR] {type(e).__name__}: {e}"
 
 
-def search_web(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
+def search_web(query: str, max_results: int = 5) -> list[dict[str, Any]]:
     """Search web via DuckDuckGo HTML scraping."""
     url = DDG_HTML.format(quote_plus(query))
     html = _fetch_url(url)
     
-    if html.startswith("[BLOCKED]") or html.startswith("[ERROR]"):
+    if html.startswith(("[BLOCKED]", "[ERROR]")):
         return [{"title": "Search failed", "url": "", "snippet": html}]
     
     # Simple regex extraction (DDG HTML is stable enough)
     results = []
     # Pattern: <a class="result__snippet" ...> or similar
     # DDG uses result__snippet for snippets, result__url for URLs
-    import re
     
     # Extract result blocks
     blocks = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', html, re.DOTALL)
@@ -88,15 +83,14 @@ def search_web(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
     return results[:max_results]
 
 
-def fetch_page(url: str) -> Dict[str, Any]:
+def fetch_page(url: str) -> dict[str, Any]:
     """Fetch and extract readable content from a page."""
     html = _fetch_url(url)
     
-    if html.startswith("[BLOCKED]") or html.startswith("[ERROR]"):
+    if html.startswith(("[BLOCKED]", "[ERROR]")):
         return {"url": url, "error": html, "content": ""}
     
     # Extract readable text (basic)
-    import re
     # Remove scripts, styles
     text = re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"<style[^>]*>.*?</style>", "", text, flags=re.DOTALL | re.IGNORECASE)
@@ -143,7 +137,7 @@ When you receive a question:
 3. Return findings with citations (URL + snippet)"""
 
 
-def researcher_query(question: str) -> Dict[str, Any]:
+def researcher_query(question: str) -> dict[str, Any]:
     """Process a researcher query - search web, fetch pages, return findings."""
     log_query(question, "web")
     
@@ -177,7 +171,7 @@ def researcher_query(question: str) -> Dict[str, Any]:
 
 # --- Knowledge + Researcher Integration ---
 
-def hybrid_query(question: str) -> Dict[str, Any]:
+def hybrid_query(question: str) -> dict[str, Any]:
     """Combine knowledge index search + web research."""
     # Knowledge search (trusted, private data allowed)
     knowledge_hits = kn.search(question, limit=5)
@@ -202,7 +196,7 @@ def hybrid_query(question: str) -> Dict[str, Any]:
     }
 
 
-def _format_combined(knowledge_hits: List[Dict], web_result: Dict) -> str:
+def _format_combined(knowledge_hits: list[dict], web_result: dict) -> str:
     """Format combined context for model consumption."""
     parts = []
     

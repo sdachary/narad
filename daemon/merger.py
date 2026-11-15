@@ -10,10 +10,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import daemon.config as cfg
-import daemon.db as db
-import daemon.gitops as gitops
-import daemon.notion as notion
 import daemon.telegram as tg
+from daemon import db, gitops, notion
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DEFAULT_WINDOW_HOURS = 24
@@ -40,7 +38,7 @@ def pending(conn) -> list:
 
 def window_end(row, hours: int | None = None) -> float:
     hours = window_hours() if hours is None else hours
-    pushed = row["pushed_at"] if "pushed_at" in row.keys() else None
+    pushed = row.get("pushed_at", None)
     base = pushed or row["finished"] or row["started"] or 0
     return float(base) + hours * 3600
 
@@ -68,7 +66,7 @@ def verdict(text: str) -> str:
 
 async def verify_branch(repo: str) -> str:
     """Re-run the repo's own verify on the branch head."""
-    import daemon.executor as executor
+    from daemon import executor
     out = await executor.hybrid_run(
         "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
         "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=repo)

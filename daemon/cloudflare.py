@@ -3,12 +3,10 @@ Covers portfolio, vishwakarma, sampada-frontend (and any Pages/Workers projects)
 import json
 import os
 import time
-from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Any
 from urllib.parse import urljoin
 
-import daemon.config as cfg
-import daemon.db as db
+from daemon import db
 
 
 class CloudflareReadOnlyClient:
@@ -16,7 +14,7 @@ class CloudflareReadOnlyClient:
     
     BASE_URL = "https://api.cloudflare.com/client/v4/"
     
-    def __init__(self, token: Optional[str] = None):
+    def __init__(self, token: str | None = None):
         self.token = token or os.environ.get("CLOUDFLARE_READ_TOKEN")
         if not self.token:
             raise ValueError("CLOUDFLARE_READ_TOKEN required")
@@ -26,7 +24,7 @@ class CloudflareReadOnlyClient:
             "Content-Type": "application/json",
         }
     
-    def _request(self, method: str, path: str, params: Optional[Dict] = None) -> Dict[str, Any]:
+    def _request(self, method: str, path: str, params: dict | None = None) -> dict[str, Any]:
         """Make a read-only API request."""
         import urllib.request
         
@@ -49,11 +47,11 @@ class CloudflareReadOnlyClient:
     
     # --- Account & Zone Discovery ---
     
-    def list_accounts(self) -> List[Dict[str, Any]]:
+    def list_accounts(self) -> list[dict[str, Any]]:
         """List accounts accessible by the token."""
         return self._request("GET", "accounts").get("result", [])
     
-    def list_zones(self, account_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_zones(self, account_id: str | None = None) -> list[dict[str, Any]]:
         """List zones, optionally filtered by account."""
         params = {"per_page": 100}
         if account_id:
@@ -62,38 +60,38 @@ class CloudflareReadOnlyClient:
     
     # --- Pages Projects ---
     
-    def list_pages_projects(self, account_id: str) -> List[Dict[str, Any]]:
+    def list_pages_projects(self, account_id: str) -> list[dict[str, Any]]:
         """List Cloudflare Pages projects for an account."""
         return self._request("GET", f"accounts/{account_id}/pages/projects", {"per_page": 100}).get("result", [])
     
-    def get_pages_project(self, account_id: str, project_name: str) -> Optional[Dict[str, Any]]:
+    def get_pages_project(self, account_id: str, project_name: str) -> dict[str, Any] | None:
         """Get a specific Pages project."""
         result = self._request("GET", f"accounts/{account_id}/pages/projects/{project_name}")
         return result.get("result") if result.get("success") else None
     
-    def list_pages_deployments(self, account_id: str, project_name: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def list_pages_deployments(self, account_id: str, project_name: str, limit: int = 20) -> list[dict[str, Any]]:
         """List recent deployments for a Pages project."""
         return self._request("GET", f"accounts/{account_id}/pages/projects/{project_name}/deployments", 
                             {"per_page": limit}).get("result", [])
     
-    def get_pages_deployment(self, account_id: str, project_name: str, deployment_id: str) -> Optional[Dict[str, Any]]:
+    def get_pages_deployment(self, account_id: str, project_name: str, deployment_id: str) -> dict[str, Any] | None:
         """Get a specific deployment with build logs."""
         result = self._request("GET", f"accounts/{account_id}/pages/projects/{project_name}/deployments/{deployment_id}")
         return result.get("result") if result.get("success") else None
     
     # --- Workers ---
     
-    def list_workers_scripts(self, account_id: str) -> List[Dict[str, Any]]:
+    def list_workers_scripts(self, account_id: str) -> list[dict[str, Any]]:
         """List Workers scripts."""
         return self._request("GET", f"accounts/{account_id}/workers/scripts", {"per_page": 100}).get("result", [])
     
-    def get_workers_tail(self, account_id: str, script_name: str) -> Optional[Dict[str, Any]]:
+    def get_workers_tail(self, account_id: str, script_name: str) -> dict[str, Any] | None:
         """Get Workers tail (logs) - requires workers:tail permission."""
         return self._request("GET", f"accounts/{account_id}/workers/scripts/{script_name}/tail")
     
     # --- High-level: Deploy Status for Known Repos ---
     
-    def get_deploy_status_for_repo(self, repo_name: str) -> Dict[str, Any]:
+    def get_deploy_status_for_repo(self, repo_name: str) -> dict[str, Any]:
         """Get deploy status for a known repo (portfolio, vishwakarma, sampada-frontend)."""
         # Map repo names to Cloudflare project patterns
         project_map = {
@@ -128,13 +126,13 @@ class CloudflareReadOnlyClient:
         
         return {"repo": repo_name, "error": "Project not found in any accessible account"}
     
-    def get_all_known_deploy_statuses(self) -> Dict[str, Any]:
+    def get_all_known_deploy_statuses(self) -> dict[str, Any]:
         """Get deploy status for all known repos."""
         repos = ["portfolio", "vishwakarma", "sampada"]
         return {repo: self.get_deploy_status_for_repo(repo) for repo in repos}
 
 
-def log_cf_query(query_type: str, params: Dict = None) -> None:
+def log_cf_query(query_type: str, params: dict | None = None) -> None:
     """Log Cloudflare API queries to events."""
     try:
         conn = db.open_db()
@@ -149,7 +147,7 @@ def log_cf_query(query_type: str, params: Dict = None) -> None:
 
 # --- Integration with Knowledge/Researcher ---
 
-def get_cloudflare_deploy_context() -> Dict[str, Any]:
+def get_cloudflare_deploy_context() -> dict[str, Any]:
     """Get deploy status context for knowledge/researcher integration."""
     try:
         client = CloudflareReadOnlyClient()
@@ -172,7 +170,7 @@ def get_cloudflare_deploy_context() -> Dict[str, Any]:
         }
 
 
-def format_cf_context_for_panel(cf_context: Dict) -> List[str]:
+def format_cf_context_for_panel(cf_context: dict) -> list[str]:
     """Format Cloudflare deploy status for needs-you panel."""
     lines = []
     statuses = cf_context.get("deploy_statuses", {})
@@ -186,7 +184,7 @@ def format_cf_context_for_panel(cf_context: Dict) -> List[str]:
         if latest:
             deploy_url = latest.get("url", "")
             status_text = latest.get("status", "unknown")
-            created = latest.get("created_on", "")
+            latest.get("created_on", "")
             short_url = deploy_url.split("//")[-1][:50] if deploy_url else ""
             lines.append(f"deployed {repo} — {status_text} — {short_url}")
         else:
@@ -197,7 +195,7 @@ def format_cf_context_for_panel(cf_context: Dict) -> List[str]:
 
 # --- Token Validation ---
 
-def validate_cf_token(token: Optional[str] = None) -> Dict[str, Any]:
+def validate_cf_token(token: str | None = None) -> dict[str, Any]:
     """Validate that the Cloudflare token has required read permissions."""
     try:
         client = CloudflareReadOnlyClient(token)

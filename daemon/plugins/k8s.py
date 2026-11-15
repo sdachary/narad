@@ -2,10 +2,10 @@
 Kubernetes Health Plugin for Narad.
 Monitors pods, nodes, certificates, and resources.
 """
-import asyncio
-from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from typing import Any
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 try:
     from kubernetes import client, config
@@ -22,14 +22,14 @@ class K8sPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 30
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.kubeconfig = config.get("kubeconfig")
         self.namespaces = config.get("namespaces", ["default"])
         self.checks = config.get("checks", ["pods", "nodes", "certificates", "resources"])
-        self._v1: Optional[client.CoreV1Api] = None
-        self._apps_v1: Optional[client.AppsV1Api] = None
-        self._custom_objects: Optional[client.CustomObjectsApi] = None
+        self._v1: client.CoreV1Api | None = None
+        self._apps_v1: client.AppsV1Api | None = None
+        self._custom_objects: client.CustomObjectsApi | None = None
         
         if K8S_AVAILABLE:
             self._init_k8s()
@@ -49,7 +49,7 @@ class K8sPlugin(BasePlugin):
         self._apps_v1 = client.AppsV1Api()
         self._custom_objects = client.CustomObjectsApi()
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Run all configured K8s checks."""
         if not K8S_AVAILABLE or not self._v1:
             return [CheckResult(
@@ -73,7 +73,7 @@ class K8sPlugin(BasePlugin):
         
         return results
     
-    async def _check_pods(self, context: RunContext) -> List[CheckResult]:
+    async def _check_pods(self, context: RunContext) -> list[CheckResult]:
         results = []
         try:
             for ns in self.namespaces:
@@ -129,7 +129,7 @@ class K8sPlugin(BasePlugin):
                 print(f"Error checking pods: {e}")
         return results
     
-    async def _check_nodes(self, context: RunContext) -> List[CheckResult]:
+    async def _check_nodes(self, context: RunContext) -> list[CheckResult]:
         results = []
         try:
             nodes = self._v1.list_node(timeout_seconds=10)
@@ -175,7 +175,7 @@ class K8sPlugin(BasePlugin):
             print(f"Error checking nodes: {e}")
         return results
     
-    async def _check_certificates(self, context: RunContext) -> List[CheckResult]:
+    async def _check_certificates(self, context: RunContext) -> list[CheckResult]:
         results = []
         try:
             # Check cert-manager certificates
@@ -184,14 +184,14 @@ class K8sPlugin(BasePlugin):
             )
             
             for cert in certs.get("items", []):
-                spec = cert.get("spec", {})
+                cert.get("spec", {})
                 status = cert.get("status", {})
                 metadata = cert.get("metadata", {})
                 
                 # Check cert expiration
                 if "notAfter" in status:
                     try:
-                        expiry = datetime.fromisoformat(status["notAfter"].replace("Z", "+00:00"))
+                        expiry = datetime.fromisoformat(status["notAfter"])
                         days_remaining = (expiry - datetime.utcnow()).days
                         
                         if days_remaining < 0:
@@ -244,12 +244,12 @@ class K8sPlugin(BasePlugin):
                             details={"name": metadata.get("name"), "namespace": metadata.get("namespace")},
                             run_id=context.run_id,
                         ))
-        except Exception as e:
+        except Exception:
             # cert-manager might not be installed
             pass
         return results
     
-    async def _check_resources(self, context: RunContext) -> List[CheckResult]:
+    async def _check_resources(self, context: RunContext) -> list[CheckResult]:
         results = []
         try:
             for ns in self.namespaces:

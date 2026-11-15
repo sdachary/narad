@@ -4,9 +4,9 @@ Ollama Client for Narad - Backward Compatibility Wrapper.
 This module provides backward compatibility for code that imports OllamaClient.
 It now uses the CloudAIClient which supports multiple providers including Ollama.
 """
+
 import httpx
-import json
-from typing import Optional, Dict, Any
+
 from .cloud_ai import CloudAIClient, CloudProvider
 
 
@@ -32,15 +32,15 @@ class OllamaClient(CloudAIClient):
             enable_fallback=True,
         )
     
-    async def generate(self, prompt: str, system: str = None, **kwargs) -> str:
+    async def generate(self, prompt: str, system: str | None = None, **kwargs) -> str:
         """Generate text using Ollama (with fallback to cloud providers)."""
         return await super().generate(prompt, system=system, **kwargs)
     
-    async def analyze_logs(self, logs: str, context: str = "") -> Dict:
+    async def analyze_logs(self, logs: str, context: str = "") -> dict:
         """Analyze logs for errors, patterns, root cause."""
         return await super().analyze_logs(logs, context)
     
-    async def analyze_deployment_failure(self, logs: str, deployment_info: dict) -> Dict:
+    async def analyze_deployment_failure(self, logs: str, deployment_info: dict) -> dict:
         """Analyze deployment failure."""
         return await super().analyze_deployment_failure(logs, deployment_info)
     

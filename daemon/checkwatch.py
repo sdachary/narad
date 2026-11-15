@@ -10,6 +10,7 @@ Fail-closed rules:
   only announce + record decision=dry-run-would-merge, nothing fires
 - every decision row/notify is sha+decision deduped: one line per PR per state
 """
+import asyncio
 import json
 import os
 import re
@@ -17,9 +18,8 @@ import time
 import urllib.request
 
 import daemon.config as cfg
-import daemon.db as db
-import daemon.dryrun as dryrun
-import daemon.gitops as gitops
+from daemon import db, dryrun, gitops
+from daemon.api import get_event_stream, StreamEvent, EventType
 
 CHECK_INTERVAL = 600  # seconds between watch ticks
 MAX_RETRIES = 2       # pending-check cycles per PR before fail-closed
@@ -115,6 +115,8 @@ def watch_pr(conn, name: str, pr: dict, notify) -> None:
     if pr.get("state") == "closed" and pr.get("merged"):
         if _row_once(conn, name, sha, "narad_merged"):
             notify(f"merged {ref} ({sha[:8]}) in {name} (by GitHub)")
+            # Emit RUN_ADVANCED for merged (station 5 PUSH complete)
+            _emit_run_advanced(sha, name, "merged", "PR merged by GitHub", "merged")
         return
     state, names = checks_state(name, sha)
     if state == "none":
@@ -150,6 +152,8 @@ def watch_pr(conn, name: str, pr: dict, notify) -> None:
         if _row_once(conn, name, sha, "dry-run-would-merge"):
             notify(f"{tag} would merge {ref} ({sha[:8]}) in {name} - conditions met, "
                    f"announce only ({why}); owner: /agree {sha[:8]} or /disagree {sha[:8]}")
+        # Emit RUN_ADVANCED for dry-run qualification (station 4 APPROVE pending)
+        _emit_run_advanced(sha, name, "dryrun_pending", f"Dry-run pending: {why}", "await")
         return
     first_enable = _merged_count(conn, name) == 0
     if _row_once(conn, name, sha, "auto_merge_enabled"):
@@ -165,6 +169,8 @@ def watch_pr(conn, name: str, pr: dict, notify) -> None:
                  "require pull request + require status checks to pass.") if first_enable else ""
         notify(f"auto-merge enabled for {ref} ({sha[:8]}) in {name} - GitHub merges when "
                f"green ({why}){extra}")
+        # Emit RUN_ADVANCED for auto-merge enabled (station 5 PUSH)
+        _emit_run_advanced(sha, name, "auto_merge_enabled", f"Auto-merge enabled: {why}", "auto_merge_enabled")
 
 
 def tick(conn, notify=print) -> int:
@@ -196,3 +202,23 @@ def tick(conn, notify=print) -> int:
             except Exception as e:  # noqa: BLE001
                 db.log_event(conn, "watcher_error", f"{name} {pr['head']['ref']}: {e}")
     return seen
+
+
+def _emit_run_advanced(sha: str, repo: str, station: str, message: str, state: str) -> None:
+    """Emit RUN_ADVANCED event for Collider."""
+    event_stream = get_event_stream()
+    if not event_stream:
+        return
+    event = StreamEvent(
+        type=EventType.RUN_ADVANCED,
+        payload={
+            "sha": sha,
+            "repo": repo,
+            "station": station,
+            "message": message,
+            "state": state,
+        },
+        sequence=event_stream._next_seq()
+    )
+    # Fire and forget
+    asyncio.create_task(get_event_stream().publish(event))

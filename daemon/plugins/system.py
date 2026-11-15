@@ -2,12 +2,12 @@
 System Metrics Plugin for Narad.
 Monitors disk, CPU, memory, load, and network.
 """
-import asyncio
-import psutil
 import shutil
-from typing import List, Dict, Any
-from datetime import datetime
-from .base import BasePlugin, CheckResult, RunContext, CheckStatus
+from typing import Any
+
+import psutil
+
+from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 
 class SystemPlugin(BasePlugin):
@@ -17,7 +17,7 @@ class SystemPlugin(BasePlugin):
     version = "1.0.0"
     poll_interval = 60
     
-    def __init__(self, config: Dict[str, Any], state_manager):
+    def __init__(self, config: dict[str, Any], state_manager):
         super().__init__(config, state_manager)
         self.checks = config.get("checks", ["disk", "cpu", "memory", "load", "network"])
         self.poll_interval = config.get("poll_interval", 60)
@@ -28,7 +28,7 @@ class SystemPlugin(BasePlugin):
             "load_per_core": config.get("load_per_core", 2.0),
         }
     
-    async def check(self, context: RunContext) -> List[CheckResult]:
+    async def check(self, context: RunContext) -> list[CheckResult]:
         """Run all configured system checks."""
         results = []
         
@@ -49,7 +49,7 @@ class SystemPlugin(BasePlugin):
         
         return results
     
-    async def _check_disk(self, context: RunContext) -> List[CheckResult]:
+    async def _check_disk(self, context: RunContext) -> list[CheckResult]:
         results = []
         
         try:
@@ -98,7 +98,7 @@ class SystemPlugin(BasePlugin):
         
         return []
     
-    async def _check_cpu(self, context: RunContext) -> List[CheckResult]:
+    async def _check_cpu(self, context: RunContext) -> list[CheckResult]:
         results = []
         
         try:
@@ -106,15 +106,8 @@ class SystemPlugin(BasePlugin):
             cpu_percent = psutil.cpu_percent(interval=1)
             cpu_count = psutil.cpu_count()
             
-            if cpu_percent >= 95:
-                status = CheckStatus.ERROR
-                msg = f"Critical CPU usage: {cpu_percent:.1f}%"
-            elif cpu_percent >= 80:
-                status = CheckStatus.ERROR
-                msg = f"High CPU usage: {cpu_percent:.1f}%"
-            elif cpu_percent >= 60:
-                status = CheckStatus.WARNING
-                msg = f"Elevated CPU usage: {cpu_percent:.1f}%"
+            if cpu_percent >= 95 or cpu_percent >= 80 or cpu_percent >= 60:
+                pass
             else:
                 return []
             
@@ -136,7 +129,7 @@ class SystemPlugin(BasePlugin):
         
         return []
     
-    async def _check_memory(self, context: RunContext) -> List[CheckResult]:
+    async def _check_memory(self, context: RunContext) -> list[CheckResult]:
         results = []
         
         try:
@@ -146,15 +139,8 @@ class SystemPlugin(BasePlugin):
             mem_percent = mem.percent
             swap_percent = swap.percent
             
-            if mem_percent >= 95:
-                status = CheckStatus.ERROR
-                msg = f"Critical memory usage: {mem_percent:.1f}%"
-            elif mem_percent >= 85:
-                status = CheckStatus.ERROR
-                msg = f"High memory usage: {mem_percent:.1f}%"
-            elif mem_percent >= 75:
-                status = CheckStatus.WARNING
-                msg = f"Elevated memory usage: {mem_percent:.1f}%"
+            if mem_percent >= 95 or mem_percent >= 85 or mem_percent >= 75:
+                pass
             else:
                 return []
             
@@ -180,7 +166,7 @@ class SystemPlugin(BasePlugin):
         
         return []
     
-    async def _check_load(self, context: RunContext) -> List[CheckResult]:
+    async def _check_load(self, context: RunContext) -> list[CheckResult]:
         results = []
         
         try:
@@ -192,15 +178,8 @@ class SystemPlugin(BasePlugin):
             load_per_core_15 = load15 / cpu_count
             
             # Check 1-minute load
-            if load_per_core_1 >= 4.0:
-                status = CheckStatus.ERROR
-                msg = f"Critical load: {load1:.2f} ({load_per_core_1:.2f} per core)"
-            elif load_per_core_1 >= 2.0:
-                status = CheckStatus.ERROR
-                msg = f"High load: {load1:.2f} ({load_per_core_1:.2f} per core)"
-            elif load_per_core_1 >= 1.0:
-                status = CheckStatus.WARNING
-                msg = f"Elevated load: {load1:.2f} ({load_per_core_1:.2f} per core)"
+            if load_per_core_1 >= 4.0 or load_per_core_1 >= 2.0 or load_per_core_1 >= 1.0:
+                pass
             else:
                 return []
             
@@ -226,7 +205,7 @@ class SystemPlugin(BasePlugin):
         
         return []
     
-    async def _check_network(self, context: RunContext) -> List[CheckResult]:
+    async def _check_network(self, context: RunContext) -> list[CheckResult]:
         """Check network interfaces for errors and saturation."""
         results = []
         

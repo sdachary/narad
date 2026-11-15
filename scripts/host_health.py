@@ -6,10 +6,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any
 
 
-def run_cmd(cmd: List[str], timeout: int = 5) -> Dict[str, Any]:
+def run_cmd(cmd: list[str], timeout: int = 5) -> dict[str, Any]:
     """Run a command and return structured result."""
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -25,7 +25,7 @@ def run_cmd(cmd: List[str], timeout: int = 5) -> Dict[str, Any]:
         return {"ok": False, "error": str(e)}
 
 
-def get_container_health() -> Dict[str, Any]:
+def get_container_health() -> dict[str, Any]:
     """Get health status of narad containers."""
     containers = ["narad", "narad-redis", "narad-cloudflared", "pihole", "unbound"]
     results = {}
@@ -42,7 +42,7 @@ def get_container_health() -> Dict[str, Any]:
     return results
 
 
-def get_disk_usage() -> Dict[str, Any]:
+def get_disk_usage() -> dict[str, Any]:
     """Get disk usage for key paths."""
     paths = ["/", "/opt/narad", "/var/lib/docker"]
     results = {}
@@ -64,7 +64,7 @@ def get_disk_usage() -> Dict[str, Any]:
     return results
 
 
-def get_memory_info() -> Dict[str, Any]:
+def get_memory_info() -> dict[str, Any]:
     """Get memory info."""
     result = run_cmd(["free", "-h"])
     if result["ok"]:
@@ -81,7 +81,7 @@ def get_memory_info() -> Dict[str, Any]:
     return {}
 
 
-def get_load_average() -> Dict[str, Any]:
+def get_load_average() -> dict[str, Any]:
     """Get load average."""
     try:
         with open("/proc/loadavg", "r") as f:
@@ -91,7 +91,7 @@ def get_load_average() -> Dict[str, Any]:
         return {}
 
 
-def get_narad_api_health() -> Dict[str, Any]:
+def get_narad_api_health() -> dict[str, Any]:
     """Check narad's internal health endpoint."""
     import urllib.request
     try:
