@@ -123,11 +123,11 @@ async def handle_revert(client, conn, chat: int, args: list[str]) -> None:
 def revoke_github_token(token: str | None = None) -> str:
     """Revoke a GitHub fine-grained PAT via the API.
     Requires admin:org or admin:repo scope on a separate admin token.
-    Pass the token to revoke, or it reads from env GITHUB_TOKEN_TO_REVOKE.
+    Pass the token to revoke, or it reads from env NARAD_GITHUB_TOKEN.
     Returns status message."""
-    tok = token or os.environ.get("GITHUB_TOKEN_TO_REVOKE")
+    tok = token or os.environ.get("NARAD_GITHUB_TOKEN")
     if not tok:
-        return "error: no token provided (arg or GITHUB_TOKEN_TO_REVOKE env)"
+        return "error: no token provided (arg or NARAD_GITHUB_TOKEN env)"
     
     # GitHub API: DELETE /applications/{client_id}/token
     # For fine-grained PATs, use the token itself as the client_id equivalent
@@ -136,9 +136,9 @@ def revoke_github_token(token: str | None = None) -> str:
     # Fine-grained PATs can be revoked by the token owner via: DELETE /user/tokens/{token_id}
     # We need to list tokens first to find the ID, then delete.
     
-    admin_tok = os.environ.get("GITHUB_ADMIN_TOKEN")
+    admin_tok = os.environ.get("NARAD_GITHUB_ADMIN_TOKEN")
     if not admin_tok:
-        return "error: GITHUB_ADMIN_TOKEN required (admin:org scope to list/revoke tokens)"
+        return "error: NARAD_GITHUB_ADMIN_TOKEN required (admin:org scope to list/revoke tokens)"
     
     # List PATs for the authenticated user
     req = urllib.request.Request(
@@ -173,5 +173,5 @@ def revoke_github_token(token: str | None = None) -> str:
 
 
 def revoke_narad_token() -> str:
-    """Convenience: revoke the narad token (GITHUB_TOKEN_NARAD from .env)."""
-    return revoke_github_token(os.environ.get("GITHUB_TOKEN_NARAD"))
+    """Convenience: revoke the narad token (NARAD_GITHUB_TOKEN from .env)."""
+    return revoke_github_token(os.environ.get("NARAD_GITHUB_TOKEN"))
