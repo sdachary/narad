@@ -90,8 +90,9 @@ export class ComposerCanvas {
   }
 
   createIframe() {
+    // Preview host is optional in the U3 shell layout; use a detached node.
     if (!this.container) {
-      throw new Error('Container element required');
+      this.container = document.createElement('div');
     }
 
     // Create iframe with sandbox attributes
