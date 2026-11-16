@@ -499,9 +499,11 @@ def create_webui_app(narad_app) -> FastAPI:
         except Exception as e:
             raise HTTPException(500, str(e))
 
+    from fastapi.responses import RedirectResponse
+
     @app.get("/")
     async def root():
-        return HTMLResponse(content=get_dashboard_html())
+        return RedirectResponse(url="/shell/")
 
     # ============ Collider-specific endpoints ============
     
@@ -750,9 +752,11 @@ def create_webui_app(narad_app) -> FastAPI:
         await event_stream.publish(event)
         return {"ok": True}
 
+    from fastapi.responses import RedirectResponse
+
     @app.get("/")
     async def root():
-        return HTMLResponse(content=get_dashboard_html())
+        return RedirectResponse(url="/shell/")
 
     return app
 
