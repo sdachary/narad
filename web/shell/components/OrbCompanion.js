@@ -111,7 +111,7 @@ export class OrbCompanion {
           }
         });
       }
-    }
+    });
   }
 
   createEdges() {
@@ -169,7 +169,7 @@ export class OrbCompanion {
         minDist = d;
         clicked = idx;
       }
-    }
+    });
     
     if (clicked !== null) {
       this.selectNode(clicked);
@@ -290,7 +290,7 @@ export class OrbCompanion {
       const fy = (dy / dist) * 0.02;
       a.vx += fx; a.vy += fy;
       b.vx -= fx; b.vy -= fy;
-    }
+    });
     
     // Center gravity
     this.nodes.forEach(n => {
@@ -476,7 +476,7 @@ export class OrbCompanion {
         minDist = d;
         clicked = idx;
       }
-    }
+    });
     
     if (clicked !== null) {
       this.selectNode(clicked);
@@ -593,7 +593,7 @@ export class OrbCompanion {
         minDist = d;
         clicked = idx;
       }
-    }
+    });
     
     if (clicked !== null) {
       this.selectNode(clicked);
