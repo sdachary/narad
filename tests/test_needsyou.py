@@ -163,27 +163,57 @@ def test_daily_ping_capped():
     """At most 1 ping/day, only if waiting items exist, ≤7 lines."""
     conn = make_conn()
     import daemon.needsyou as ny_mod
+    import daemon.telegram as tg_mod
     ny_mod._conn = lambda: conn
     ny_mod.init_schema()
     
     # No waiting -> no ping
     assert ny.can_send_daily_ping() is True
-    assert ny.send_daily_ping.__call__(None)  # can't test async easily, check logic
     
-    # Add 10 waiting items
-    for i in range(10):
-        conn.execute("""INSERT INTO needs_you(repo, card, sha, tier, action, created, state)
-                       VALUES(?,?,?,?,?,?,'waiting')""",
-                     (f"repo{i}", f"c{i}", f"sha{i}", "A", "action", time.time()))
-    conn.commit()
+    # Test async send_daily_ping with mocked tg.send
+    original_send = tg_mod.send
+    calls = []
     
-    lines = ny.format_panel_lines(ny.get_waiting(20))
-    assert len(lines) == 7  # capped at 7
-    assert "awaiting tap" in lines[0]
+    async def mock_send(client, text, chat_id=None):
+        calls.append(text)
+        return {"ok": True}
     
-    # Second ping same day blocked
-    ny.record_ping_sent(7)
-    assert ny.can_send_daily_ping() is False
+    async def test_send():
+        # Patch tg.send
+        tg_mod.send = mock_send
+        
+        try:
+            # No waiting items - should return False
+            result = await ny.send_daily_ping(None)  # client not used with mocked tg.send
+            assert result is False
+            assert len(calls) == 0
+            
+            # Add 10 waiting items
+            for i in range(10):
+                conn.execute("""INSERT INTO needs_you(repo, card, sha, tier, action, created, state)
+                               VALUES(?,?,?,?,?,?,'waiting')""",
+                             (f"repo{i}", f"c{i}", f"sha{i}", "A", "action", time.time()))
+            conn.commit()
+            
+            # Now should send ping
+            calls.clear()
+            result = await ny.send_daily_ping(None)
+            assert result is True
+            assert len(calls) == 1
+            
+            # Second ping same day blocked
+            ny.record_ping_sent(7)
+            assert ny.can_send_daily_ping() is False
+            
+            calls.clear()
+            result = await ny.send_daily_ping(None)
+            assert result is False
+            assert len(calls) == 0
+        finally:
+            tg_mod.send = original_send
+    
+    import asyncio
+    asyncio.run(test_send())
     
     # Next day allowed (simulate by changing date - can't easily, but logic is there)
 

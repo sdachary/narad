@@ -25,6 +25,9 @@ services:
     restart: unless-stopped
     depends_on:
       - redis
+    # Fix Ollama DNS resolution - resolve to host.docker.internal for Ollama fallback
+    extra_hosts:
+      - "ollama:host-gateway"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
       interval: 30s
