@@ -34,6 +34,12 @@ export async function onRequest(context) {
     requestHeaders.set('Cookie', cookieHeader);
   }
 
+  // Authenticate the subrequest to the origin's Cloudflare Access app
+  if (env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
+    requestHeaders.set('CF-Access-Client-Id', env.CF_ACCESS_CLIENT_ID);
+    requestHeaders.set('CF-Access-Client-Secret', env.CF_ACCESS_CLIENT_SECRET);
+  }
+
   const response = await fetch(originUrl.toString(), {
     method: request.method,
     headers: requestHeaders,
