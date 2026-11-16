@@ -4,7 +4,9 @@ compatibility_date = "2024-01-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-ORIGIN_HOST = "narad.vayalabs.in"
+# Origin = old daemon via cloudflared tunnel. Must NOT be the Pages custom domain
+# (narad.vayalabs.in) or the proxy functions fetch themselves -> CF error 1019.
+ORIGIN_HOST = "narad-origin.vayalabs.in"
 
 # Pages Functions configuration
 # Functions must be at the project root (/functions) — not inside the static root
