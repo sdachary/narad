@@ -373,16 +373,17 @@ export class OrbCompanion {
       this.ctx.stroke();
     });
     
-    // Draw trails
+    // Draw trails (drop dead particles before drawing to avoid negative radius)
     this.trails = this.trails.filter(t => {
       t.life -= 0.02;
+      if (t.life <= 0) return false;
       t.x += t.vx; t.y += t.vy;
       t.vx *= 0.98; t.vy *= 0.98;
       this.ctx.beginPath();
       this.ctx.arc(t.x, t.y, 2 * t.life, 0, Math.PI * 2);
       this.ctx.fillStyle = t.color + Math.floor(t.life * 255).toString(16).padStart(2, '0');
       this.ctx.fill();
-      return t.life > 0;
+      return true;
     });
     
     // Draw nodes
