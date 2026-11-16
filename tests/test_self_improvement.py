@@ -292,3 +292,94 @@ def test_telegram_commands_for_improvements():
     assert '"/improvements"' in content
     assert '"/improve-approve "' in content
     assert '"/improve-reject "' in content
+
+
+def test_improvement_loop_opencode_integration():
+    """Test that improvement_loop has opencode integration methods."""
+    from daemon import improvement_loop
+    
+    # Check for opencode-related methods
+    assert hasattr(improvement_loop.ImprovementLoop, '_run_opencode_task')
+    assert hasattr(improvement_loop.ImprovementLoop, '_build_opencode_prompt')
+    assert hasattr(improvement_loop.ImprovementLoop, '_extract_diff_from_result')
+    assert hasattr(improvement_loop.ImprovementLoop, '_extract_diff_from_stdout')
+    assert hasattr(improvement_loop.ImprovementLoop, '_get_git_diff')
+    assert hasattr(improvement_loop.ImprovementLoop, '_get_changed_files')
+
+
+def test_opencode_prompt_building():
+    """Test that opencode prompt builds correctly."""
+    import tempfile
+    import os
+    import sys
+    
+    # Set up a temp database path
+    with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
+        temp_db = f.name
+    
+    import daemon.config as cfg
+    cfg.DB_PATH = temp_db
+    
+    from daemon import db
+    from daemon.improvement_loop import ImprovementLoop
+    
+    try:
+        conn = db.open_db()
+        db.migrate(conn)
+        
+        loop = ImprovementLoop(conn)
+        
+        # Test building prompt
+        task_spec = {
+            'title': 'Test Improvement',
+            'kind': 'bugfix',
+            'description': 'Fix a test bug',
+            'diff_hint': 'test diff',
+            'requirements': ['Fix the bug', 'Add tests']
+        }
+        
+        prompt = loop._build_opencode_prompt(task_spec)
+        
+        # Verify prompt contains key elements
+        assert 'Test Improvement' in prompt
+        assert 'bugfix' in prompt
+        assert 'Fix a test bug' in prompt
+        assert 'Fix the bug' in prompt
+        assert 'Add tests' in prompt
+        assert 'test diff' in prompt
+        assert 'opencode' in prompt.lower() or 'narad' in prompt.lower()
+        
+    finally:
+        os.unlink(temp_db)
+
+
+def test_git_diff_extraction():
+    """Test that git diff extraction works."""
+    import tempfile
+    import os
+    
+    with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
+        temp_db = f.name
+    
+    import daemon.config as cfg
+    cfg.DB_PATH = temp_db
+    
+    from daemon import db
+    from daemon.improvement_loop import ImprovementLoop
+    
+    try:
+        conn = db.open_db()
+        db.migrate(conn)
+        
+        loop = ImprovementLoop(conn)
+        
+        # Test git diff extraction (should work in narad repo)
+        diff = loop._get_git_diff(loop.work_dir / 'narad')
+        assert isinstance(diff, str)
+        
+        # Test changed files
+        files = loop._get_changed_files(loop.work_dir / 'narad')
+        assert isinstance(files, list)
+        
+    finally:
+        os.unlink(temp_db)

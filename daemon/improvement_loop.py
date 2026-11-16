@@ -232,34 +232,159 @@ class ImprovementLoop:
     async def _run_opencode_task(self, task_spec: dict, proposal_title: str) -> dict:
         """Run opencode to implement the improvement."""
         try:
-            # Write task spec to a temp file
-            import tempfile
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-                json.dump(task_spec, f)
-                task_file = f.name
+            # Build the prompt for opencode
+            prompt = self._build_opencode_prompt(task_spec)
             
-            # Run opencode
-            # Note: This is a simplified version. In production, you'd use opencode's API
-            # or run it in a controlled environment.
-            work_dir = self.work_dir / "narad"  # Default to narad repo
+            # Determine work directory (prefer narad repo)
+            work_dir = self.work_dir / "narad"
             if not work_dir.exists():
                 work_dir = self.work_dir
             
-            # For now, return a simulated result
-            # In real implementation, this would call opencode
-            return {
-                "success": True,
-                "diff": "# Simulated diff - would be real opencode output",
-                "files_changed": [],
-            }
+            # Run opencode with the prompt
+            # Use --standalone for isolated execution, --format json for parsing
+            cmd = [
+                "opencode", "run",
+                "--standalone",
+                "--format", "json",
+                "--auto",  # Auto-approve permissions
+                "--prompt", prompt,
+                str(work_dir)
+            ]
+            
+            if self.tg_client:
+                await tg.send(self.tg_client, f"🔧 Running opencode in {work_dir}...")
+            
+            # Run with timeout (5 minutes)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=str(work_dir)
+            )
+            
+            try:
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=300
+                )
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                return {"success": False, "error": "Opencode execution timed out (5 min)"}
+            
+            if proc.returncode != 0:
+                error_msg = stderr.decode()[-2000:] if stderr else "Unknown error"
+                return {"success": False, "error": f"Opencode exited with code {proc.returncode}: {error_msg}"}
+            
+            # Parse JSON output
+            output = stdout.decode()
+            try:
+                result = json.loads(output.strip())
+                # Extract diff from result
+                diff = self._extract_diff_from_result(result, work_dir)
+                return {
+                    "success": True,
+                    "diff": diff,
+                    "files_changed": self._get_changed_files(work_dir),
+                    "raw_output": output[-5000:]  # Keep last 5k chars for debugging
+                }
+            except json.JSONDecodeError:
+                # Fallback: try to extract diff from stdout
+                diff = self._extract_diff_from_stdout(output, work_dir)
+                return {
+                    "success": True,
+                    "diff": diff,
+                    "files_changed": self._get_changed_files(work_dir),
+                    "raw_output": output[-5000:]
+                }
             
         except Exception as e:
             return {"success": False, "error": str(e)}
-        finally:
-            try:
-                os.unlink(task_file)
-            except Exception:
-                pass
+    
+    def _build_opencode_prompt(self, task_spec: dict) -> str:
+        """Build a detailed prompt for opencode."""
+        requirements = "\n".join(f"- {r}" for r in task_spec.get("requirements", []))
+        
+        return f"""You are working on the Narad project. Implement the following improvement:
+
+**Title:** {task_spec.get('title', 'Improvement')}
+**Kind:** {task_spec.get('kind', 'feature')}
+**Description:** {task_spec.get('description', 'No description provided')}
+
+**Requirements:**
+{requirements}
+
+**Context:** This is an auto-generated improvement proposal from Narad's self-improvement loop. 
+The change should be minimal, focused, and follow existing code patterns in the Narad codebase.
+
+**Diff Hint (if available):**
+{task_spec.get('diff_hint', 'No diff hint available')}
+
+Please:
+1. Analyze the codebase to understand the relevant files
+2. Implement the improvement as described
+3. Run lint/typecheck/tests to verify
+4. Return a summary of changes made
+
+Work in the current directory which is the Narad repository root.
+"""
+    
+    def _extract_diff_from_result(self, result: dict, work_dir: Path) -> str:
+        """Extract diff from opencode JSON result."""
+        # Opencode JSON output structure may vary
+        if isinstance(result, dict):
+            # Check common fields
+            for key in ["diff", "changes", "output", "result", "summary"]:
+                if key in result and result[key]:
+                    return str(result[key])
+        
+        # Fallback to git diff
+        return self._get_git_diff(work_dir)
+    
+    def _extract_diff_from_stdout(self, stdout: str, work_dir: Path) -> str:
+        """Extract diff from stdout if JSON parsing failed."""
+        # Try to find diff-like content
+        lines = stdout.split('\n')
+        diff_lines = []
+        in_diff = False
+        for line in lines:
+            if line.startswith('diff --git') or line.startswith('---') or line.startswith('+++') or line.startswith('@@'):
+                in_diff = True
+            if in_diff:
+                diff_lines.append(line)
+        
+        if diff_lines:
+            return '\n'.join(diff_lines)
+        
+        # Fallback to git diff
+        return self._get_git_diff(work_dir)
+    
+    def _get_git_diff(self, work_dir: Path) -> str:
+        """Get git diff for the working directory."""
+        try:
+            result = subprocess.run(
+                ["git", "diff"],
+                cwd=str(work_dir),
+                capture_output=True,
+                text=True,
+                timeout=30
+            )
+            return result.stdout if result.stdout else "# No changes detected"
+        except Exception:
+            return "# Could not extract diff"
+    
+    def _get_changed_files(self, work_dir: Path) -> list[str]:
+        """Get list of changed files."""
+        try:
+            result = subprocess.run(
+                ["git", "diff", "--name-only"],
+                cwd=str(work_dir),
+                capture_output=True,
+                text=True,
+                timeout=30
+            )
+            return [f for f in result.stdout.strip().split('\n') if f]
+        except Exception:
+            return []
     
     async def _merge_completed(self) -> int:
         """Check completed executions and merge if verified."""
