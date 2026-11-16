@@ -314,8 +314,9 @@ export class OrbCompanion {
       n.y = Math.max(50, Math.min(this.canvas.height / (window.devicePixelRatio || 1) - 50, n.y));
     });
     
-    // Update edge count display
-    document.getElementById('liveNodeCount').textContent = this.nodes.length;
+    // Update edge count display (element is optional in the shell layout)
+    const nodeCount = document.getElementById('liveNodeCount');
+    if (nodeCount) nodeCount.textContent = this.nodes.length;
   }
 
   draw(ctx) {
