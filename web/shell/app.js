@@ -14,6 +14,7 @@ import { Composer } from './components/Composer.js';
 import { ComposerCanvas } from './components/ComposerCanvas.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
+import { Presence } from './components/Presence.js';
 
 export class ShellApp {
   constructor() {
@@ -39,8 +40,9 @@ export class ShellApp {
       // Render shell layout first
       this.renderShellLayout();
       
-      // Initialize theme from localStorage or system preference
+      // Initialize theme + lite mode from localStorage
       this.initializeTheme();
+      this.initializeLite();
       
       // Initialize core components
       await this.initializeComponents();
@@ -91,6 +93,19 @@ export class ShellApp {
 
   toggleTheme() {
     this.setTheme(this.state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  initializeLite() {
+    this.lite = localStorage.getItem('narad-lite') === '1';
+    document.body.classList.toggle('lite', this.lite);
+  }
+
+  toggleLite() {
+    this.lite = !this.lite;
+    document.body.classList.toggle('lite', this.lite);
+    localStorage.setItem('narad-lite', this.lite ? '1' : '0');
+    const btn = document.getElementById('lite-toggle');
+    if (btn) { btn.textContent = `Lite mode: ${this.lite ? 'on' : 'off'}`; btn.setAttribute('aria-pressed', String(this.lite)); }
   }
 
   renderShellLayout() {
@@ -168,6 +183,7 @@ export class ShellApp {
 
         <!-- Header -->
         <header class="shell-header">
+          <button id="mobile-menu" class="btn btn-ghost btn-icon mobile-only" aria-label="Toggle menu">☰</button>
           <div class="header-brand">
             <div class="brand-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -251,6 +267,11 @@ export class ShellApp {
             <div id="needsyou-container"></div>
           </section>
 
+          <!-- Presence Tab (U5) -->
+          <section id="tab-presence" class="tab-panel hidden" role="tabpanel">
+            <div id="presence-container"></div>
+          </section>
+
           <!-- Topology Tab -->
           <section id="tab-topology" class="tab-panel hidden" role="tabpanel">
             <div class="card h-[calc(100%-2rem)]">
@@ -294,6 +315,11 @@ export class ShellApp {
                     <button class="btn btn-secondary" data-theme="light">Light</button>
                     <button class="btn btn-secondary" data-theme="system">System</button>
                   </div>
+                </div>
+                <div>
+                  <h4 class="font-semibold mb-4">Mode</h4>
+                  <button class="btn btn-secondary" id="lite-toggle" aria-pressed="false">Lite mode: off</button>
+                  <p class="text-sm text-muted mt-2">Reduces motion and compacts the layout. Saved locally.</p>
                 </div>
                 <div>
                   <h4 class="font-semibold mb-4">Keyboard Shortcuts</h4>
@@ -379,6 +405,7 @@ export class ShellApp {
         { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
         { id: 'collider', label: 'Collider', icon: 'activity' },
         { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
+        { id: 'presence', label: 'Presence', icon: 'box' },
         { id: 'topology', label: 'Topology', icon: 'network' },
         { id: 'chat', label: 'Chat', icon: 'message-square' },
         { id: 'composer', label: 'Composer', icon: 'layout-grid' },
@@ -427,6 +454,12 @@ export class ShellApp {
       onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
     }));
     await this.components.get('needsYou').initialize();
+
+    // U5: 3D presence
+    this.components.set('presence', new Presence({
+      container: document.getElementById('presence-container'),
+    }));
+    await this.components.get('presence').initialize();
   }
 
   showNotification(title, message, kind = 'info') {
@@ -442,6 +475,9 @@ export class ShellApp {
       btn.addEventListener('click', () => this.toggleTheme());
     });
 
+    // Mobile hamburger
+    document.getElementById('mobile-menu')?.addEventListener('click', () => this.toggleSidebar());
+
     // Sidebar toggle
     const sidebarToggle = document.getElementById('sidebar-toggle');
     if (sidebarToggle) {
@@ -452,6 +488,14 @@ export class ShellApp {
     document.querySelectorAll('[data-theme]').forEach(btn => {
       btn.addEventListener('click', () => this.setTheme(btn.dataset.theme));
     });
+
+    // Lite mode toggle
+    const liteBtn = document.getElementById('lite-toggle');
+    if (liteBtn) {
+      liteBtn.textContent = `Lite mode: ${this.lite ? 'on' : 'off'}`;
+      liteBtn.setAttribute('aria-pressed', String(this.lite));
+      liteBtn.addEventListener('click', () => this.toggleLite());
+    }
 
     // Window resize handler
     window.addEventListener('resize', () => this.handleResize());
@@ -472,6 +516,7 @@ export class ShellApp {
       'ctrl+shift+t': () => this.toggleTheme(),
       'escape': () => this.closeModals(),
       'ctrl+/': () => this.showHelp(),
+      'ctrl+shift+l': () => this.toggleLite(),
     };
 
     document.addEventListener('keydown', (e) => {
@@ -517,6 +562,7 @@ export class ShellApp {
       'ctrl+shift+t': () => this.toggleTheme(),
       'escape': () => this.closeModals(),
       'ctrl+/': () => this.showHelp(),
+      'ctrl+shift+l': () => this.toggleLite(),
     };
 
     const key = `${e.ctrlKey ? 'ctrl+' : ''}${e.shiftKey ? 'shift+' : ''}${e.key.toLowerCase()}`;
@@ -542,6 +588,7 @@ export class ShellApp {
   toggleSidebar() {
     this.state.sidebarOpen = !this.state.sidebarOpen;
     document.body.classList.toggle('sidebar-collapsed', !this.state.sidebarOpen);
+    document.body.classList.toggle('sidebar-open', this.state.sidebarOpen);
     this.emit('sidebarToggled', this.state.sidebarOpen);
   }
 

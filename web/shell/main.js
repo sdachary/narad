@@ -16,6 +16,7 @@ import { validator } from './utils/validator.js';
 import { api } from './utils/api.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
+import { Presence } from './components/Presence.js';
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', async () => {
@@ -47,3 +48,4 @@ export { validator } from './utils/validator.js';
 export { api } from './utils/api.js';
 export { Collider } from './components/Collider.js';
 export { NeedsYou } from './components/NeedsYou.js';
+export { Presence } from './components/Presence.js';
