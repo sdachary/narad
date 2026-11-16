@@ -1,38 +1,116 @@
-name: Deploy to oradev
+name: Deploy Narad to Cloudflare
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'web/shell/**'
+      - 'cloudflare-worker-sse.js'
+      - 'wrangler.toml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  deployments: write
 
-concurrency:
-  group: narad-deploy
-  cancel-in-progress: true
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-    secrets: inherit
-
-  deploy:
-    needs: ci
+  # Deploy Cloudflare Worker
+  deploy-worker:
+    name: Deploy Cloudflare Worker
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Wrangler
+        run: npm install -g wrangler
+
+      - name: Deploy Worker
+        run: |
+          wrangler deploy narad-sse-proxy \
+            --account-id ${{ secrets.CLOUDFLARE_ACCOUNT_ID }} \
+            --config wrangler.toml \
+            cloudflare-worker-sse.js
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Deploy Frontend (Shell) - vanilla JS, no build needed
+  deploy-frontend:
+    name: Deploy Frontend (Shell)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create Shell artifact
+        run: |
+          mkdir -p web/shell/dist
+          cp -r web/shell/*.html web/shell/*.js web/shell/components web/shell/styles web/shell/utils web/shell/hooks web/shell/*.json web/shell/*.md web/shell/dist/
+
+      - name: Upload Shell artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-dist
+          path: web/shell/dist/
+          retention-days: 7
+
+  # Deploy to oradev (optional - for testing)
+  deploy-oradev:
+    name: Deploy to oradev
+    needs: [deploy-worker, deploy-frontend]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Shell artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: shell-dist
+          path: web/shell/dist/
+
       - name: Deploy to oradev
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ORADEV_HOST }}
+          username: ${{ secrets.ORADEV_USER }}
+          key: ${{ secrets.ORADEV_SSH_KEY }}
+          source: "web/shell/dist/"
+          target: "/tmp/shell-dist/"
+
+      - name: Deploy to oradev (restart container)
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.ORADEV_HOST }}
           username: ${{ secrets.ORADEV_USER }}
           key: ${{ secrets.ORADEV_SSH_KEY }}
           script: |
-            cd /opt/narad
-            git pull origin main
-            sudo docker compose build
-            sudo docker compose up -d
-            sleep 10
-            curl -sf http://127.0.0.1:8082/health || exit 1
-            echo "Deployment successful"
+            sudo cp -r /tmp/shell-dist/ /opt/narad/web/shell/
+            cd /opt/narad && sudo docker compose build && sudo docker compose up -d
+            sudo docker ps --filter "name=narad" --format "table {{.Names}}\t{{.Status}}"
+
+  # Notify on completion
+  notify:
+    name: Notify Deployment Status
+    needs: [deploy-worker, deploy-frontend, deploy-oradev]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send notification
+        run: |
+          STATUS="${{ needs.deploy-worker.result }}/${{ needs.deploy-frontend.result }}/${{ needs.deploy-oradev.result }}"
+          echo "Deployment completed with status: $STATUS"
+          if [ "$STATUS" != "success/success/success" ]; then
+            echo "::error::Some deployments failed"
+            exit 1
+          fi

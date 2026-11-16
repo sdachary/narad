@@ -1,0 +1,17 @@
+{
+  "name": "narad-shell",
+  "version": "0.4.0",
+  "description": "Narad U4 Shell - Security & DevOps Observer",
+  "private": true,
+  "scripts": {
+    "dev": "npx serve .",
+    "build": "echo 'No build needed - vanilla JS' && mkdir -p dist && cp -r *.html *.js components styles utils hooks *.json *.md dist/ 2>/dev/null || true",
+    "preview": "npx serve dist"
+  },
+  "devDependencies": {
+    "serve": "^14.2.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
