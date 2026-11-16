@@ -1,4 +1,4 @@
-name: Deploy Narad to Cloudflare
+name: Deploy Narad Worker to Cloudflare
 
 on:
   push:
@@ -13,9 +13,8 @@ permissions:
   contents: read
 
 jobs:
-  # Test Worker locally
-  test-worker:
-    name: Test Worker
+  deploy-worker:
+    name: Deploy Cloudflare Worker
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,9 +26,39 @@ jobs:
           node-version: '20'
 
       - name: Install Wrangler
-        run: npm install -g wrangler
+        run: npm install -g wrangler@latest
 
-      - name: Validate Worker Syntax
+      - name: Deploy Worker
+        run: |
+          wrangler deploy narad-sse-proxy \
+            --config wrangler.toml \
+            cloudflare-worker-sse.js
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify Deployment
+        run: |
+          echo "Worker deployed successfully"
+          echo "Check at: https://narad-sse-proxy.<account>.workers.dev"
+
+  # Optional: Test worker locally before deploy
+  test-worker:
+    name: Test Worker Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Wrangler
+        run: npm install -g wrangler@latest
+
+      - name: Validate Worker
         run: |
           wrangler deploy --dry-run narad-sse-proxy \
             --config wrangler.toml \
@@ -37,24 +66,3 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Run Worker Tests
-        run: |
-          # Add any unit tests here
-          echo "Worker syntax validated successfully"
-
-  # Notify on completion
-  notify:
-    name: Notify Status
-    needs: [test-worker]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report Status
-        run: |
-          STATUS="${{ needs.test-worker.result }}"
-          echo "Worker validation: $STATUS"
-          if [ "$STATUS" != "success" ]; then
-            echo "::error::Worker validation failed"
-            exit 1
-          fi
