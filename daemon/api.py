@@ -288,8 +288,16 @@ def init_event_stream(state_manager: StateManager) -> TypedEventStream:
 
 def create_webui_app(narad_app) -> FastAPI:
     """Create FastAPI application with all routes."""
+    from fastapi.staticfiles import StaticFiles
+    from pathlib import Path
+    
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
     app.state.narad = narad_app
+    
+    # Serve shell static assets
+    shell_dir = Path(__file__).parent.parent / "web" / "shell"
+    if shell_dir.exists():
+        app.mount("/shell", StaticFiles(directory=str(shell_dir), html=True), name="shell")
     
     # Initialize event stream
     init_event_stream(narad_app.state)
@@ -478,14 +486,6 @@ def create_webui_app(narad_app) -> FastAPI:
     @app.get("/")
     async def root():
         return HTMLResponse(content=get_dashboard_html())
-
-    @app.get("/shell/")
-    async def shell():
-        """Serve the U3 Shell HTML."""
-        shell_path = Path(__file__).parent.parent / "web" / "shell" / "index.html"
-        if shell_path.exists():
-            return HTMLResponse(content=shell_path.read_text())
-        raise HTTPException(404, "Shell not found")
 
     # ============ Collider-specific endpoints ============
     

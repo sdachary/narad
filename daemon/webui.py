@@ -638,6 +638,7 @@ async def _card(title: str, desc: str) -> dict:
 def start_webui(conn, state) -> None:
     """Start the web UI server using the new FastAPI app."""
     import asyncio
+    import threading
     from types import SimpleNamespace
 
     import uvicorn
@@ -675,4 +676,6 @@ def start_webui(conn, state) -> None:
         server = uvicorn.Server(config)
         loop.run_until_complete(server.serve())
 
-    threading.Thread(target=run_server, daemon=True)
+    thread = threading.Thread(target=run_server, daemon=True)
+    thread.start()
+    log.info("Web UI started on port 8082")
