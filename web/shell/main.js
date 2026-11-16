@@ -13,6 +13,9 @@ import { Notifications } from './components/Notifications.js';
 import { Composer } from './components/Composer.js';
 import { ComposerCanvas } from './components/ComposerCanvas.js';
 import { validator } from './utils/validator.js';
+import { api } from './utils/api.js';
+import { Collider } from './components/Collider.js';
+import { NeedsYou } from './components/NeedsYou.js';
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', async () => {
@@ -41,3 +44,6 @@ export { Notifications } from './components/Notifications.js';
 export { Composer } from './components/Composer.js';
 export { ComposerCanvas } from './components/ComposerCanvas.js';
 export { validator } from './utils/validator.js';
+export { api } from './utils/api.js';
+export { Collider } from './components/Collider.js';
+export { NeedsYou } from './components/NeedsYou.js';

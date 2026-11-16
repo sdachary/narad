@@ -3,6 +3,8 @@ FastAPI application for Narad with typed event stream.
 """
 import asyncio
 import json
+import secrets
+import time
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from enum import Enum
@@ -14,6 +16,33 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .state import StateManager
+
+
+# U6 step-up: single-use, short-lived nonces paired with an explicit CONFIRM.
+ACTION_NONCE_TTL = 120
+_action_nonces: dict[str, float] = {}
+
+
+def _new_action_nonce() -> str:
+    now = time.time()
+    for key, exp in list(_action_nonces.items()):
+        if exp <= now:
+            _action_nonces.pop(key, None)
+    nonce = secrets.token_urlsafe(24)
+    _action_nonces[nonce] = now + ACTION_NONCE_TTL
+    return nonce
+
+
+def _consume_action_nonce(nonce: str | None) -> bool:
+    if not nonce:
+        return False
+    exp = _action_nonces.pop(nonce, None)  # single use
+    return exp is not None and exp > time.time()
+
+
+def _require_stepup(payload: dict) -> None:
+    if payload.get("confirm") != "CONFIRM" or not _consume_action_nonce(payload.get("nonce")):
+        raise HTTPException(403, "step-up confirmation required")
 
 
 class EventType(str, Enum):
@@ -498,6 +527,43 @@ def create_webui_app(narad_app) -> FastAPI:
             return {"frozen": ks.is_frozen()}
         except Exception as e:
             raise HTTPException(500, str(e))
+
+    # ============ U6: step-up action endpoints ============
+
+    @app.get("/api/actions/nonce")
+    async def action_nonce():
+        """Issue a single-use, short-lived confirmation nonce for a step-up action.
+
+        The UI must pair this with an explicit 'CONFIRM' acknowledgement. The nonce is
+        consumed on first use and expires after ACTION_NONCE_TTL seconds.
+        """
+        nonce = _new_action_nonce()
+        return {"nonce": nonce, "expires_in": ACTION_NONCE_TTL}
+
+    @app.post("/api/actions/freeze")
+    async def action_freeze(payload: dict):
+        _require_stepup(payload)
+        import daemon.killswitch as ks
+        return {"ok": True, "message": ks.freeze()}
+
+    @app.post("/api/actions/liftfreeze")
+    async def action_liftfreeze(payload: dict):
+        _require_stepup(payload)
+        import daemon.killswitch as ks
+        return {"ok": True, "message": ks.lift_freeze(stepup=True)}
+
+    @app.post("/api/actions/revert")
+    async def action_revert(payload: dict):
+        _require_stepup(payload)
+        import daemon.killswitch as ks
+        from . import db
+        repo = str(payload.get("repo") or "").strip()
+        sha = str(payload.get("sha") or "").strip()
+        if bool(repo) != bool(sha):
+            raise HTTPException(400, "provide both repo and sha, or neither for last")
+        conn = db.open_db()
+        message = ks.revert_sha(conn, repo, sha) if repo else ks.revert_last(conn)
+        return {"ok": message.startswith("reverted "), "message": message}
 
     from fastapi.responses import RedirectResponse
 

@@ -12,6 +12,8 @@ import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { Composer } from './components/Composer.js';
 import { ComposerCanvas } from './components/ComposerCanvas.js';
+import { Collider } from './components/Collider.js';
+import { NeedsYou } from './components/NeedsYou.js';
 
 export class ShellApp {
   constructor() {
@@ -239,6 +241,16 @@ export class ShellApp {
             </div>
           </section>
 
+          <!-- Collider Tab (U: live pipeline) -->
+          <section id="tab-collider" class="tab-panel hidden" role="tabpanel">
+            <div id="collider-container"></div>
+          </section>
+
+          <!-- Needs You Tab (U6) -->
+          <section id="tab-needsyou" class="tab-panel hidden" role="tabpanel">
+            <div id="needsyou-container"></div>
+          </section>
+
           <!-- Topology Tab -->
           <section id="tab-topology" class="tab-panel hidden" role="tabpanel">
             <div class="card h-[calc(100%-2rem)]">
@@ -365,6 +377,8 @@ export class ShellApp {
       container: document.getElementById('tabs-container'),
       tabs: [
         { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
+        { id: 'collider', label: 'Collider', icon: 'activity' },
+        { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
         { id: 'topology', label: 'Topology', icon: 'network' },
         { id: 'chat', label: 'Chat', icon: 'message-square' },
         { id: 'composer', label: 'Composer', icon: 'layout-grid' },
@@ -400,6 +414,19 @@ export class ShellApp {
       onMessage: (type, data) => this.handleComposerMessage(type, data),
     }));
     await this.components.get('composerCanvas').initialize();
+
+    // U: live Collider + U6: needs-you panel
+    this.components.set('collider', new Collider({
+      container: document.getElementById('collider-container'),
+      onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
+    }));
+    await this.components.get('collider').initialize();
+
+    this.components.set('needsYou', new NeedsYou({
+      container: document.getElementById('needsyou-container'),
+      onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
+    }));
+    await this.components.get('needsYou').initialize();
   }
 
   setupEventListeners() {
