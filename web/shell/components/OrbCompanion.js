@@ -53,7 +53,9 @@ export class OrbCompanion {
   }
 
   async initialize() {
-    this.canvas = document.getElementById('orb-canvas') || this.createCanvas();
+    this.canvas = (this.container && this.container.tagName === 'CANVAS')
+      ? this.container
+      : this.createCanvas();
     this.ctx = this.canvas.getContext('2d');
     
     this.setupCanvas();

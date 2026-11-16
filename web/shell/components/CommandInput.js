@@ -220,10 +220,6 @@ export class CommandInput {
     }
   }
 
-  initialize() {
-    this.loadHistory();
-    this.input.focus();
-  }
 }
 
 export default CommandInput;
