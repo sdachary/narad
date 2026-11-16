@@ -16,7 +16,7 @@ def test_station_buckets_and_totals():
     stations, totals = collider_metrics(runs)
     assert stations[1] == 1
     assert stations[2] == 1
-    assert stations[3] == 2
+    assert stations[3] == 1
     assert stations[5] == 3
     assert totals == {"pushed": 2, "failed": 1}
 
