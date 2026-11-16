@@ -10,6 +10,8 @@ export async function onRequest(context) {
   const originUrl = new URL(request.url);
   originUrl.hostname = originHost;
   originUrl.protocol = 'https:';
+  // Daemon exposes /api/healthz, not /api/health
+  originUrl.pathname = '/api/healthz';
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('Host', originHost);
