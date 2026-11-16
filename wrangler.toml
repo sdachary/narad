@@ -1,16 +1,19 @@
-name = "narad-sse-proxy"
-main = "cloudflare-worker-sse.js"
+name = "narad"
+pages_build_output_dir = "web"
 compatibility_date = "2024-01-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
 ORIGIN_HOST = "narad.vayalabs.in"
 
-[triggers]
-crons = []
+# Pages Functions configuration
+# Functions are in /web/functions directory
+# Static assets are served from /web directory
 
-# Worker configuration (not Pages)
-[build]
-command = ""
-# Explicitly tell Cloudflare this is a Worker, not Pages
-# The main entry point is the JS file
+# Custom domain configuration
+# Add custom domain in Cloudflare dashboard: narad.vayalabs.in
+
+# Build configuration (not needed for static + functions)
+# [build]
+# command = ""
+# destination = "web"

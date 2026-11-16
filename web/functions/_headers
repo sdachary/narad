@@ -1,0 +1,38 @@
+# Cloudflare Pages Headers Configuration
+# Applied to all static assets served by Pages
+
+# Cache static assets for 1 year
+/shell/styles/*  Cache-Control: public, max-age=31536000, immutable
+/shell/components/*  Cache-Control: public, max-age=31536000, immutable
+/shell/utils/*  Cache-Control: public, max-age=31536000, immutable
+/shell/*.js  Cache-Control: public, max-age=31536000, immutable
+/shell/*.css  Cache-Control: public, max-age=31536000, immutable
+/shell/*.html  Cache-Control: public, max-age=0, must-revalidate
+
+# Security headers for shell app
+/shell/*  X-Content-Type-Options: nosniff
+/shell/*  X-Frame-Options: DENY
+/shell/*  Referrer-Policy: strict-origin-when-cross-origin
+
+# API endpoints - no caching
+/api/*  Cache-Control: no-cache, no-store, must-revalidate
+/api/*  X-Content-Type-Options: nosniff
+
+# SSE endpoints - no buffering
+/api/stream*  Cache-Control: no-cache, no-store, must-revalidate
+/api/stream*  X-Accel-Buffering: no
+/api/collider/stream*  Cache-Control: no-cache, no-store, must-revalidate
+/api/collider/stream*  X-Accel-Buffering: no
+
+# Security headers for all responses
+/*  X-Content-Type-Options: nosniff
+/*  X-Frame-Options: DENY
+/*  Referrer-Policy: strict-origin-when-cross-origin
+/*  Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
+
+# CORS for API endpoints
+/api/*  Access-Control-Allow-Origin: *
+/api/*  Access-Control-Allow-Methods: GET, POST, OPTIONS
+/api/*  Access-Control-Allow-Headers: Content-Type, Authorization, Cookie
+/api/*  Access-Control-Allow-Credentials: true
+/api/*  Access-Control-Max-Age: 86400
