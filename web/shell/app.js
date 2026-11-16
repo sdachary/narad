@@ -429,6 +429,13 @@ export class ShellApp {
     await this.components.get('needsYou').initialize();
   }
 
+  showNotification(title, message, kind = 'info') {
+    const notifications = this.components.get('notifications');
+    if (!notifications) return;
+    const method = ['success', 'error', 'warning', 'info'].includes(kind) ? kind : 'info';
+    notifications[method](title, message);
+  }
+
   setupEventListeners() {
     // Theme toggle (multiple buttons)
     document.querySelectorAll('#theme-toggle').forEach(btn => {
