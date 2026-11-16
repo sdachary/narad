@@ -98,6 +98,38 @@ class StateSnapshot(BaseModel):
     cycle: dict[str, Any] = Field(default_factory=lambda: {"last": 0, "count": 0})
     frozen: bool = False
     sequence: int = 0
+    station_counts: list[int] = Field(default_factory=lambda: [0] * 6)
+    totals: dict[str, int] = Field(default_factory=lambda: {"pushed": 0, "failed": 0})
+
+
+def collider_metrics(runs: list[Any]) -> tuple[list[int], dict[str, int]]:
+    """Derive station occupancy and pushed/failed totals from real run records.
+
+    ponytail: status→station is a 6-bucket heuristic, not a station tracker; upgrade
+    when the daemon emits explicit station transitions per run.
+    """
+    stations = [0] * 6
+    totals = {"pushed": 0, "failed": 0}
+    for run in runs:
+        status = (run.status or "").lower()
+        details = run.details if isinstance(run.details, dict) else {}
+        station = details.get("station")
+        if isinstance(station, int) and 0 <= station < 6:
+            idx = station
+        elif status in {"queued", "pending", "picked"}:
+            idx = 1
+        elif status in {"running", "active"}:
+            idx = 2
+        elif status in {"verify", "verifying", "checks"}:
+            idx = 3
+        elif status in {"needsyou", "awaiting", "approve"}:
+            idx = 4
+        else:
+            idx = 5
+        stations[idx] += 1
+        if status in {"finished", "completed", "done"}:
+            totals["pushed" if (run.outcome or "").lower() in {"ok", "success", "merged"} else "failed"] += 1
+    return stations, totals
 
 
 class TypedEventStream:
@@ -145,11 +177,19 @@ class TypedEventStream:
             sequence=self._next_seq()
         )
         await self.publish(event)
-    
+        # Collider metrics ride along with every snapshot so the live panels stay real.
+        metrics_event = StreamEvent(
+            type=EventType.STATION_COUNTS,
+            payload={"counts": snapshot.station_counts, "totals": snapshot.totals},
+            sequence=self._next_seq(),
+        )
+        await self.publish(metrics_event)
+
     async def _build_snapshot(self) -> StateSnapshot:
         """Build a full state snapshot."""
         runs = await self.state.get_runs(limit=15)
         events = await self.state.get_events(limit=40)
+        stations, totals = collider_metrics(runs)
         
         # Try to get needs-you from needsyou module
         needs_you = []
@@ -203,7 +243,9 @@ class TypedEventStream:
             ts=datetime.now(UTC).timestamp(),
             cycle={"last": 0, "count": 0},
             frozen=False,  # Would come from killswitch
-            sequence=self._next_seq()
+            sequence=self._next_seq(),
+            station_counts=stations,
+            totals=totals,
         )
     
     async def emit_run_started(self, run_id: int, app_name: str, environment: str) -> None:
@@ -584,6 +626,7 @@ def create_webui_app(narad_app) -> FastAPI:
         state = narad_app.state
         runs = await state.get_runs(limit=50)
         events = await state.get_events(limit=100)
+        stations, totals = collider_metrics(runs)
         
         # Get needs-you items
         needs_you = []
@@ -642,8 +685,8 @@ def create_webui_app(narad_app) -> FastAPI:
                 for e in events
             ],
             "needs_you": needs_you,
-            "station_counts": [0, 0, 0, 0, 0, 0],
-            "totals": {"pushed": 0, "failed": 0},
+            "station_counts": stations,
+            "totals": totals,
             "awaiting": 0,
             "frozen": False,
             "sequence": 0,

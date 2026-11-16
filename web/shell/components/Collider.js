@@ -77,6 +77,7 @@ export class Collider {
       }
       case 'station_counts':
         this.state.stations = p.counts || this.state.stations;
+        if (p.totals) this.state.totals = p.totals;
         break;
       case 'totals_update':
         this.state.totals = p.totals || p || this.state.totals;
