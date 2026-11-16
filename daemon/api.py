@@ -290,14 +290,30 @@ def create_webui_app(narad_app) -> FastAPI:
     """Create FastAPI application with all routes."""
     from fastapi.staticfiles import StaticFiles
     from pathlib import Path
+    import os
     
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
     app.state.narad = narad_app
     
-    # Serve shell static assets
-    shell_dir = Path(__file__).parent.parent / "web" / "shell"
+    # Serve shell static assets - handle both local dev and Docker container paths
+    # In Docker: /app/daemon/api.py -> /app/web/shell
+    # In local dev: /home/deepak/Work/narad/daemon/api.py -> /home/deepak/Work/narad/web/shell
+    shell_dir = Path(__file__).parent / ".." / "web" / "shell"
+    shell_dir = shell_dir.resolve()
+    if not shell_dir.exists():
+        # Fallback for Docker container
+        shell_dir = Path("/app/web/shell")
     if shell_dir.exists():
         app.mount("/shell", StaticFiles(directory=str(shell_dir), html=True), name="shell")
+        import logging
+        logging.getLogger("narad.api").info(f"Mounted shell at /shell from {shell_dir}")
+        # Debug: print routes after mount
+        for r in app.routes:
+            if "/shell" in getattr(r, "path", "") or type(r).__name__ == "Mount":
+                logging.getLogger("narad.api").debug(f"Route after mount: {getattr(r, 'path', 'N/A')} - {type(r).__name__}")
+    else:
+        import logging
+        logging.getLogger("narad.api").warning(f"Shell directory not found: {shell_dir}")
     
     # Initialize event stream
     init_event_stream(narad_app.state)
