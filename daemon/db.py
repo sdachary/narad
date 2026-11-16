@@ -36,6 +36,32 @@ CREATE TABLE IF NOT EXISTS merges(
 );
 CREATE TABLE IF NOT EXISTS watch_retries(
   ref TEXT PRIMARY KEY, count INTEGER DEFAULT 0, updated REAL);
+-- R6: Self-Improvement Loop tables
+CREATE TABLE IF NOT EXISTS improvement_proposals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  notion_id TEXT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  diff TEXT,
+  status TEXT DEFAULT 'draft', -- draft, proposed, reviewing, approved, rejected, merged
+  kind TEXT, -- bugfix, feature, refactor, docs, perf, security, chore
+  priority INTEGER DEFAULT 3, -- 1=critical, 2=high, 3=medium, 4=low
+  created REAL NOT NULL,
+  updated REAL,
+  reviewed_by TEXT,
+  review_notes TEXT,
+  merged_at REAL,
+  merged_sha TEXT
+);
+CREATE TABLE IF NOT EXISTS proposal_reviews(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proposal_id INTEGER NOT NULL,
+  reviewer TEXT NOT NULL,
+  decision TEXT NOT NULL, -- approve, reject, request_changes
+  notes TEXT,
+  created REAL NOT NULL,
+  FOREIGN KEY(proposal_id) REFERENCES improvement_proposals(id)
+);
 """
 
 # additive-only migrations for DBs created before the column existed
@@ -225,3 +251,91 @@ def read_lessons(after: int = 0) -> list[dict]:
         if int(rec.get("seq") or 0) > after:
             out.append(rec)
     return out
+
+
+# R6: Improvement Proposal functions
+
+def create_proposal(conn, title: str, description: str, diff: str = "",
+                    kind: str = "feature", priority: int = 3,
+                    notion_id: str | None = None) -> int:
+    """Create a new improvement proposal."""
+    conn.execute("""
+        INSERT INTO improvement_proposals (notion_id, title, description, diff, kind, priority, created, updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (notion_id, title, description, diff, kind, priority, time.time(), time.time()))
+    conn.commit()
+    return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def get_proposal(conn, proposal_id: int) -> sqlite3.Row | None:
+    """Get a proposal by ID."""
+    return conn.execute("SELECT * FROM improvement_proposals WHERE id=?", (proposal_id,)).fetchone()
+
+
+def list_proposals(conn, status: str | None = None, kind: str | None = None,
+                   limit: int = 50, offset: int = 0) -> list[sqlite3.Row]:
+    """List proposals with optional filters."""
+    sql = "SELECT * FROM improvement_proposals"
+    params = []
+    where = []
+    if status:
+        where.append("status=?")
+        params.append(status)
+    if kind:
+        where.append("kind=?")
+        params.append(kind)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY priority ASC, created DESC LIMIT ? OFFSET ?"
+    params.extend([limit, offset])
+    return conn.execute(sql, params).fetchall()
+
+
+def update_proposal_status(conn, proposal_id: int, status: str,
+                           reviewed_by: str | None = None,
+                           review_notes: str | None = None) -> bool:
+    """Update proposal status."""
+    conn.execute("""
+        UPDATE improvement_proposals 
+        SET status=?, updated=?, reviewed_by=?, review_notes=?
+        WHERE id=?
+    """, (status, time.time(), reviewed_by, review_notes, proposal_id))
+    conn.commit()
+    return conn.total_changes > 0
+
+
+def add_proposal_review(conn, proposal_id: int, reviewer: str, decision: str,
+                        notes: str = "") -> int:
+    """Add a review for a proposal."""
+    conn.execute("""
+        INSERT INTO proposal_reviews (proposal_id, reviewer, decision, notes, created)
+        VALUES (?, ?, ?, ?, ?)
+    """, (proposal_id, reviewer, decision, notes, time.time()))
+    conn.commit()
+    return conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def get_proposal_reviews(conn, proposal_id: int) -> list[sqlite3.Row]:
+    """Get all reviews for a proposal."""
+    return conn.execute("""
+        SELECT * FROM proposal_reviews WHERE proposal_id=? ORDER BY created
+    """, (proposal_id,)).fetchall()
+
+
+def mark_proposal_merged(conn, proposal_id: int, sha: str) -> bool:
+    """Mark a proposal as merged with the commit SHA."""
+    conn.execute("""
+        UPDATE improvement_proposals 
+        SET status='merged', updated=?, merged_at=?, merged_sha=?
+        WHERE id=?
+    """, (time.time(), time.time(), sha, proposal_id))
+    conn.commit()
+    return conn.total_changes > 0
+
+
+def delete_proposal(conn, proposal_id: int) -> bool:
+    """Delete a proposal (and its reviews)."""
+    conn.execute("DELETE FROM proposal_reviews WHERE proposal_id=?", (proposal_id,))
+    conn.execute("DELETE FROM improvement_proposals WHERE id=?", (proposal_id,))
+    conn.commit()
+    return conn.total_changes > 0
