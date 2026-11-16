@@ -1,5 +1,5 @@
 /**
- * Narad U3 Shell - Main Entry Point
+ * Narad U4 Shell - Main Entry Point
  * Initializes the shell application with all components
  */
 
@@ -9,14 +9,10 @@ import { ChatInterface } from './components/ChatInterface.js';
 import { TopologyMap } from './components/TopologyMap.js';
 import { CommandInput } from './components/CommandInput.js';
 import { Tabs } from './components/Tabs.js';
-import { OrbCompanion } from './components/OrbCompanion.js';
-import { TopologyMap } from './components/TopologyMap.js';
-import { CommandInput } from './components/CommandInput.js';
-import { Tabs } from './components/Tabs.js';
-import { OrbCompanion } from './components/OrbCompanion.js';
-import { TopologyMap } from './components/TopologyMap.js';
-import { CommandInput } from './components/CommandInput.js';
-import { Tabs } from './components/Tabs.js';
+import { Notifications } from './components/Notifications.js';
+import { Composer } from './components/Composer.js';
+import { ComposerCanvas } from './components/ComposerCanvas.js';
+import { validator } from './utils/validator.js';
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', async () => {
@@ -41,3 +37,7 @@ export { ChatInterface } from './components/ChatInterface.js';
 export { TopologyMap } from './components/TopologyMap.js';
 export { CommandInput } from './components/CommandInput.js';
 export { Tabs } from './components/Tabs.js';
+export { Notifications } from './components/Notifications.js';
+export { Composer } from './components/Composer.js';
+export { ComposerCanvas } from './components/ComposerCanvas.js';
+export { validator } from './utils/validator.js';

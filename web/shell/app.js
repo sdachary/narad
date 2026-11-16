@@ -10,10 +10,8 @@ import { TopologyMap } from './components/TopologyMap.js';
 import { CommandInput } from './components/CommandInput.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
-import { OrbCompanion } from './components/OrbCompanion.js';
-import { TopologyMap } from './components/TopologyMap.js';
-import { CommandInput } from './components/CommandInput.js';
-import { Tabs } from './components/Tabs.js';
+import { Composer } from './components/Composer.js';
+import { ComposerCanvas } from './components/ComposerCanvas.js';
 
 export class ShellApp {
   constructor() {
@@ -36,6 +34,9 @@ export class ShellApp {
     if (this.initialized) return;
     
     try {
+      // Render shell layout first
+      this.renderShellLayout();
+      
       // Initialize theme from localStorage or system preference
       this.initializeTheme();
       
@@ -63,29 +64,268 @@ export class ShellApp {
 
   initializeTheme() {
     // Check localStorage for saved theme
-    const savedTheme = localStorage.getItem('narad-theme');
-    const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    
-    const theme = savedTheme || (systemPrefersDark ? 'dark' : 'light');
-    this.setTheme(theme);
+    const savedTheme = localStorage.getItem('narad-theme') || 'system';
+    this.setTheme(savedTheme);
     
     // Listen for system theme changes
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      if (!localStorage.getItem('narad-theme')) {
-        this.setTheme(e.matches ? 'dark' : 'light');
+      const currentTheme = localStorage.getItem('narad-theme');
+      if (currentTheme === 'system' || !currentTheme) {
+        this.setTheme('system');
       }
     });
   }
 
   setTheme(theme) {
-    this.state.theme = theme;
-    document.documentElement.setAttribute('data-theme', theme);
+    const resolvedTheme = theme === 'system' 
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : theme;
+    
+    this.state.theme = theme; // Store original preference
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
     localStorage.setItem('narad-theme', theme);
-    this.emit('themeChanged', theme);
+    this.emit('themeChanged', resolvedTheme);
   }
 
   toggleTheme() {
     this.setTheme(this.state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  renderShellLayout() {
+    const root = document.getElementById('shell-root');
+    if (!root) return;
+
+    root.innerHTML = `
+      <div class="shell-layout">
+        <!-- Sidebar -->
+        <aside class="shell-sidebar" id="shell-sidebar">
+          <!-- Brand -->
+          <div class="sidebar-section">
+            <div class="header-brand">
+              <div class="brand-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                  <path d="M2 17l10 5 10-5"/>
+                  <path d="M2 12l10 5 10-5"/>
+                </svg>
+              </div>
+              <div>
+                <p class="brand-text">Narad</p>
+                <p class="brand-subtitle">Security & DevOps Observer</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Navigation -->
+          <div class="sidebar-section">
+            <h3 class="sidebar-section-title">Navigation</h3>
+            <div id="tabs-container"></div>
+          </div>
+
+          <!-- Quick Actions -->
+          <div class="sidebar-section">
+            <h3 class="sidebar-section-title">Quick Actions</h3>
+            <div class="flex flex-col gap-2">
+              <button class="nav-item" id="theme-toggle" title="Toggle Theme">
+                <svg class="nav-item-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="5"/>
+                  <line x1="12" y1="1" x2="12" y2="3"/>
+                  <line x1="12" y1="21" x2="12" y2="23"/>
+                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                  <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                  <line x1="1" y1="12" x2="3" y2="12"/>
+                  <line x1="21" y1="12" x2="23" y2="12"/>
+                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                  <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                Toggle Theme
+              </button>
+              <button class="nav-item" id="sidebar-toggle" title="Collapse Sidebar">
+                <svg class="nav-item-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="3" y1="12" x2="21" y2="12"/>
+                  <polyline points="9 6 3 12 9 18"/>
+                </svg>
+                Collapse Sidebar
+              </button>
+            </div>
+          </div>
+
+          <!-- System Status -->
+          <div class="sidebar-section">
+            <h3 class="sidebar-section-title">System</h3>
+            <div class="header-status">
+              <span class="status-dot"></span>
+              <span>Connected</span>
+            </div>
+            <div class="header-status">
+              <span class="status-dot" style="background: var(--accent-secondary)"></span>
+              <span>oradev</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Header -->
+        <header class="shell-header">
+          <div class="header-brand">
+            <div class="brand-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                <path d="M2 17l10 5 10-5"/>
+                <path d="M2 12l10 5 10-5"/>
+              </svg>
+            </div>
+            <div>
+              <p class="brand-text">Narad Shell</p>
+              <p class="brand-subtitle">U4 Composition Protocol</p>
+            </div>
+          </div>
+          <div class="header-actions">
+            <div class="header-status">
+              <span class="status-dot"></span>
+              <span id="header-status">Ready</span>
+            </div>
+            <button id="theme-toggle" class="btn btn-icon btn-ghost" title="Toggle Theme (Ctrl+Shift+T)">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="5"/>
+                <line x1="12" y1="1" x2="12" y2="3"/>
+                <line x1="12" y1="21" x2="12" y2="23"/>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                <line x1="1" y1="12" x2="3" y2="12"/>
+                <line x1="21" y1="12" x2="23" y2="12"/>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="shell-main" id="shell-main">
+          <!-- Dashboard Tab -->
+          <section id="tab-dashboard" class="tab-panel" role="tabpanel">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <!-- Orb Companion -->
+              <div class="card">
+                <div class="card-header">
+                  <h3 class="card-title">Orb Companion</h3>
+                </div>
+                <div class="card-content">
+                  <div id="orb-canvas" style="width: 100%; height: 300px;"></div>
+                </div>
+              </div>
+
+              <!-- Topology Map -->
+              <div class="card">
+                <div class="card-header">
+                  <h3 class="card-title">Topology Map</h3>
+                </div>
+                <div class="card-content">
+                  <div id="topology-map" style="width: 100%; height: 300px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+              <!-- Chat Interface -->
+              <div class="card lg:col-span-2">
+                <div class="card-header">
+                  <h3 class="card-title">Chat Interface</h3>
+                </div>
+                <div class="card-content">
+                  <div id="chat-container" style="height: 400px;"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Topology Tab -->
+          <section id="tab-topology" class="tab-panel hidden" role="tabpanel">
+            <div class="card h-[calc(100%-2rem)]">
+              <div class="card-header">
+                <h3 class="card-title">Full Topology Map</h3>
+              </div>
+              <div class="card-content h-full">
+                <div id="topology-full" style="width: 100%; height: 100%;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Chat Tab -->
+          <section id="tab-chat" class="tab-panel hidden" role="tabpanel">
+            <div class="card h-[calc(100%-2rem)]">
+              <div class="card-header">
+                <h3 class="card-title">Chat (Full)</h3>
+              </div>
+              <div class="card-content h-full">
+                <div id="chat-full" style="height: 100%;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Composer Tab -->
+          <section id="tab-composer" class="tab-panel hidden" role="tabpanel">
+            <div class="composer h-full" id="composer-container"></div>
+          </section>
+
+          <!-- Settings Tab -->
+          <section id="tab-settings" class="tab-panel hidden" role="tabpanel">
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Settings</h3>
+              </div>
+              <div class="card-content space-y-6">
+                <div>
+                  <h4 class="font-semibold mb-4">Theme</h4>
+                  <div class="flex gap-4">
+                    <button class="btn btn-secondary" data-theme="dark">Dark</button>
+                    <button class="btn btn-secondary" data-theme="light">Light</button>
+                    <button class="btn btn-secondary" data-theme="system">System</button>
+                  </div>
+                </div>
+                <div>
+                  <h4 class="font-semibold mb-4">Keyboard Shortcuts</h4>
+                  <div class="space-y-2 text-sm">
+                    <div class="flex justify-between"><kbd>Ctrl+K</kbd><span class="text-muted">Focus Command Input</span></div>
+                    <div class="flex justify-between"><kbd>Ctrl+Shift+K</kbd><span class="text-muted">Toggle Sidebar</span></div>
+                    <div class="flex justify-between"><kbd>Ctrl+Shift+T</kbd><span class="text-muted">Toggle Theme</span></div>
+                    <div class="flex justify-between"><kbd>Escape</kbd><span class="text-muted">Close Modals</span></div>
+                    <div class="flex justify-between"><kbd>Ctrl+/</kbd><span class="text-muted">Show Help</span></div>
+                  </div>
+                </div>
+                <div>
+                  <h4 class="font-semibold mb-4">About</h4>
+                  <p class="text-sm text-muted">Narad Shell v0.4.0 (U4)</p>
+                  <p class="text-sm text-muted">Security & DevOps Observer</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Footer / Command Input -->
+        <footer class="shell-footer" style="grid-area: footer; padding: var(--space-4); background: var(--bg-secondary); border-top: 1px solid var(--border-primary);">
+          <div id="command-input"></div>
+        </footer>
+
+        <!-- Notifications Container -->
+        <div id="notifications-container" style="position: fixed; top: 80px; right: 20px; z-index: var(--z-toast);"></div>
+
+        <!-- Node Details Sidebar (for topology/orb) -->
+        <div id="node-details" style="position: fixed; right: 0; top: 80px; bottom: 0; width: 320px; background: var(--bg-card); border-left: 1px solid var(--border-primary); padding: var(--space-4); overflow-y: auto; z-index: var(--z-sticky); transform: translateX(100%); transition: transform var(--transition-base);">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold">Node Details</h3>
+            <button class="btn btn-ghost btn-icon" onclick="document.getElementById('node-details').style.transform='translateX(100%)'">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+          <div id="detailContent"><p class="text-center text-white/40 py-8">Click a node to inspect</p></div>
+        </div>
+      </div>
+    `;
   }
 
   async initializeComponents() {
@@ -124,9 +364,10 @@ export class ShellApp {
     this.components.set('tabs', new Tabs({
       container: document.getElementById('tabs-container'),
       tabs: [
-        { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+        { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
         { id: 'topology', label: 'Topology', icon: 'network' },
         { id: 'chat', label: 'Chat', icon: 'message-square' },
+        { id: 'composer', label: 'Composer', icon: 'layout-grid' },
         { id: 'settings', label: 'Settings', icon: 'settings' },
       ],
       onChange: (tabId) => this.switchTab(tabId),
@@ -141,39 +382,42 @@ export class ShellApp {
     }));
     await this.components.get('notifications').initialize();
 
-    // Initialize Tabs
-    this.components.set('tabs', new Tabs({
-      container: document.getElementById('tabs-container'),
-      tabs: [
-        { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
-        { id: 'topology', label: 'Topology', icon: 'network' },
-        { id: 'chat', label: 'Chat', icon: 'message-square' },
-        { id: 'settings', label: 'Settings', icon: 'settings' },
-      ],
-      onChange: (tabId) => this.switchTab(tabId),
-      activeTab: this.state.activeTab,
+    // Initialize Composer
+    this.components.set('composer', new Composer({
+      container: document.getElementById('composer-container'),
+      onSave: (manifest) => this.handleComposerSave(manifest),
+      onPreview: (manifest) => this.handleComposerPreview(manifest),
+      onValidate: (result) => this.handleComposerValidate(result),
+      onError: (msg) => this.showNotification('Error', msg, 'error'),
     }));
-    await this.components.get('tabs').initialize();
+    await this.components.get('composer').initialize();
 
-    // Initialize Notifications
-    this.components.set('notifications', new Notifications({
-      container: document.getElementById('notifications-container'),
-      maxVisible: 5,
+    // Initialize Composer Canvas (for preview)
+    this.components.set('composerCanvas', new ComposerCanvas({
+      container: document.getElementById('composer-canvas-container'),
+      onReady: (data) => this.onComposerCanvasReady(data),
+      onError: (msg) => this.showNotification('Preview Error', msg, 'error'),
+      onMessage: (type, data) => this.handleComposerMessage(type, data),
     }));
+    await this.components.get('composerCanvas').initialize();
   }
 
   setupEventListeners() {
-    // Theme toggle
-    const themeToggle = document.getElementById('theme-toggle');
-    if (themeToggle) {
-      themeToggle.addEventListener('click', () => this.toggleTheme());
-    }
+    // Theme toggle (multiple buttons)
+    document.querySelectorAll('#theme-toggle').forEach(btn => {
+      btn.addEventListener('click', () => this.toggleTheme());
+    });
 
     // Sidebar toggle
     const sidebarToggle = document.getElementById('sidebar-toggle');
     if (sidebarToggle) {
       sidebarToggle.addEventListener('click', () => this.toggleSidebar());
     }
+
+    // Settings theme buttons
+    document.querySelectorAll('[data-theme]').forEach(btn => {
+      btn.addEventListener('click', () => this.setTheme(btn.dataset.theme));
+    });
 
     // Window resize handler
     window.addEventListener('resize', () => this.handleResize());
@@ -291,6 +535,19 @@ export class ShellApp {
     // Update tab component
     const tabs = this.components.get('tabs');
     if (tabs) tabs.setActive(tabId);
+
+    // Show/hide tab panels
+    document.querySelectorAll('.tab-panel').forEach(panel => {
+      panel.classList.toggle('hidden', panel.id !== `tab-${tabId}`);
+    });
+
+    // Special handling for composer tab
+    if (tabId === 'composer') {
+      const composer = this.components.get('composer');
+      if (composer && composer.updateAllViews) {
+        composer.updateAllViews();
+      }
+    }
   }
 
   setActiveTab(tabId) {
@@ -341,6 +598,33 @@ export class ShellApp {
 
   handleCommand(command) {
     this.emit('commandReceived', command);
+  }
+
+  // Composer handlers
+  handleComposerSave(manifest) {
+    this.emit('compositionSaved', manifest);
+    this.showNotification('Saved', 'Composition saved successfully', 'success');
+  }
+
+  handleComposerPreview(manifest) {
+    const canvas = this.components.get('composerCanvas');
+    if (canvas) {
+      canvas.loadComposition(manifest).catch(err => {
+        this.showNotification('Preview Error', err.message, 'error');
+      });
+    }
+  }
+
+  handleComposerValidate(result) {
+    this.emit('compositionValidated', result);
+  }
+
+  onComposerCanvasReady(data) {
+    this.emit('composerCanvasReady', data);
+  }
+
+  handleComposerMessage(type, data) {
+    this.emit('composerMessage', { type, data });
   }
 
   showNodeDetails(node) {
@@ -398,41 +682,3 @@ export class ShellApp {
     this.initialized = false;
   }
 }
-
-// Simple EventEmitter implementation
-class EventEmitter {
-  constructor() {
-    this.events = new Map();
-  }
-
-  on(event, handler) {
-    if (!this.events.has(event)) {
-      this.events.set(event, new Set());
-    }
-    this.events.get(event).add(handler);
-  }
-
-  off(event, handler) {
-    if (this.events.has(event)) {
-      this.events.get(event).delete(handler);
-    }
-  }
-
-  emit(event, data) {
-    if (this.events.has(event)) {
-      this.events.get(event).forEach(handler => {
-        try {
-          handler(data);
-        } catch (error) {
-          console.error(`Event handler error for ${event}:`, error);
-        }
-      });
-    }
-  }
-
-  removeAllListeners() {
-    this.events.clear();
-  }
-}
-
-export { ShellApp };

@@ -1,0 +1,122 @@
+{
+  "version": "1.0.0",
+  "name": "System Health Dashboard",
+  "description": "A composition that displays system health metrics from Narad daemon",
+  "author": "Narad Team",
+  "license": "MIT",
+  "entry": "dashboard",
+  "components": [
+    {
+      "id": "dashboard",
+      "type": "widget",
+      "props": {
+        "title": "System Health Overview",
+        "refreshInterval": 30000
+      },
+      "events": {
+        "onMount": "loadHealthData",
+        "onRefresh": "refreshHealthData"
+      },
+      "permissions": {
+        "network": true
+      }
+    },
+    {
+      "id": "cpuWidget",
+      "type": "widget",
+      "props": {
+        "title": "CPU Usage",
+        "unit": "%",
+        "threshold": 80
+      },
+      "events": {
+        "onDataUpdate": "updateCpuChart"
+      },
+      "permissions": {}
+    },
+    {
+      "id": "memoryWidget",
+      "type": "widget",
+      "props": {
+        "title": "Memory Usage",
+        "unit": "%",
+        "threshold": 85
+      },
+      "events": {
+        "onDataUpdate": "updateMemoryChart"
+      },
+      "permissions": {}
+    },
+    {
+      "id": "diskWidget",
+      "type": "widget",
+      "props": {
+        "title": "Disk Usage",
+        "unit": "%",
+        "threshold": 90
+      },
+      "events": {
+        "onDataUpdate": "updateDiskChart"
+      },
+      "permissions": {}
+    },
+    {
+      "id": "networkWidget",
+      "type": "widget",
+      "props": {
+        "title": "Network I/O",
+        "unit": "MB/s"
+      },
+      "events": {
+        "onDataUpdate": "updateNetworkChart"
+      },
+      "permissions": {
+        "network": true
+      }
+    },
+    {
+      "id": "alertPanel",
+      "type": "panel",
+      "props": {
+        "title": "Active Alerts",
+        "maxItems": 10
+      },
+      "events": {
+        "onAlert": "handleAlert",
+        "onAcknowledge": "acknowledgeAlert"
+      },
+      "permissions": {
+        "notifications": true
+      }
+    },
+    {
+      "id": "configModal",
+      "type": "modal",
+      "props": {
+        "title": "Dashboard Settings",
+        "width": "medium"
+      },
+      "events": {
+        "onSave": "saveConfig",
+        "onCancel": "closeModal"
+      },
+      "permissions": {
+        "storage": true
+      }
+    }
+  ],
+  "permissions": {
+    "network": true,
+    "storage": true,
+    "notifications": true
+  },
+  "dependencies": {
+    "narad-api": "1.0.0",
+    "chart.js": "4.4.0"
+  },
+  "metadata": {
+    "created": "2026-11-16T10:00:00.000Z",
+    "updated": "2026-11-16T10:00:00.000Z",
+    "tags": ["dashboard", "health", "monitoring"]
+  }
+}
