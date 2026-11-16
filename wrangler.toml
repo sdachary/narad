@@ -1,0 +1,13 @@
+name = "narad-sse-proxy"
+main = "cloudflare-worker-sse.js"
+compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ORIGIN_HOST = "narad.vayalabs.in"
+
+[triggers]
+crons = []
+
+[build]
+command = ""
