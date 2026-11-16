@@ -7,210 +7,182 @@ export class TopologyMap {
   constructor(options = {}) {
     this.container = options.container;
     this.onNodeClick = options.onNodeClick || (() => {});
-    
+
     this.nodes = [];
     this.edges = [];
-    this.selectedNode = null;
-    this.layout = 'force'; // force, circular, grid, spiral
-    this.animationId = null;
     this.trails = [];
-    this.showLabels = true;
-    this.showEdges = true;
-    this.showTrails = true;
-    
+    this.selectedNode = null;
+    this.hoveredNode = null;
+    this.animationId = null;
+    this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     this.canvas = null;
     this.ctx = null;
-    this.animationId = null;
-    this.lastTime = 0;
-    
-    // Node types with colors
+
     this.NODE_TYPES = [
       { type: 'core', count: 4, color: '#00ffc8', label: 'CORE', radius: 14 },
       { type: 'service', count: 8, color: '#00d4ff', label: 'SERVICE', radius: 10 },
       { type: 'infra', count: 10, color: '#ffbe0b', label: 'INFRA', radius: 9 },
-      { type: 'edge', count: 4, color: '#ff2d55', label: 'EDGE', radius: 8 }
-    };
-    
-    this.canvas = null;
-    this.ctx = null;
+      { type: 'edge', count: 4, color: '#ff2d55', label: 'EDGE', radius: 8 },
+    ];
   }
 
   async initialize() {
+    if (!this.container) throw new Error('Container element required');
     this.canvas = document.getElementById('topologyCanvas') || this.createCanvas();
     this.ctx = this.canvas.getContext('2d');
-    
     this.createNodes();
     this.createEdges();
     this.setupEventListeners();
-    this.startRenderLoop();
-    
+    this.handleResize();
+    this.animate();
     return this;
   }
 
   createCanvas() {
     const canvas = document.createElement('canvas');
     canvas.id = 'topologyCanvas';
-    canvas.className = 'w-full h-full';
+    canvas.style.cssText = 'width:100%;height:100%;display:block';
     this.container.appendChild(canvas);
     return canvas;
   }
 
   createNodes() {
     let id = 0;
-    this.NODE_TYPES.forEach(nt => {
+    this.NODE_TYPES.forEach((nt) => {
       for (let i = 0; i < nt.count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const radius = 100 + Math.random() * 200;
         this.nodes.push({
           id: id++,
           type: nt.type,
-          label: `${nt.label}-${String(i+1).padStart(2,'0')}`,
+          label: `${nt.label}-${String(i + 1).padStart(2, '0')}`,
           color: nt.color,
           radius: nt.radius,
-          x: Math.random() * 800 + 100,
-          y: Math.random() * 500 + 100,
-          vx: 0, vy: 0,
-          fx: null, fy: null,
+          x: Math.random() * 700 + 50,
+          y: Math.random() * 400 + 50,
+          vx: 0,
+          vy: 0,
+          fx: null,
+          fy: null,
           connections: [],
           data: {
             cpu: (Math.random() * 60 + 10).toFixed(1),
             mem: (Math.random() * 70 + 20).toFixed(1),
             latency: (Math.random() * 50 + 5).toFixed(1),
             throughput: Math.floor(Math.random() * 5000 + 1000),
-            uptime: Math.floor(Math.random() * 1000 + 100)
-          }
+            uptime: Math.floor(Math.random() * 1000 + 100),
+          },
         });
       }
-    }
+    });
   }
 
   createEdges() {
-    // Connect nearby nodes
     for (let i = 0; i < this.nodes.length; i++) {
       for (let j = i + 1; j < this.nodes.length; j++) {
         const dx = this.nodes[i].x - this.nodes[j].x;
-        const dy = this.nodes[j].y - this.nodes[i].y;
+        const dy = this.nodes[i].y - this.nodes[j].y;
         const dist = Math.hypot(dx, dy);
         if (dist < 250 && Math.random() < 0.3) {
-          this.edges.push({ source: i, target: j, length: dist * 0.8 });
+          this.addEdge(i, j, dist * 0.8);
+        } else if (
+          this.nodes[i].connections.length < 6 &&
+          this.nodes[j].connections.length < 6 &&
+          dist < 300 &&
+          Math.random() < 0.15
+        ) {
+          this.addEdge(i, j, dist * 0.8);
         }
-      if (this.nodes[i].connections.length < 6 && this.nodes[j].connections.length < 6 && dist < 300 && Math.random() < 0.15) {
-        this.edges.push({ source: i, target: j, length: dist * 0.8 });
       }
     }
-    
-    // Ensure connectivity - connect each node to at least one other
-    this.nodes.forEach((n, i) => {
-      if (n.connections.length === 0) {
-        const others = this.nodes.filter((_, idx) => idx !== i);
-        const nearest = others.reduce((a, b) => 
-          Math.hypot(a.x - this.nodes[i].x, a.y - this.nodes[i].y) < 
-          Math.hypot(b.x - this.nodes[i].x, b.y - this.nodes[i].y) ? a : b
+
+    // Ensure every node has at least one connection
+    this.nodes.forEach((node, i) => {
+      if (node.connections.length > 0) return;
+      const nearest = this.nodes
+        .filter((_, idx) => idx !== i)
+        .reduce((a, b) =>
+          Math.hypot(a.x - node.x, a.y - node.y) < Math.hypot(b.x - node.x, b.y - node.y) ? a : b
         );
-        this.edges.push({ source: i, target: this.nodes.indexOf(nearest), length: 150 });
-      }
-    }
-    
-    // Build connection lists
-    this.edges.forEach((e, idx) => {
-      this.nodes[e.source].connections.push({ to: e.target, edgeIdx: idx });
-      this.nodes[e.target].connections.push({ to: e.source, edgeIdx: idx });
+      this.addEdge(i, this.nodes.indexOf(nearest), 150);
     });
+  }
+
+  addEdge(source, target, length) {
+    const idx = this.edges.length;
+    this.edges.push({ source, target, length });
+    this.nodes[source].connections.push({ to: target, edgeIdx: idx });
+    this.nodes[target].connections.push({ to: source, edgeIdx: idx });
   }
 
   setupEventListeners() {
-    this.canvas.addEventListener('click', (e) => this.handleClick(e));
-    this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-    window.addEventListener('resize', () => this.handleResize());
+    this.onClick = (e) => this.handleClick(e);
+    this.onMouseMove = (e) => this.handleMouseMove(e);
+    this.onResize = () => this.handleResize();
+    this.canvas.addEventListener('click', this.onClick);
+    this.canvas.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('resize', this.onResize);
   }
 
-  handleResize() {
+  pointFromEvent(e) {
     const rect = this.canvas.getBoundingClientRect();
-    this.canvas.width = rect.width * devicePixelRatio;
-    this.canvas.height = rect.height * devicePixelRatio;
-    this.canvas.style.width = rect.width + 'px';
-    this.canvas.style.height = rect.height + 'px';
-    this.ctx.scale(devicePixelRatio, devicePixelRatio);
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  nodeAt(point) {
+    let hit = null;
+    let minDist = Infinity;
+    this.nodes.forEach((node, idx) => {
+      const d = Math.hypot(node.x - point.x, node.y - point.y);
+      if (d < node.radius + 10 && d < minDist) {
+        minDist = d;
+        hit = idx;
+      }
+    });
+    return hit;
   }
 
   handleClick(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    let clicked = null;
-    let minDist = Infinity;
-    this.nodes.forEach((n, idx) => {
-      const d = Math.hypot(n.x - x, n.y - y);
-      if (d < n.radius + 10 && d < minDist) {
-        minDist = d;
-        clicked = idx;
-      }
-    }
-    
-    if (clicked !== null) {
-      this.selectNode(clicked);
-    } else if (this.selectedNode !== null) {
-      this.deselectNode();
-    }
+    const hit = this.nodeAt(this.pointFromEvent(e));
+    if (hit !== null) this.selectNode(hit);
+    else if (this.selectedNode !== null) this.deselectNode();
   }
 
   handleMouseMove(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - this.canvas.offsetLeft;
-    const y = e.clientY - this.canvas.offsetTop;
-    
-    let hovered = null;
-    let minDist = Infinity;
-    this.nodes.forEach((n, idx) => {
-      const d = Math.hypot(n.x - x, n.y - y);
-      if (d < n.radius + 10 && d < minDist) {
-        minDist = d;
-        hovered = idx;
-      }
-    });
-    
-    this.nodes.forEach((n, idx) => {
-      n.hovered = idx === hovered;
-    });
+    this.hoveredNode = this.nodeAt(this.pointFromEvent(e));
   }
 
   selectNode(idx) {
-    if (this.selectedNode !== null && this.selectedNode !== idx) {
-      this.nodes[this.selectedNode].selected = false;
-    }
+    this.deselectNode();
     this.selectedNode = idx;
     this.nodes[idx].selected = true;
     this.showNodeDetail(this.nodes[idx]);
+    this.onNodeClick(this.nodes[idx]);
   }
 
   deselectNode() {
-    if (this.selectedNode !== null) {
-      this.nodes[this.selectedNode].selected = false;
-      this.selectedNode = null;
-      document.getElementById('detailContent').innerHTML = '<p class="text-center text-white/40 py-8">Click a node to inspect</p>';
-    }
+    if (this.selectedNode === null) return;
+    this.nodes[this.selectedNode].selected = false;
+    this.selectedNode = null;
+    const detail = document.getElementById('detailContent');
+    if (detail) detail.innerHTML = '<p class="text-center text-white/40 py-8">Click a node to inspect</p>';
   }
 
   showNodeDetail(node) {
-    const detailEl = document.getElementById('detailContent');
-    if (detailEl) {
-      detailEl.innerHTML = this.renderNodeDetail(node);
-    }
+    const detail = document.getElementById('detailContent');
+    if (detail) detail.innerHTML = this.renderNodeDetail(node);
   }
 
   renderNodeDetail(node) {
     return `
       <div class="flex items-center gap-4 mb-4">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-${node.color} to-transparent flex items-center justify-center">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#020202" stroke-width="2.5">
-            <circle cx="12" cy="12" r="10"/>
-            <path d="M12 6v6l4 2"/>
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:${node.color}22">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${node.color}" stroke-width="2.5">
+            <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
           </svg>
         </div>
         <div>
           <h4 class="font-semibold">${node.label}</h4>
-          <p class="text-xs mono text-${node.color}">${node.type.toUpperCase()}</p>
+          <p class="text-xs mono" style="color:${node.color}">${node.type.toUpperCase()}</p>
         </div>
       </div>
       <div class="space-y-2">
@@ -225,433 +197,166 @@ export class TopologyMap {
     `;
   }
 
-  startRenderLoop() {
-    this.animate();
+  handleResize() {
+    if (!this.canvas || !this.container) return;
+    const rect = this.container.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.max(1, rect.width * dpr);
+    this.canvas.height = Math.max(1, rect.height * dpr);
+    this.canvas.style.width = `${rect.width}px`;
+    this.canvas.style.height = `${rect.height}px`;
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  animate() {
-    this.updatePhysics();
-    this.draw();
-    this.animationId = requestAnimationFrame(() => this.animate());
+  get size() {
+    const dpr = window.devicePixelRatio || 1;
+    return { width: this.canvas.width / dpr, height: this.canvas.height / dpr };
   }
 
   updatePhysics() {
-    const k = 0.02;
-    const repulsion = 8000;
-    const damping = 0.9;
-    const centerX = 400, centerY = 250;
-    
-    // Repulsion
+    const { width, height } = this.size;
+
     for (let i = 0; i < this.nodes.length; i++) {
       for (let j = i + 1; j < this.nodes.length; j++) {
         const dx = this.nodes[j].x - this.nodes[i].x;
         const dy = this.nodes[j].y - this.nodes[i].y;
         const dist = Math.hypot(dx, dy) || 1;
-        const force = repulsion / (dist * dist);
+        const force = 8000 / (dist * dist);
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
-        this.nodes[i].vx -= fx; this.nodes[i].vy -= fy;
-        this.nodes[j].vx += fx; this.nodes[j].vy += fy;
+        this.nodes[i].vx -= fx;
+        this.nodes[i].vy -= fy;
+        this.nodes[j].vx += fx;
+        this.nodes[j].vy += fy;
       }
     }
-    
-    // Spring forces
-    this.edges.forEach(e => {
-      const dx = this.nodes[e.target].x - this.nodes[e.source].x;
-      const dy = this.nodes[e.target].y - this.nodes[e.source].y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const force = 0.015 * (dist - 120);
-      const fx = (dx / dist) * 0.02;
-      const fy = (dy / dist) * 0.02;
-      this.nodes[e.source].vx += fx; this.nodes[e.source].vy += fy;
-      this.nodes[e.target].vx -= fx; this.nodes[e.target].vy -= fy;
-    }
-    
-    // Center gravity
-    this.nodes.forEach(n => {
-      const dx = 400 - n.x;
-      const dy = 250 - n.y;
-      n.vx += dx * 0.0005;
-      n.vy += dy * 0.0005;
-    });
-    
-    // Update positions
-    this.nodes.forEach(n => {
-      if (n.fx !== null) { n.x = n.fx; n.vx = 0; }
-      else { n.vx *= 0.85; n.x += n.vx; }
-      if (n.fy !== null) { n.y = n.fy; n.vy = 0; }
-      else { n.vy *= 0.85; n.y += n.vy; }
-      
-      n.x = Math.max(50, Math.min(750, n.x));
-      n.y = Math.max(50, Math.min(450, n.y));
-    }
-    
-    document.getElementById('liveNodeCount').textContent = this.nodes.length;
-  }
 
-  draw(ctx) {
-    const canvas = this.canvas;
-    const width = canvas.width / devicePixelRatio;
-    const height = canvas.height / devicePixelRatio;
-    
-    // Clear with fade trail effect
-    this.ctx.fillStyle = 'rgba(2,2,4,0.3)';
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    
-    // Draw edges
-    this.edges.forEach((e, idx) => {
+    this.edges.forEach((e) => {
       const a = this.nodes[e.source];
       const b = this.nodes[e.target];
       const dx = b.x - a.x;
       const dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy);
-      
-      // Add trail particles occasionally
-      if (Math.random() < 0.008) {
-        this.trails.push({
-          x: a.x + Math.random() * dx,
-          y: a.y + Math.random() * dy,
-          vx: (Math.random() - 0.5) * 2,
-          vy: (Math.random() - 0.5) * 2,
-          life: 1,
-          color: this.nodes[e.source].color
-        });
-      }
-      
-      // Draw edge
-      const gradient = this.ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-      gradient.addColorStop(0, a.color + '40');
-      gradient.addColorStop(1, b.color + '40');
-      
-      this.ctx.beginPath();
-      this.ctx.moveTo(a.x, a.y);
-      this.ctx.lineTo(b.x, b.y);
-      this.ctx.strokeStyle = gradient;
-      this.ctx.lineWidth = 1;
-      this.ctx.stroke();
-    });
-    
-    // Draw trails
-    this.trails = this.trails.filter(t => {
-      t.life -= 0.02;
-      t.x += t.vx; t.y += t.vy;
-      t.vx *= 0.98; t.vy *= 0.98;
-      this.ctx.beginPath();
-      this.ctx.arc(t.x, t.y, 2 * t.life, 0, Math.PI * 2);
-      this.ctx.fillStyle = t.color + Math.floor(t.life * 255).toString(16).padStart(2, '0');
-      this.ctx.fill();
-      return t.life > 0;
-    });
-    
-    // Draw nodes
-    this.nodes.forEach((n, idx) => {
-      // Glow
-      const gradient = this.ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.radius * 3);
-      gradient.addColorStop(0, n.color + '40');
-      gradient.addColorStop(1, n.color + '00');
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius * 3, 0, Math.PI * 2);
-      this.ctx.fillStyle = gradient;
-      this.ctx.fill();
-      
-      // Node body
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-      this.ctx.fillStyle = n.color + '20';
-      this.ctx.fill();
-      this.ctx.strokeStyle = n.color;
-      this.ctx.lineWidth = 2;
-      this.ctx.stroke();
-      
-      // Inner core
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius * 0.4, 0, Math.PI * 2);
-      this.ctx.fillStyle = n.color;
-      this.ctx.fill();
-      
-      // Selection ring
-      if (idx === this.selectedNode) {
-        this.ctx.beginPath();
-        this.ctx.arc(n.x, n.y, n.radius + 6, 0, Math.PI * 2);
-        this.ctx.strokeStyle = '#00ffc8';
-        this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([8, 4]);
-        this.ctx.stroke();
-        this.ctx.setLineDash([]);
-      }
-      
-      // Label
-      if (n.radius > 9) {
-        this.ctx.font = '10px "JetBrains Mono"';
-        this.ctx.fillStyle = 'rgba(255,255,255,0.7)';
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(n.label, n.x, n.y + n.radius + 14);
-      }
-    });
-    
-    // Draw trails for selected node
-    if (this.selectedNode !== null) {
-      const n = this.nodes[this.selectedNode];
-      n.connections.forEach(conn => {
-        const target = this.nodes[conn.to];
-        this.ctx.beginPath();
-        this.ctx.moveTo(n.x, n.y);
-        this.ctx.lineTo(target.x, target.y);
-        this.ctx.strokeStyle = '#00ffc880';
-        this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([10, 5]);
-        this.ctx.stroke();
-        this.ctx.setLineDash([]);
-      });
-    }
-  }
-
-  setupEventListeners() {
-    this.canvas.addEventListener('click', (e) => this.handleClick(e));
-    this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-    window.addEventListener('resize', () => this.handleResize());
-  }
-
-  handleResize() {
-    const rect = this.canvas.getBoundingClientRect();
-    this.canvas.width = rect.width * devicePixelRatio;
-    this.canvas.height = rect.height * devicePixelRatio;
-    this.canvas.style.width = rect.width + 'px';
-    this.canvas.style.height = rect.height + 'px';
-    this.ctx.scale(devicePixelRatio, devicePixelRatio);
-  }
-
-  handleClick(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    let clicked = null;
-    let minDist = Infinity;
-    this.nodes.forEach((n, idx) => {
-      const d = Math.hypot(n.x - e.offsetX, n.y - e.offsetY);
-      if (d < n.radius + 10 && d < minDist) {
-        minDist = d;
-        clicked = idx;
-      }
-    }
-    
-    if (clicked !== null) {
-      this.selectNode(clicked);
-    } else if (this.selectedNode !== null) {
-      this.deselectNode();
-    }
-  }
-
-  handleMouseMove(e) {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = e.clientX - this.canvas.offsetLeft;
-    const y = e.clientY - this.canvas.offsetTop;
-    
-    let hovered = null;
-    let minDist = Infinity;
-    this.nodes.forEach((n, idx) => {
-      const d = Math.hypot(n.x - e.offsetX, n.y - e.offsetY);
-      if (d < n.radius + 10 && d < minDist) {
-        minDist = d;
-        hovered = idx;
-      }
-    });
-    
-    this.nodes.forEach((n, idx) => {
-      n.hovered = idx === hovered;
-    });
-  }
-
-  selectNode(idx) {
-    if (this.selectedNode !== null && this.selectedNode !== idx) {
-      this.nodes[this.selectedNode].selected = false;
-    }
-    this.selectedNode = idx;
-    this.nodes[idx].selected = true;
-    this.showNodeDetail(this.nodes[idx]);
-  }
-
-  deselectNode() {
-    if (this.selectedNode !== null) {
-      this.nodes[this.selectedNode].selected = false;
-      this.selectedNode = null;
-      document.getElementById('detailContent').innerHTML = '<p class="text-center text-white/40 py-8">Click a node to inspect</p>';
-    }
-  }
-
-  showNodeDetail(node) {
-    const detailEl = document.getElementById('detailContent');
-    if (detailEl) {
-      detailEl.innerHTML = this.renderNodeDetail(node);
-    }
-  }
-
-  startRenderLoop() {
-    this.animate();
-  }
-
-  animate() {
-    this.updatePhysics();
-    this.draw();
-    this.animationId = requestAnimationFrame(() => this.animate());
-  }
-
-  updatePhysics() {
-    const k = 0.02;
-    const repulsion = 8000;
-    const damping = 0.9;
-    const centerX = 400, centerY = 250;
-    
-    // Repulsion
-    for (let i = 0; i < this.nodes.length; i++) {
-      for (let j = i + 1; j < this.nodes.length; j++) {
-        const dx = this.nodes[j].x - this.nodes[i].x;
-        const dy = this.nodes[j].y - this.nodes[i].y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const force = repulsion / (dist * dist);
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
-        this.nodes[i].vx -= fx; this.nodes[i].vy -= fy;
-        this.nodes[j].vx += fx; this.nodes[j].vy += fy;
-      }
-    }
-    
-    // Spring forces
-    this.edges.forEach(e => {
-      const dx = this.nodes[e.target].x - this.nodes[e.source].x;
-      const dy = this.nodes[e.target].y - this.nodes[e.source].y;
       const dist = Math.hypot(dx, dy) || 1;
-      const force = 0.015 * (dist - 120);
-      const fx = (dx / dist) * 0.02;
-      const fy = (dy / dist) * 0.02;
-      this.nodes[e.source].vx += fx; this.nodes[e.source].vy += fy;
-      this.nodes[e.target].vx -= fx; this.nodes[e.target].vy -= fy;
-    }
-    
-    // Center gravity
-    this.nodes.forEach(n => {
-      const dx = 400 - n.x;
-      const dy = 250 - n.y;
-      n.vx += dx * 0.0005;
-      n.vy += dy * 0.0005;
+      const force = 0.015 * (dist - (e.length || 120));
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+      a.vx += fx;
+      a.vy += fy;
+      b.vx -= fx;
+      b.vy -= fy;
     });
-    
-    // Update positions
-    this.nodes.forEach(n => {
-      if (n.fx !== null) { n.x = n.fx; n.vx = 0; }
-      else { n.vx *= 0.85; n.x += n.vx; }
-      if (n.fy !== null) { n.y = n.fy; n.vy = 0; }
-      else { n.vy *= 0.85; n.y += n.vy; }
-      
-      n.x = Math.max(50, Math.min(750, n.x));
-      n.y = Math.max(50, Math.min(450, n.y));
-    }
-    
-    document.getElementById('liveNodeCount').textContent = this.nodes.length;
+
+    this.nodes.forEach((n) => {
+      n.vx += (width / 2 - n.x) * 0.0005;
+      n.vy += (height / 2 - n.y) * 0.0005;
+      n.x = n.fx !== null ? n.fx : Math.max(30, Math.min(width - 30, (n.vx *= 0.85) + n.x));
+      n.y = n.fy !== null ? n.fy : Math.max(30, Math.min(height - 30, (n.vy *= 0.85) + n.y));
+    });
+
+    const count = document.getElementById('liveNodeCount');
+    if (count) count.textContent = this.nodes.length;
   }
 
   draw() {
-    const canvas = this.canvas;
     const ctx = this.ctx;
-    const width = canvas.width / devicePixelRatio;
-    const height = canvas.height / devicePixelRatio;
-    
-    // Clear with fade trail effect
-    this.ctx.fillStyle = 'rgba(2,2,4,0.3)';
-    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    
-    // Draw grid
-    this.ctx.strokeStyle = 'rgba(255,255,255,0.02)';
-    this.ctx.lineWidth = 1;
-    for (let x = 0; x < this.canvas.width; x += 50) {
-      this.ctx.beginPath(); this.ctx.moveTo(x, 0); this.ctx.lineTo(x, this.canvas.height); this.ctx.stroke();
+    const { width, height } = this.size;
+    ctx.fillStyle = 'rgba(2,2,4,0.3)';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < width; x += 50) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
     }
-    for (let y = 0; y < this.canvas.height; y += 50) {
-      this.ctx.beginPath(); this.ctx.moveTo(0, y); this.ctx.lineTo(this.canvas.width, y); this.ctx.stroke();
+    for (let y = 0; y < height; y += 50) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
     }
-    
-    // Draw edges
-    this.edges.forEach(e => {
+
+    this.edges.forEach((e) => {
       const a = this.nodes[e.source];
       const b = this.nodes[e.target];
-      this.ctx.beginPath();
-      this.ctx.moveTo(a.x, a.y);
-      this.ctx.lineTo(b.x, b.y);
-      this.ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-      this.ctx.lineWidth = 1;
-      this.ctx.stroke();
-    });
-    
-    // Draw trails
-    this.trails.forEach(t => {
-      this.ctx.beginPath();
-      this.ctx.arc(t.x, t.y, 2 * t.life, 0, Math.PI * 2);
-      this.ctx.fillStyle = t.color + Math.floor(t.life * 255).toString(16).padStart(2, '0');
-      this.ctx.fill();
-    });
-    
-    // Draw nodes
-    this.nodes.forEach(n => {
-      // Glow
-      const gradient = this.ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.radius * 3);
-      gradient.addColorStop(0, n.color + '40');
-      gradient.addColorStop(1, n.color + '00');
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius * 3, 0, Math.PI * 2);
-      this.ctx.fillStyle = gradient;
-      this.ctx.fill();
-      
-      // Node body
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
-      this.ctx.fillStyle = n.color + '20';
-      this.ctx.fill();
-      this.ctx.strokeStyle = n.color;
-      this.ctx.lineWidth = 2;
-      this.ctx.stroke();
-      
-      // Inner core
-      this.ctx.beginPath();
-      this.ctx.arc(n.x, n.y, n.radius * 0.4, 0, Math.PI * 2);
-      this.ctx.fillStyle = n.color;
-      this.ctx.fill();
-      
-      // Selection ring
-      if (n.selected) {
-        this.ctx.beginPath();
-        this.ctx.arc(n.x, n.y, n.radius + 6, 0, Math.PI * 2);
-        this.ctx.strokeStyle = '#00ffc8';
-        this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([8, 4]);
-        this.ctx.stroke();
-        this.ctx.setLineDash([]);
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 400) return;
+      const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      gradient.addColorStop(0, `${a.color}40`);
+      gradient.addColorStop(1, `${b.color}40`);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = gradient;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (!this.reduceMotion && Math.random() < 0.008) {
+        this.trails.push({
+          x: a.x + Math.random() * (b.x - a.x),
+          y: a.y + Math.random() * (b.y - a.y),
+          vx: (Math.random() - 0.5) * 2,
+          vy: (Math.random() - 0.5) * 2,
+          life: 1,
+          color: a.color,
+        });
       }
-      
-      // Label
+    });
+
+    this.trails = this.trails.filter((t) => {
+      t.life -= 0.02;
+      t.x += t.vx;
+      t.y += t.vy;
+      t.vx *= 0.98;
+      t.vy *= 0.98;
+      if (t.life <= 0) return false;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 2 * t.life, 0, Math.PI * 2);
+      ctx.fillStyle = `${t.color}${Math.floor(t.life * 255).toString(16).padStart(2, '0')}`;
+      ctx.fill();
+      return true;
+    });
+
+    this.nodes.forEach((n, idx) => {
+      const glow = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.radius * 3);
+      glow.addColorStop(0, `${n.color}40`);
+      glow.addColorStop(1, `${n.color}00`);
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.radius * 3, 0, Math.PI * 2);
+      ctx.fillStyle = glow; ctx.fill();
+
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `${n.color}20`; ctx.fill();
+      ctx.strokeStyle = n.color; ctx.lineWidth = 2; ctx.stroke();
+
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.radius * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = n.color; ctx.fill();
+
+      if (idx === this.selectedNode || idx === this.hoveredNode) {
+        ctx.beginPath(); ctx.arc(n.x, n.y, n.radius + 6, 0, Math.PI * 2);
+        ctx.strokeStyle = idx === this.selectedNode ? '#00ffc8' : n.color;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 4]); ctx.stroke(); ctx.setLineDash([]);
+      }
+
       if (n.radius > 9) {
-        this.ctx.font = '10px "JetBrains Mono"';
-        this.ctx.fillStyle = 'rgba(255,255,255,0.7)';
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(n.label, n.x, n.y + n.radius + 14);
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.label, n.x, n.y + n.radius + 14);
       }
-    }
-    
-    // Highlight selected node connections
+    });
+
     if (this.selectedNode !== null) {
       const n = this.nodes[this.selectedNode];
-      n.connections.forEach(conn => {
+      n.connections.forEach((conn) => {
         const target = this.nodes[conn.to];
-        this.ctx.beginPath();
-        this.ctx.moveTo(n.x, n.y);
-        this.ctx.lineTo(target.x, target.y);
-        this.ctx.strokeStyle = '#00ffc880';
-        this.ctx.lineWidth = 2;
-        this.ctx.setLineDash([10, 5]);
-        this.ctx.stroke();
-        this.ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y);
+        ctx.lineTo(target.x, target.y);
+        ctx.strokeStyle = '#00ffc880';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([10, 5]); ctx.stroke(); ctx.setLineDash([]);
       });
     }
+  }
+
+  update() {
+    // Physics is driven by the render loop; kept for ShellApp's component contract.
   }
 
   animate() {
@@ -661,12 +366,16 @@ export class TopologyMap {
   }
 
   destroy() {
-    if (this.animationId) {
-      cancelAnimationFrame(this.animationId);
+    if (this.animationId) cancelAnimationFrame(this.animationId);
+    if (this.canvas) {
+      this.canvas.removeEventListener('click', this.onClick);
+      this.canvas.removeEventListener('mousemove', this.onMouseMove);
     }
-    window.removeEventListener('resize', this.handleResize);
-    this.canvas.removeEventListener('click', this.handleClick);
-    this.canvas.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('resize', this.onResize);
+    this.nodes = [];
+    this.edges = [];
+    this.trails = [];
+    this.animationId = null;
   }
 }
 
