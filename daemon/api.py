@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -477,6 +478,14 @@ def create_webui_app(narad_app) -> FastAPI:
     @app.get("/")
     async def root():
         return HTMLResponse(content=get_dashboard_html())
+
+    @app.get("/shell/")
+    async def shell():
+        """Serve the U3 Shell HTML."""
+        shell_path = Path(__file__).parent.parent / "web" / "shell" / "index.html"
+        if shell_path.exists():
+            return HTMLResponse(content=shell_path.read_text())
+        raise HTTPException(404, "Shell not found")
 
     # ============ Collider-specific endpoints ============
     

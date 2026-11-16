@@ -1,0 +1,43 @@
+/**
+ * Narad U3 Shell - Main Entry Point
+ * Initializes the shell application with all components
+ */
+
+import { ShellApp } from './app.js';
+import { OrbCompanion } from './components/OrbCompanion.js';
+import { ChatInterface } from './components/ChatInterface.js';
+import { TopologyMap } from './components/TopologyMap.js';
+import { CommandInput } from './components/CommandInput.js';
+import { Tabs } from './components/Tabs.js';
+import { OrbCompanion } from './components/OrbCompanion.js';
+import { TopologyMap } from './components/TopologyMap.js';
+import { CommandInput } from './components/CommandInput.js';
+import { Tabs } from './components/Tabs.js';
+import { OrbCompanion } from './components/OrbCompanion.js';
+import { TopologyMap } from './components/TopologyMap.js';
+import { CommandInput } from './components/CommandInput.js';
+import { Tabs } from './components/Tabs.js';
+
+// Initialize when DOM is ready
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    // Initialize the shell application
+    const shell = new ShellApp();
+    await shell.initialize();
+    
+    // Make globally accessible for debugging
+    window.naradShell = shell;
+    
+    console.log('[Narad Shell] Initialized successfully');
+  } catch (error) {
+    console.error('[Narad Shell] Initialization failed:', error);
+  }
+});
+
+// Export for module usage
+export { ShellApp } from './app.js';
+export { OrbCompanion } from './components/OrbCompanion.js';
+export { ChatInterface } from './components/ChatInterface.js';
+export { TopologyMap } from './components/TopologyMap.js';
+export { CommandInput } from './components/CommandInput.js';
+export { Tabs } from './components/Tabs.js';

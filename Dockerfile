@@ -23,6 +23,7 @@ WORKDIR /app
 # Copy application code
 COPY daemon/ ./daemon/
 COPY config/ ./config/
+COPY web/ ./web/
 
 # Create data directories
 RUN mkdir -p /data/events

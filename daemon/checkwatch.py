@@ -27,6 +27,12 @@ MAX_RETRIES = 2       # pending-check cycles per PR before fail-closed
 _last_tick = 0.0
 _tokenless: set[str] = set()
 
+# Station tracking for Collider visualization
+# Maps (repo, sha) -> current station index (0-5 for POLL,PICK,EXECUTE,VERIFY,APPROVE,PUSH)
+_station_cache: dict[tuple[str, str], int] = {}
+
+STATIONS = ["POLL", "PICK", "EXECUTE", "VERIFY", "APPROVE", "PUSH"]
+
 
 def _owner_repo(name: str) -> tuple[str, str]:
     url = (cfg.CFG.get("repos") or {}).get(name, "")
@@ -198,6 +204,28 @@ def tick(conn, notify=print) -> int:
         for pr in prs:
             seen += 1
             try:
+                # Determine current station for this PR
+                sha = pr["head"]["sha"]
+                repo = name
+                
+                # Get checks state
+                checks_state, _ = checks_state(name, sha)
+                
+                # Get dryrun status
+                dryrun_state, _ = dryrun.status(conn, name)
+                
+                # Determine current station
+                current_station = _get_station_for_pr(pr, checks_state, dryrun_state)
+                
+                # Check if station changed
+                if _update_station(conn, repo, sha, current_station):
+                    # Station changed, emit RUN_ADVANCED event
+                    station_name = STATIONS[current_station]
+                    _emit_station_advanced(sha, repo, current_station, 
+                                          f"Advanced to {station_name}", 
+                                          "station_advanced")
+                
+                # Continue with normal watch_pr logic
                 watch_pr(conn, name, pr, notify)
             except Exception as e:  # noqa: BLE001
                 db.log_event(conn, "watcher_error", f"{name} {pr['head']['ref']}: {e}")
@@ -206,6 +234,67 @@ def tick(conn, notify=print) -> int:
 
 def _emit_run_advanced(sha: str, repo: str, station: str, message: str, state: str) -> None:
     """Emit RUN_ADVANCED event for Collider."""
+    event_stream = get_event_stream()
+    if not event_stream:
+        return
+    event = StreamEvent(
+        type=EventType.RUN_ADVANCED,
+        payload={
+            "sha": sha,
+            "repo": repo,
+            "station": station,
+            "message": message,
+            "state": state,
+        },
+        sequence=event_stream._next_seq()
+    )
+    # Fire and forget
+    asyncio.create_task(get_event_stream().publish(event))
+
+
+def _get_station_for_pr(pr: dict, checks_state: str, dryrun_state: str) -> int:
+    """Determine current station index (0-5) for a PR based on its state."""
+    # PR is merged -> station 5 (PUSH)
+    if pr.get("state") == "closed" and pr.get("merged"):
+        return 5
+    
+    # Checks are red -> station 2 (EXECUTE) or 3 (VERIFY) depending on state
+    if checks_state == "red":
+        return 3  # VERIFY (checks failed)
+    
+    # Checks are pending -> station 1 (PICK) or 2 (EXECUTE)
+    if checks_state == "pending":
+        return 2  # EXECUTE (checks running)
+    
+    # Checks are green
+    if checks_state == "green":
+        # Check dryrun status
+        if dryrun_state == "live":
+            # Live -> auto-merge enabled or pending owner approval
+            return 4  # APPROVE (awaiting owner approval or auto-merge)
+        elif dryrun_state == "dry-run":
+            return 3  # VERIFY (dry-run, awaiting owner /agree)
+        elif dryrun_state == "suspended":
+            return 2  # EXECUTE (suspended back to dry-run)
+        else:
+            return 3  # VERIFY (default for green checks)
+    
+    # Checks none/unknown -> station 0 (POLL)
+    return 0
+
+
+def _update_station(conn, repo: str, sha: str, new_station: int) -> bool:
+    """Update station cache and return True if station changed."""
+    key = (repo, sha)
+    old_station = _station_cache.get(key, -1)
+    if old_station != new_station:
+        _station_cache[key] = new_station
+        return True
+    return False
+
+
+def _emit_station_advanced(sha: str, repo: str, station: int, message: str, state: str) -> None:
+    """Emit RUN_ADVANCED event for station transition."""
     event_stream = get_event_stream()
     if not event_stream:
         return
