@@ -7,8 +7,8 @@ compatibility_flags = ["nodejs_compat"]
 ORIGIN_HOST = "narad.vayalabs.in"
 
 # Pages Functions configuration
-# Functions are in /web/functions directory
-# Static assets are served from /web directory
+# Functions must be at the project root (/functions) — not inside the static root
+# Static assets are served from /web (pages_build_output_dir)
 
 # Custom domain configuration
 # Add custom domain in Cloudflare dashboard: narad.vayalabs.in
