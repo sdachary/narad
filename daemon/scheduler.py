@@ -8,11 +8,26 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from .api import EventType, StreamEvent, get_event_stream
 from .plugins import plugin_registry
 from .plugins.base import RunContext
 from .state import Run
 
 logger = logging.getLogger("narad.scheduler")
+
+
+def _emit(event_type: EventType, run_id: int | None = None, **payload) -> None:
+    """Publish a scheduler lifecycle event to the live Collider stream."""
+    stream = get_event_stream()
+    if not stream:
+        return
+    event = StreamEvent(
+        type=event_type,
+        run_id=run_id,
+        payload=payload,
+        sequence=stream._next_seq(),
+    )
+    asyncio.create_task(stream.publish(event))
 
 
 @dataclass
@@ -125,11 +140,13 @@ class Scheduler:
                 
                 # Runs span one global cycle, then close and reopen
                 if self._current_run and (datetime.utcnow() - self._current_run.started_at).total_seconds() >= self.global_poll_interval:
+                    finished_id = self._current_run.id
                     await self.state.finish_run(
-                        self._current_run.id,
+                        finished_id,
                         outcome="ok",
                         details={"reason": "cycle_complete"},
                     )
+                    _emit(EventType.RUN_COMPLETED, finished_id, outcome="ok", details={"reason": "cycle_complete"})
                     await self._create_run()
                 
                 # Check each plugin if it's due to run
@@ -188,6 +205,8 @@ class Scheduler:
             if self.ollama_client:
                 await self._run_ollama_analysis({plugin_name: results})
             
+            _emit(EventType.RUN_ADVANCED, self._current_run.id, station=3, state="verify",
+                  message=f"{plugin_name}: {len(results)} results")
             logger.info(f"Completed checks for {plugin_name} (run #{self._current_run.id}): {len(results)} results")
             
         except Exception as e:
@@ -205,6 +224,7 @@ class Scheduler:
         
         run_id = await self.state.create_run(run)
         self._current_run = await self.state.get_run(run_id)
+        _emit(EventType.RUN_SPAWNED, run_id, app_name="narad", environment="production")
         logger.info(f"Created run #{run_id}")
     
     async def _run_checks_cycle(self):
