@@ -1548,3 +1548,18 @@ body.lite .shell-layout { grid-template-columns: 220px 1fr; }
 
 .mobile-only { display: none !important; }
 @media (max-width: 768px) { .mobile-only { display: inline-flex !important; } }
+
+/* Collider tab — the authored WebGL scene, full bleed */
+.collider-frame-wrap { position: relative; height: 100%; min-height: 520px; }
+.collider-frame-wrap iframe {
+  width: 100%; height: 100%; min-height: 520px; border: 0; display: block;
+  background: #02040a;
+}
+.collider-expand {
+  position: absolute; right: 16px; bottom: 16px; z-index: 3;
+  font: 500 11px var(--font-mono, monospace); letter-spacing: .08em;
+  color: var(--accent-primary, #41e0ff); text-decoration: none;
+  padding: 6px 10px; background: rgba(7,11,17,.8);
+  border: 1px solid var(--border-primary, #1e1e2e); border-radius: 4px;
+}
+.collider-expand:hover { color: #fff; }

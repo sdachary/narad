@@ -12,7 +12,6 @@ import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { Composer } from './components/Composer.js';
 import { ComposerCanvas } from './components/ComposerCanvas.js';
-import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
 import { Presence } from './components/Presence.js';
 
@@ -257,9 +256,12 @@ export class ShellApp {
             </div>
           </section>
 
-          <!-- Collider Tab (U: live pipeline) -->
+          <!-- Collider Tab: the authored 3D synchrotron, live from the daemon -->
           <section id="tab-collider" class="tab-panel hidden" role="tabpanel">
-            <div id="collider-container"></div>
+            <div class="collider-frame-wrap">
+              <iframe src="/collider/" title="Narad Collider — live 3D pipeline" allow="fullscreen" loading="lazy"></iframe>
+              <a class="collider-expand" href="/collider/" target="_blank" rel="noopener">Open full view ↗</a>
+            </div>
           </section>
 
           <!-- Needs You Tab (U6) -->
@@ -442,13 +444,8 @@ export class ShellApp {
     }));
     await this.components.get('composerCanvas').initialize();
 
-    // U: live Collider + U6: needs-you panel
-    this.components.set('collider', new Collider({
-      container: document.getElementById('collider-container'),
-      onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
-    }));
-    await this.components.get('collider').initialize();
-
+    // Collider is the authored /collider/ 3D scene embedded in the tab.
+    // U6: needs-you panel
     this.components.set('needsYou', new NeedsYou({
       container: document.getElementById('needsyou-container'),
       onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
@@ -615,7 +612,7 @@ export class ShellApp {
     
     // Update tab component
     const tabs = this.components.get('tabs');
-    if (tabs) tabs.setActive(tabId);
+    if (tabs) tabs.setActiveTab(tabId);
 
     // Show/hide tab panels
     document.querySelectorAll('.tab-panel').forEach(panel => {
