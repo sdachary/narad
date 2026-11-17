@@ -220,7 +220,7 @@ export class ShellApp {
         <!-- Main Content -->
         <main class="shell-main" id="shell-main">
           <!-- Dashboard Tab -->
-          <section id="tab-dashboard" class="tab-panel" role="tabpanel">
+          <section id="view-dashboard" class="tab-panel" role="tabpanel">
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <!-- Orb Companion -->
               <div class="card">
@@ -257,25 +257,25 @@ export class ShellApp {
           </section>
 
           <!-- Collider Tab: the authored 3D synchrotron, live from the daemon -->
-          <section id="tab-collider" class="tab-panel hidden" role="tabpanel">
+          <section id="view-collider" class="tab-panel hidden" role="tabpanel">
             <div class="collider-frame-wrap">
-              <iframe src="/collider/" title="Narad Collider — live 3D pipeline" allow="fullscreen" loading="lazy"></iframe>
-              <a class="collider-expand" href="/collider/" target="_blank" rel="noopener">Open full view ↗</a>
+              <iframe src="/shell/collider/" title="Narad Collider — live 3D pipeline" allow="fullscreen" loading="lazy"></iframe>
+              <a class="collider-expand" href="/shell/collider/" target="_blank" rel="noopener">Open full view ↗</a>
             </div>
           </section>
 
           <!-- Needs You Tab (U6) -->
-          <section id="tab-needsyou" class="tab-panel hidden" role="tabpanel">
+          <section id="view-needsyou" class="tab-panel hidden" role="tabpanel">
             <div id="needsyou-container"></div>
           </section>
 
           <!-- Presence Tab (U5) -->
-          <section id="tab-presence" class="tab-panel hidden" role="tabpanel">
+          <section id="view-presence" class="tab-panel hidden" role="tabpanel">
             <div id="presence-container"></div>
           </section>
 
           <!-- Topology Tab -->
-          <section id="tab-topology" class="tab-panel hidden" role="tabpanel">
+          <section id="view-topology" class="tab-panel hidden" role="tabpanel">
             <div class="card h-[calc(100%-2rem)]">
               <div class="card-header">
                 <h3 class="card-title">Full Topology Map</h3>
@@ -287,7 +287,7 @@ export class ShellApp {
           </section>
 
           <!-- Chat Tab -->
-          <section id="tab-chat" class="tab-panel hidden" role="tabpanel">
+          <section id="view-chat" class="tab-panel hidden" role="tabpanel">
             <div class="card h-[calc(100%-2rem)]">
               <div class="card-header">
                 <h3 class="card-title">Chat (Full)</h3>
@@ -299,12 +299,12 @@ export class ShellApp {
           </section>
 
           <!-- Composer Tab -->
-          <section id="tab-composer" class="tab-panel hidden" role="tabpanel">
+          <section id="view-composer" class="tab-panel hidden" role="tabpanel">
             <div class="composer h-full" id="composer-container"></div>
           </section>
 
           <!-- Settings Tab -->
-          <section id="tab-settings" class="tab-panel hidden" role="tabpanel">
+          <section id="view-settings" class="tab-panel hidden" role="tabpanel">
             <div class="card">
               <div class="card-header">
                 <h3 class="card-title">Settings</h3>
@@ -616,7 +616,7 @@ export class ShellApp {
 
     // Show/hide tab panels
     document.querySelectorAll('.tab-panel').forEach(panel => {
-      panel.classList.toggle('hidden', panel.id !== `tab-${tabId}`);
+      panel.classList.toggle('hidden', panel.id !== `view-${tabId}`);
     });
 
     // Special handling for composer tab
