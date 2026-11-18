@@ -109,3 +109,9 @@ The rail now expands as a fixed overlay instead of changing the grid column, so 
 **Data flow.** A `Flow: off/on` control reveals a faint ground grid, thin routes from each room to Narad and from Narad to each shared service, and slow moving packets along those routes. It is off by default so the resting view stays calm. The routes describe observation and storage paths the daemon actually uses; they do not imply invented inter-app dependencies.
 
 **Conversation.** The footer command bar is gone. One floating bubble with Narad's avatar opens a compact dialog, expandable to a larger panel. It uses the same read-only command router and real daemon APIs. Ctrl+K opens it. The product name in the dialog is just Narad.
+
+## Navigation cleanup (2026-11-18, third pass)
+
+Two bugs were found in the tab component and fixed. `Tabs.setActiveTab` still added old Tailwind classes (`text-white`, `hover:text-white/80`), which made labels vanish on the warm light theme, and never toggled the `active` class, so the terracotta bar stayed on the first tab. It now toggles `active` and emits only on a real change (the shell calls back into it, which had caused recursion).
+
+Presence and Settings were removed as tabs. Presence read real snapshot and SSE data but drew a second 3D constellation that duplicated the signal already in room detail and the Machine Room. Settings held only a lite-mode toggle made obsolete by render tiers and `prefers-reduced-motion`, a shortcut list now in Narad's `help`, and a version line. The shell has three views: The Floor, Machine Room, Needs You. `Presence.js` and its CSS were removed.

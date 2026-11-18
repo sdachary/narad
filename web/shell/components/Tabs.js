@@ -110,32 +110,16 @@ export class Tabs {
   }
 
   setActiveTab(tabId) {
-    if (this.activeTab === tabId) return;
-    
+    const changed = this.activeTab !== tabId;
     this.activeTab = tabId;
-    
-    // Update tab buttons
     this.container.querySelectorAll('.tab').forEach(tab => {
       const isActive = tab.dataset.tabId === tabId;
-      tab.setAttribute('aria-selected', isActive);
-      tab.tabIndex = isActive ? '0' : '-1';
-      if (isActive) {
-        tab.classList.add('border-b-2', 'border-[var(--accent-primary)]', 'text-white');
-        tab.classList.remove('hover:text-white/80', 'border-transparent');
-      } else {
-        tab.classList.remove('border-b-2', 'border-[var(--accent-primary)]', 'text-white');
-        tab.classList.add('hover:text-white/80', 'border-transparent');
-      }
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', String(isActive));
+      tab.tabIndex = isActive ? 0 : -1;
     });
-
-    // Update panels
-    this.container.querySelectorAll('.tab-panel').forEach(panel => {
-      const isActive = panel.id === `panel-${tabId}`;
-      panel.classList.toggle('hidden', !isActive);
-    });
-
-    this.activeTab = tabId;
-    this.onChange(tabId);
+    // ShellApp.switchTab calls back into this method; only emit on a real change.
+    if (changed) this.onChange(tabId);
   }
 
   destroy() {

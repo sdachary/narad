@@ -7,14 +7,11 @@ import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
-import { Presence } from './components/Presence.js';
 
 const TABS = [
   { id: 'floor', label: 'The Floor', icon: 'building' },
   { id: 'machine', label: 'Machine Room', icon: 'activity' },
   { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
-  { id: 'presence', label: 'Presence', icon: 'box' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 export class ShellApp {
@@ -33,29 +30,12 @@ export class ShellApp {
   async initialize() {
     if (this.initialized) return;
     this.renderShellLayout();
-    this.initializeLite();
     await this.initializeComponents();
     this.setupEventListeners();
     this.startRenderLoop();
     this.initialized = true;
     this.emit('initialized');
     console.log('[Shell] Initialized');
-  }
-
-  initializeLite() {
-    this.lite = localStorage.getItem('narad-lite') === '1';
-    document.body.classList.toggle('lite', this.lite);
-  }
-
-  toggleLite() {
-    this.lite = !this.lite;
-    document.body.classList.toggle('lite', this.lite);
-    localStorage.setItem('narad-lite', this.lite ? '1' : '0');
-    const btn = document.getElementById('lite-toggle');
-    if (btn) {
-      btn.textContent = `Lite mode: ${this.lite ? 'on' : 'off'}`;
-      btn.setAttribute('aria-pressed', String(this.lite));
-    }
   }
 
   renderShellLayout() {
@@ -112,25 +92,6 @@ export class ShellApp {
             </div>
           </section>
           <section id="view-needsyou" class="tab-panel hidden" role="tabpanel"><div id="needsyou-container"></div></section>
-          <section id="view-presence" class="tab-panel hidden" role="tabpanel"><div id="presence-container"></div></section>
-          <section id="view-settings" class="tab-panel hidden" role="tabpanel">
-            <div class="card"><div class="card-header"><h3 class="card-title">Settings</h3></div>
-              <div class="card-content space-y-6">
-                <div><h4 class="font-semibold mb-4">Mode</h4>
-                  <button class="btn btn-secondary" id="lite-toggle" aria-pressed="false">Lite mode: off</button>
-                  <p class="text-sm text-muted mt-2">Reduces motion and compacts the layout. Saved locally.</p>
-                </div>
-                <div><h4 class="font-semibold mb-4">Shortcuts</h4><div class="space-y-2 text-sm">
-                  <div class="flex justify-between"><kbd>Ctrl+K</kbd><span class="text-muted">Talk to Narad</span></div>
-                  <div class="flex justify-between"><kbd>Ctrl+Shift+K</kbd><span class="text-muted">Toggle sidebar</span></div>
-                  <div class="flex justify-between"><kbd>Ctrl+Shift+L</kbd><span class="text-muted">Toggle lite mode</span></div>
-                </div></div>
-                <div><h4 class="font-semibold mb-4">About</h4>
-                  <p class="text-sm text-muted">Narad v0.5</p>
-                </div>
-              </div>
-            </div>
-          </section>
         </main>
 
         <div id="narad-chat"></div>
@@ -169,8 +130,6 @@ export class ShellApp {
     }));
     await this.components.get('needsYou').initialize();
 
-    this.components.set('presence', new Presence({ container: document.getElementById('presence-container') }));
-    await this.components.get('presence').initialize();
   }
 
   showNotification(title, message, kind = 'info') {
@@ -182,12 +141,6 @@ export class ShellApp {
 
   setupEventListeners() {
     document.getElementById('mobile-menu')?.addEventListener('click', () => this.toggleSidebar());
-    const lite = document.getElementById('lite-toggle');
-    if (lite) {
-      lite.textContent = `Lite mode: ${this.lite ? 'on' : 'off'}`;
-      lite.setAttribute('aria-pressed', String(this.lite));
-      lite.addEventListener('click', () => this.toggleLite());
-    }
     window.addEventListener('resize', () => this.handleResize());
     document.addEventListener('keydown', (e) => this.handleKeyboardShortcuts(e));
     this.on('commandExecuted', () => {});
@@ -198,7 +151,6 @@ export class ShellApp {
     const map = {
       'ctrl+k': () => this.focusChat(),
       'ctrl+shift+k': () => this.toggleSidebar(),
-      'ctrl+shift+l': () => this.toggleLite(),
     };
     if (map[key]) { e.preventDefault(); map[key](); }
   }
@@ -244,8 +196,6 @@ export class ShellApp {
       floor: ['The Floor', 'Live architecture overview'],
       machine: ['Machine Room', 'Real-time run pipeline'],
       needsyou: ['Needs You', 'Waiting on your approval'],
-      presence: ['Presence', 'Who is active now'],
-      settings: ['Settings', 'Shell preferences'],
     }[tabId] || [tabId, ''];
     const title = document.getElementById('view-title');
     const sub = document.getElementById('view-subtitle');
@@ -277,7 +227,7 @@ export class ShellApp {
     const [verb, arg] = raw.toLowerCase().split(/\s+/);
     switch (verb) {
       case 'help':
-        return 'Commands: help · status · health · runs [n] · needs-you · events [n] · machine. Mutating actions need a step-up nonce and CONFIRM in Needs You.';
+        return 'Commands: help · status · health · runs [n] · needs-you · events [n] · machine. Shortcuts: Ctrl+K opens this chat, Ctrl+Shift+K opens the sidebar, Ctrl+Shift+T is retired. Mutating actions need a step-up nonce and CONFIRM in Needs You.';
       case 'status': {
         const s = await api.get('/api/collider/state');
         const runs = s.runs || [];
