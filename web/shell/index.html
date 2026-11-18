@@ -9,17 +9,6 @@
   <link rel="stylesheet" href="/shell/styles/design-tokens.css">
   <link rel="stylesheet" href="/shell/styles/shell.css">
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- importmap disabled for debugging -->
-  <!--
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://esm.sh/three@0.165.0",
-      "three/addons/": "https://esm.sh/three@0.165.0/addons/"
-    }
-  }
-  </script>
-  -->
 </head>
 <body>
   <div id="shell-root"></div>
@@ -53,101 +42,23 @@
   </script>
   <script type="module" src="/shell/main.js"></script>
   <script>
-    // Check if module executed
+    // Immediate check - module scripts are deferred, so this runs before module executes
+    console.log('[Debug] Pre-module check - shell-root exists:', !!document.getElementById('shell-root'));
+    
+    // Check if module executed after a short delay
     setTimeout(() => {
       const root = document.getElementById('shell-root');
       if (root) {
         const hasModuleStart = root.hasAttribute('data-module-start');
         const hasModuleEnd = root.hasAttribute('data-module-end');
-        root.setAttribute('data-module-exec-check', hasModuleStart ? 'start' : (hasModuleEnd ? 'end' : 'none'));
+        const result = hasModuleStart ? 'start' : (hasModuleEnd ? 'end' : 'none');
+        root.setAttribute('data-module-exec-check', result);
+        document.body.setAttribute('data-module-exec-result', result);
+        console.log('[Debug] Module exec check:', result);
+      } else {
+        document.body.setAttribute('data-module-exec-result', 'no-root');
       }
     }, 100);
-  </script>
-  <script>
-    // Debug: check module execution after 50ms
-    setTimeout(() => {
-      console.log('[Debug] 50ms check');
-      const root = document.getElementById('shell-root');
-      if (root) {
-        const attrs = [];
-        if (root.hasAttribute('data-module-start')) attrs.push('module-start');
-        if (root.hasAttribute('data-module-end')) attrs.push('module-end');
-        if (root.hasAttribute('data-module-load-time')) attrs.push('load-time:' + root.dataset.moduleLoadTime);
-        if (root.hasAttribute('data-module-load-time-end')) attrs.push('load-time-end:' + root.dataset.moduleLoadTimeEnd);
-        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
-        if (root.hasAttribute('data-initialized')) attrs.push('initialized');
-        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-        if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
-        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
-        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-        if (root.hasAttribute('data-module-load-time')) attrs.push('load-time:' + root.dataset.moduleLoadTime);
-        if (root.hasAttribute('data-module-load-time-end')) attrs.push('load-time-end:' + root.dataset.moduleLoadTimeEnd);
-        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
-        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-        
-        root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
-        console.log('[Debug] 50ms check - data-debug-attrs:', attrs.join(',') || 'none');
-      } else {
-        console.error('[Debug] 50ms check - shell-root not found');
-      }
-    }, 50);
-    
-    console.log('[Debug] setTimeout callback registered');
-    // MutationObserver to detect shell-root removal
-    const root = document.getElementById('shell-root');
-    if (root) {
-      const observer = new MutationObserver((mutations) => {
-        mutations.forEach((mutation) => {
-          if (mutation.type === 'childList') {
-            mutation.removedNodes.forEach((node) => {
-              const info = node.nodeName + (node.id ? '#' + node.id : '') + (node.className ? '.' + node.className : '');
-              console.log('[MutationObserver] removed node:', info);
-              if (node.id === 'shell-root') {
-                console.error('[MutationObserver] shell-root was removed!');
-                document.body.setAttribute('data-shellroot-removed', 'true');
-                document.body.setAttribute('data-removed-node-info', info);
-              }
-              // Also check if it's a parent of shell-root
-              if (node.querySelector && node.querySelector('#shell-root')) {
-                console.log('[MutationObserver] shell-root removed as descendant of:', info);
-                document.body.setAttribute('data-shellroot-removed-descendant', 'true');
-              }
-            });
-          }
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-        console.log('[Debug] MutationObserver attached to body for shell-root');
-      } else {
-        console.error('[Debug] shell-root not found for MutationObserver');
-      }
-      
-      setTimeout(() => {
-        try {
-          console.log('[Debug] setTimeout callback fired');
-          const root = document.getElementById('shell-root');
-          if (root) {
-            const attrs = [];
-            if (root.hasAttribute('data-module-start')) attrs.push('module-start');
-            if (root.hasAttribute('data-module-end')) attrs.push('module-end');
-            if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
-            if (root.hasAttribute('data-initialized')) attrs.push('initialized');
-            if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-            if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
-            if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
-            if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-            
-            root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
-            root.setAttribute('data-settimeout-fired', 'true');
-            console.log('[Debug] data-debug-attrs set to:', attrs.join(',') || 'none');
-          } else {
-            console.error('[Debug] shell-root not found in setTimeout');
-            document.body.setAttribute('data-settimeout-error', 'root-not-found');
-          }
-        } catch (e) {
-          console.error('[Debug] setTimeout callback error:', e);
-          document.body.setAttribute('data-settimeout-error', e.message);
-        }
-      }, 200);
   </script>
 </body>
 </html>
