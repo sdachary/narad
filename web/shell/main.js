@@ -32,6 +32,10 @@ console.log('[Main] Module loaded, imports resolved');
 // Module scripts are deferred, so DOMContentLoaded may have already fired
 async function initializeShell() {
   console.log('[Main] initializeShell called');
+  const root = document.getElementById('shell-root');
+  if (root) {
+    root.setAttribute('data-init-shell-called', 'true');
+  }
   try {
     // Initialize the shell application
     const shell = new ShellApp();
