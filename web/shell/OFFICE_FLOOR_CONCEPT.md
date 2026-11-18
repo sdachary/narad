@@ -1,0 +1,69 @@
+# Narad as butler: the Office Floor
+
+## The idea
+
+Narad watches a set of services. The old shell made the observer hunt through eight tabs to find out which ones needed attention. The floor replaces that hunt with one picture: a roofless office floor where each app is a room. A light on the door tells you the room's state. One input bar at the bottom is the only way to speak to Narad.
+
+The building is a reading aid, not a game. It carries status, location and scale. Nothing about it invents data: a room whose last health check is missing stays dark.
+
+## What the observer does here
+
+1. **See fleet health in one glance.** Eleven lights, four states. No clicking needed to know something is wrong.
+2. **Triage one room.** Click a red or amber room. The side panel shows the exact endpoint, the raw plugin status, the last check time, response time, and the recent runs that touched it. That is enough to decide whether to ignore it or dig deeper.
+3. **Act without switching tools.** Type `health`, `status`, `runs 5`, `needs-you` or `events 5` into the one command bar. Narad answers from the daemon API in the panel above the bar. Protected actions (`freeze`, `liftfreeze`, `revert`) are named but not executed here; they need a nonce and `CONFIRM` in Needs You.
+4. **Go deeper when the light alone is not enough.** `machine` opens the Machine Room, the WebGL collider that shows the run pipeline as a six-station ring. It reads the same daemon state as the floor.
+
+## Status semantics
+
+| Light | Meaning | Source |
+|---|---|---|
+| green | Last health check reported `ok` | `plugin_results.health[].status` from the newest run |
+| amber | `degraded`, `warning`, `maintenance` or `skipped` | same |
+| red | `error`, `fail` or `down` | same |
+| dark | No health check in the current 50-run snapshot | no data; never shown as healthy |
+
+Lights update on a 15-second poll. The header shows `daemon live` with the state timestamp, or `daemon offline` when the API fails. On offline, the last known lights stay visible and are labelled as such.
+
+## Room roster
+
+The rooms are the health endpoints in `config/narad.yaml` (`plugins.health.config.endpoints`), not invented categories. Each room contains an endpoint, a desk label for its job, and a light. The side panel adds live values.
+
+| Room | Endpoint checked | Job |
+|---|---|---|
+| Sampada | `sampada.vayalabs.in/` | Household finance OS |
+| Bepara | `bepara.vayalabs.in/` | Billing frontend |
+| Bepara API | `bepara.vayalabs.in/api/health` | Billing API Worker |
+| Chitragupta | `chitragupta.vayalabs.in/` | GST accounting |
+| Udhyam | `udhyam.vayalabs.in/` | Inventory |
+| Sadhan | `sadhan.vayalabs.in/` | Career platform |
+| Vishwakarma | `vishwakarma.vayalabs.in/` | Infra templates |
+| Darpan | `darpan.vayalabs.in/` | DPDP console |
+| Prayog | `prayog.vayalabs.in/` | Browser tools |
+| Core API | `api.vayalabs.in/api/auth/ok` | Auth + PostgREST |
+| Gatus | `gatus.vayalabs.in/` | Monitoring |
+
+The corridor is Narad's own desk. It carries the `awaiting you` count from `/api/needs-you`; the text changes to `all clear` when there are no approvals.
+
+## Why the Machine Room stays
+
+The collider answers a different question from the floor. The floor says *which room is sick*. The Machine Room says *where a run is in the pipeline and what happened at each station*. It is a detail view, not a second dashboard.
+
+The old collider mixed an authored particle simulation with real data. Browser inspection on 2026-11-17 showed nine simulated runs with IDs 41–49 in the scene while 35 of 50 real daemon runs were missing. The HUD read `[3,0,3,3,0,15]` where the daemon reported `[0,0,1,0,0,49]`. Worse, the simulation advanced real runs around the ring and incremented its own totals, so the visual and the data drifted apart every frame.
+
+The fix removes the simulation. The scene now has one entry point, `sync(runs, totals, stationCounts)`, called by a 10-second poll of `/api/collider/state` and by SSE events from `/api/stream`. Station counts and totals come straight from the daemon; the scene never derives them from particle positions. SSE handlers read `run_id` from the event's top level, where the daemon emits it, instead of from `payload`. A `● live` / `● offline` indicator shows which state the scene is showing.
+
+## Removed from the shell
+
+- **Orb Companion** and **Topology Map**: neither read daemon data. They were animation with no signal.
+- **Chat tab and `ChatInterface`**: its replies were five canned strings, including invented figures ("26 nodes", "1.2k msg/s").
+- **Composer tab**, **node-details drawer** and the **duplicate `#chat-input`**: no remaining path used them.
+- **The duplicate command input in the footer** was kept; the chat input was the one removed.
+
+The two remaining secondary views, Needs You and Presence, read live daemon data and stay. The tab count drops from eight to five, and the default view is the floor.
+
+## Known limits
+
+- The floor does not show per-room historical trends. The state API returns a snapshot, not a time series. Add history when the daemon stores it.
+- Command responses are read-only. Writing to the daemon from the shell needs a step-up flow that does not exist yet.
+- `bepara-api` and `Core API` are health endpoints, not separate buildings; they sit in rooms because the config lists them as endpoints.
+- Room position on the floor is fixed. It groups by row, not by importance. A red room is visible wherever it sits.

@@ -26,17 +26,15 @@ export class Tabs {
             role="tab"
             id="tab-${tab.id}"
             data-tab-id="${tab.id}"
-            class="tab px-4 py-2 text-sm font-medium text-white/60 hover:text-white border-b-2 border-transparent transition-all duration-200 ${tab.id === this.activeTab ? 'border-b-2 border-[var(--accent-primary)] text-white' : 'hover:text-white/80'}"
+            class="tab ${tab.id === this.activeTab ? 'active' : ''}"
             aria-selected="${tab.id === this.activeTab}"
             aria-controls="panel-${tab.id}"
             tabindex="${tab.id === this.activeTab ? '0' : '-1'}"
           >
-            <span class="flex items-center gap-2">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4" aria-hidden="true">
-                ${this.getTabIcon(tab.icon)}
-              </svg>
-              <span>${tab.label}</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              ${this.getTabIcon(tab.icon)}
             </svg>
+            <span>${tab.label}</span>
           </button>
         `).join('')}
       </div>
@@ -62,6 +60,10 @@ export class Tabs {
       'message-square': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M15.54 15a6 6 0 0 0-6 6v2h12v-2a6 6 0 0 0-6-6z"/>',
       'settings': '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
       'layout-dashboard': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+      'building': '<rect x="4" y="3" width="16" height="18" rx="1"/><line x1="9" y1="21" x2="9" y2="8"/><line x1="15" y1="21" x2="15" y2="8"/><line x1="4" y1="14" x2="20" y2="14"/>',
+      'activity': '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+      'alert-circle': '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+      'box': '<path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><line x1="12" y1="13" x2="12" y2="21"/>',
     };
     return icons[iconName] || '<circle cx="12" cy="12" r="10"/>';
   }

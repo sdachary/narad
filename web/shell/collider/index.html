@@ -111,6 +111,7 @@ body{background:var(--bg);color:var(--steel);font-family:var(--display);overflow
         <button data-q="ultra" aria-pressed="false">Ultra</button>
         <button data-q="8k" aria-pressed="false" title="Renders up to 7680 x 4320 and downsamples. Needs a strong GPU and about 1 GB of video memory.">8K</button>
       </div>
+      <div class="ro" id="conn">connecting…</div>
       <div class="ro" id="ro">starting renderer</div>
     </div>
   </div>
@@ -489,66 +490,48 @@ function triggerBurst(s,rgb){
   st.pulse=1;
 }
 
-/* ---------- run simulation ---------- */
+/* ---------- real run state (no simulation) ---------- */
 const COL={run:[.25,.88,1],await:[1,.69,.18],fail:[1,.36,.38],ok:[.36,.94,.55]};
-const CARDS=['P0 · commands.py dispatch','T1 · runs telemetry columns','S1 · cardcheck validator','E1 · cloudflared tunnel','H2 · zram and earlyoom','Mon3 · dead-man switch','P1 · narad_status tool','Mem1 · lessons seq and API','M2 · branch merger loop','P0 · auth.py token check','S2 · pick_next skips bad cards','Mon2 · dual-probe Gatus'];
-const runs=[];let seq=40,totals={pushed:0,failed:0};
-function segOf(a){return a<0?0:Math.min(N-1,Math.floor(a/(TAU/N)+1e-6));}
-function spawn(ang){
-  if(runs.length>=MAXR)return null;
-  const used={};runs.forEach(function(r){used[r.slot]=1;});
-  let slot=0;while(used[slot])slot++;
-  const r={id:++seq,slot:slot,card:CARDS[seq%CARDS.length],ang:ang,state:'run',spd:rnd(.10,.15),spr:0,hold:0,fade:0,willFail:Math.random()<.14,approved:false,dead:false};
-  runs.push(r);return r;
+const runs=[];let totals={pushed:0,failed:0},stationCounts=[0,0,0,0,0,0];
+const endAng=TAU-.12;
+function stateOf(r){
+  const s=String(r.status||'').toLowerCase(),o=String(r.outcome||'').toLowerCase();
+  if(s==='completed'||s==='finished')return (o==='ok'||o==='success'||o==='merged')?'ok':'fail';
+  if(s==='awaiting'||s==='needsyou')return 'await';
+  return 'run';
 }
-(function seed(){
-  for(let i=0;i<8;i++){
-    const r=spawn(rnd(.15,TAU-.4));if(!r)break;
-    r.spr=1;r.willFail=false;r.approved=r.ang>stAng(4);
-    if(r.ang>stAng(5)){r.state='ok';r.approved=true;}
-  }
-  const w=spawn(stAng(4)-.04);if(w){w.state='await';w.hold=7;w.spr=.4;w.card=CARDS[8];}
-})();
-function onCross(r,s){
-  if(s===3&&r.willFail){r.state='fail';r.fade=0;totals.failed++;triggerBurst(s,COL.fail);return;}
-  if(s===4&&!r.approved){r.state='await';r.hold=rnd(3,7);r.ang=stAng(4)-.04;triggerBurst(s,COL.await);return;}
-  if(s===5){r.state='ok';totals.pushed++;triggerBurst(s,COL.ok);return;}
-  triggerBurst(s,r.state==='ok'?COL.ok:COL.run);
+function angleForState(st){
+  if(st==='ok'||st==='fail')return endAng;
+  if(st==='await')return stAng(4)-.04;
+  return stAng(2)+.06;
 }
-function stepRun(r,dt){
-  if(r.state==='await'){
-    r.hold-=dt;
-    if(r.hold>0){r.spr+=(.4-r.spr)*Math.min(1,dt*4);return;}
-    r.state='run';r.approved=true;
-  }
-  if(r.state==='fail'||r.state==='fading'){
-    r.fade+=dt;r.spr=Math.max(0,1-r.fade/1.8);r.ang+=r.spd*.25*dt;
-    if(r.spr<=0)r.dead=true;return;
-  }
-  r.spr+=(1-r.spr)*Math.min(1,dt*3);
-  const prev=r.ang;r.ang+=r.spd*dt;
-  for(let s=0;s<N;s++){const a=stAng(s);if(prev<a&&r.ang>=a)onCross(r,s);}
-  if(r.ang>=TAU-.05&&(r.state==='ok'||r.state==='run')){r.state='fading';r.fade=0;}
-}
-let spawnIn=1.2;
-function simulate(dt){
-  spawnIn-=dt;
-  if(spawnIn<=0){spawn(-.01);spawnIn=rnd(1.8,3.6);}
-  runs.forEach(function(r){stepRun(r,dt);});
-  for(let i=runs.length-1;i>=0;i--)if(runs[i].dead)runs.splice(i,1);
+function updateRunUniforms(){
   for(let i=0;i<MAXR;i++)uSpr.value[i]=0;
   runs.forEach(function(r){
-    const c=COL[r.state==='fading'?'ok':r.state];
+    const c=COL[r.state]||COL.run;
     uAng.value[r.slot]=r.ang;uSpr.value[r.slot]=r.spr;
     const fl=r.state==='await'?.75+.25*Math.sin(uTime.value*9):1;
     uCol.value[r.slot].set(c[0]*fl,c[1]*fl,c[2]*fl);
   });
-  stations.forEach(function(st,i){
+}
+function sync(list,tot,cnts){
+  runs.length=0;
+  (list||[]).slice(0,MAXR).forEach(function(real,i){
+    const st=stateOf(real);
+    runs.push({id:real.id,slot:i,card:real.card||real.app_name||('run #'+real.id),state:st,ang:angleForState(st),spr:1});
+  });
+  if(tot)totals={pushed:tot.pushed||0,failed:tot.failed||0};
+  if(Array.isArray(cnts)&&cnts.length===N)stationCounts=cnts.slice();
+  updateRunUniforms();hud();
+}
+function animateBursts(dt){
+  stations.forEach(function(st){
     if(st.age<1){st.age=Math.min(1,st.age+dt/1.3);[st.burst,st.flash].forEach(function(p){p.material.uniforms.uAge.value=st.age;});if(st.age>=1){st.burst.visible=false;st.flash.visible=false;}}
     st.pulse=Math.max(0,st.pulse-dt*1.6);
     st.light.intensity=1.2+st.pulse*14;
     const k=2.2+st.pulse*3.5;st.halo.color.copy(C('#41e0ff')).multiplyScalar(k);
   });
+  if(runs.some(function(r){return r.state==='await';}))updateRunUniforms();
 }
 
 /* ---------- HUD ---------- */
@@ -563,14 +546,14 @@ STAGES.forEach(function(s,i){
 });
 const PILL={run:['p-run','running'],await:['p-await','awaiting you'],fail:['p-fail','failed verify'],ok:['p-ok','on branch'],fading:['p-ok','merged']};
 function hud(){
-  const counts=new Array(N).fill(0);let aw=0;
-  runs.forEach(function(r){if(r.state==='fail'||r.state==='fading')return;counts[segOf(r.ang)]++;if(r.state==='await')aw++;});
+  const counts=stationCounts.slice();
+  const aw=runs.filter(function(r){return r.state==='await';}).length;
   counts.forEach(function(c,i){
     stageRows[i].querySelector('.v').textContent=c;stageLbl[i].querySelector('i').textContent=c;
-    const hot=(i===4&&aw>0);stageRows[i].classList.toggle('hot',hot);stageLbl[i].classList.toggle('hot',hot);
+    const hot=(i===4&&(aw>0||c>0));stageRows[i].classList.toggle('hot',hot);stageLbl[i].classList.toggle('hot',hot);
   });
   document.getElementById('tp').textContent=totals.pushed;document.getElementById('tf').textContent=totals.failed;document.getElementById('ta').textContent=aw;
-  const list=runs.slice().sort(function(a,b){return b.id-a.id;}).slice(0,6);
+  const list=runs.slice(0,6);
   elRuns.innerHTML=list.map(function(r){const p=PILL[r.state]||PILL.run;return '<div class="run"><span class="id">#'+r.id+'</span><span class="t">'+r.card+'</span><span class="pill '+p[0]+'">'+p[1]+'</span></div>';}).join('');
 }
 const tmpV=new THREE.Vector3();
@@ -693,7 +676,7 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(now-last)/1000);last=now;
   uTime.value+=dt;finalPass.uniforms.uTime.value=uTime.value%100;
-  simulate(dt);
+  animateBursts(dt);
   if(tw){
     tw.t+=dt;const k=ease(Math.min(1,tw.t/tw.dur));
     cam.position.lerpVectors(tw.fp,tw.tp,k);controls.target.lerpVectors(tw.ft,tw.tt,k);cam.lookAt(controls.target);
@@ -714,12 +697,13 @@ function frame(now){
 hud();
 requestAnimationFrame(frame);
 
-// Live bridge: let the shell adapter feed real daemon state into this scene.
+// Live bridge: the shell adapter feeds real daemon state into this scene.
 window.__naradCollider={
   stages:STAGES,
   get runs(){return runs;},
   get totals(){return totals;},
-  spawn:spawn,
+  get stationCounts(){return stationCounts;},
+  sync:sync,
   burst:triggerBurst,
   hud:hud,
   stationAngle:stAng,
@@ -730,75 +714,50 @@ window.__naradCollider={
 </script>
 
 <script>
-/* Live adapter: real daemon runs drive the synchrotron; the 3D scene stays authored. */
+/* Live adapter: daemon state is the only source of truth for runs, stations and totals. */
 (function(){
 'use strict';
-const bridge=window.__naradCollider;
-if(!bridge)return;
+const b=window.__naradCollider;
+if(!b)return;
 const TAU=Math.PI*2;
-const stateOf=function(r){
-  const s=(r.status||'').toLowerCase(), o=(r.outcome||'').toLowerCase();
-  if(s==='completed'||s==='finished')return (o==='ok'||o==='success'||o==='merged')?'ok':'fail';
-  if(s==='awaiting'||s==='needsyou')return 'await';
-  return 'run';
+const byId=function(id){return b.runs.find(function(r){return String(r.id)===String(id);});};
+const stamp=function(ok,ts){
+  const el=document.getElementById('conn');if(!el)return;
+  el.innerHTML=ok?'<b>● live</b> · '+new Date(ts*1000).toLocaleTimeString():'<b style="color:var(--bad)">● offline</b> · last known state';
 };
-const angleFor=function(r,station){
-  if(typeof station==='number'&&station>=0&&station<6)return bridge.stationAngle(station)+.06;
-  const st=stateOf(r);
-  if(st==='ok'||st==='fail')return TAU-.12;
-  if(st==='await')return bridge.stationAngle(4)-.04;
-  return bridge.stationAngle(2)+.06;
-};
-const byId=function(id){return bridge.runs.find(function(r){return String(r.id)===String(id);});};
-function apply(runs,totals){
-  runs.forEach(function(real){
-    let v=byId(real.id);
-    if(!v){
-      v=bridge.spawn(angleFor(real));
-      if(!v)return;
-      v.id=real.id;
-    }
-    const st=stateOf(real);
-    v.state=st;
-    v.card=real.card||real.app_name||('run #'+real.id);
-    if(st==='ok'||st==='fail')v.ang=TAU-.12;
-    if(st==='await')v.ang=bridge.stationAngle(4)-.04;
-  });
-  if(totals){
-    bridge.totals.pushed=totals.pushed||0;
-    bridge.totals.failed=totals.failed||0;
-  }
-  bridge.hud();
-}
 function poll(){
   fetch('/api/collider/state',{credentials:'same-origin'})
     .then(function(r){return r.ok?r.json():null;})
-    .then(function(s){if(s)apply(s.runs||[],s.totals);})
-    .catch(function(){});
+    .then(function(s){if(s){b.sync(s.runs||[],s.totals,s.station_counts);stamp(true,s.ts);}else stamp(false);})
+    .catch(function(){stamp(false);});
 }
 poll();
 setInterval(poll,10000);
 try{
   const es=new EventSource('/api/stream',{withCredentials:true});
+  const idOf=function(ev){return ev.run_id!=null?ev.run_id:(ev.payload&&(ev.payload.runId||ev.payload.run_id));};
   es.addEventListener('run_advanced',function(e){
     try{
-      const p=JSON.parse(e.data).payload||{};
-      const v=byId(p.runId||p.run_id);
-      if(v&&typeof p.station==='number'){
-        v.ang=bridge.stationAngle(p.station)+.06;
-        if(p.station===3||p.station===5){
-          const c=p.station===5?bridge.colors.ok:bridge.colors.run;
-          bridge.burst(p.station,[c[0],c[1],c[2]]);
-        }
-        bridge.hud();
+      const ev=JSON.parse(e.data),v=byId(idOf(ev)),st=ev.payload&&ev.payload.station;
+      if(v&&typeof st==='number'&&st>=0&&st<6){
+        v.ang=b.stationAngle(st)+.06;
+        if(st===3||st===5){const c=st===5?b.colors.ok:b.colors.run;b.burst(st,[c[0],c[1],c[2]]);}
+        b.hud();
       }
     }catch(err){}
   });
   es.addEventListener('run_completed',function(e){
-    try{const p=JSON.parse(e.data).payload||{};const v=byId(p.runId||p.run_id);
-      if(v){v.state=(p.outcome==='ok')?'ok':'fail';v.ang=TAU-.12;bridge.burst(5,p.outcome==='ok'?bridge.colors.ok:bridge.colors.fail);bridge.hud();}
+    try{
+      const ev=JSON.parse(e.data),v=byId(idOf(ev));
+      if(v){
+        v.state=ev.payload&&ev.payload.outcome==='ok'?'ok':'fail';v.ang=TAU-.12;
+        const c=v.state==='ok'?b.colors.ok:b.colors.fail;b.burst(5,[c[0],c[1],c[2]]);b.hud();
+      }
     }catch(err){}
   });
+  // ponytail: aggregate metrics come only from /api/collider/state. The SSE
+  // station_counts snapshot uses a 15-run window, the REST endpoint uses 50 —
+  // applying both would make the HUD contradict the daemon. SSE drives motion only.
 }catch(err){}
 }());
 </script>

@@ -14,7 +14,6 @@ export class CommandInput {
     this.currentInput = '';
     this.completions = [];
     this.completionIndex = -1;
-    this.showCompletions = false;
     
     this.initialize();
   }
@@ -44,7 +43,7 @@ export class CommandInput {
         <button id="send-cmd" class="btn btn-primary btn-sm px-4 py-2 ml-2" title="Send (Enter)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <path d="M22 2L11 13"/>
-            <path d="M22 2l-7 20-4-9-9-4 20 20-4-9-9-4 20"/>
+            <path d="M22 2 15 22l-4-9-9-4z"/>
           </svg>
         </button>
       </div>

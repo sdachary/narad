@@ -51,6 +51,17 @@ body {
   padding: var(--space-4);
   gap: var(--space-4);
   overflow-y: auto;
+  transition: padding var(--transition-fast), opacity var(--transition-fast);
+}
+
+/* Collapse Sidebar: the button toggles this class on <body>. */
+body.sidebar-collapsed .shell-layout { grid-template-columns: 0 1fr; }
+body.sidebar-collapsed .shell-sidebar {
+  padding: 0;
+  border-right: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .sidebar-section {
@@ -174,6 +185,19 @@ body {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--accent-success); }
   50% { opacity: 0.5; box-shadow: 0 0 8px 4px var(--glow-success); }
 }
+
+/* Footer — one command surface, always visible */
+.shell-footer {
+  grid-area: footer;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-primary);
+  padding: var(--space-3) var(--space-4);
+}
+
+/* Sidebar navigation reads as a vertical list, not a horizontal tab strip. */
+#tabs-container .tabs { flex-direction: column; border-bottom: 0; gap: var(--space-1); }
+#tabs-container .tab { padding: var(--space-2) var(--space-3); border-bottom: 0; border-left: 2px solid transparent; margin-bottom: 0; }
+#tabs-container .tab.active { border-bottom-color: transparent; border-left-color: var(--accent-primary); }
 
 /* Main Content */
 .shell-main {
