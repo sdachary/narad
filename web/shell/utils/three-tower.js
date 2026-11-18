@@ -580,6 +580,7 @@ class VoxelBuilder {
 
       // Flow particles - quality-based count
       const count = Math.floor((quality.corridorParticles || 40) / corridor.utilities.length);
+      const particleGeo = new THREE.BufferGeometry();
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
       const sizes = new Float32Array(count);
