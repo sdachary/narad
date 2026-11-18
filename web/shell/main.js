@@ -18,7 +18,12 @@ import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
 // import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
-// Immediate execution marker
+// Immediate execution marker - visible in DOM
+const root = document.getElementById('shell-root');
+if (root) {
+  root.setAttribute('data-module-start', 'true');
+}
+
 console.log('[Main] Module execution START');
 
 console.log('[Main] Module loaded, imports resolved');
@@ -71,3 +76,8 @@ export { Collider } from './components/Collider.js';
 export { NeedsYou } from './components/NeedsYou.js';
 
 console.log('[Main] Module execution END');
+
+const root2 = document.getElementById('shell-root');
+if (root2) {
+  root2.setAttribute('data-module-end', 'true');
+}
