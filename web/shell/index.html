@@ -82,7 +82,9 @@
   <script type="module" src="/shell/main.js"></script>
   <script>
     // Debug: check module execution after 200ms
+    console.log('[Debug] setTimeout callback registered');
     setTimeout(() => {
+      console.log('[Debug] setTimeout callback fired');
       const root = document.getElementById('shell-root');
       if (root) {
         const attrs = [];
@@ -96,6 +98,9 @@
         if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
         
         root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
+        console.log('[Debug] data-debug-attrs set to:', attrs.join(',') || 'none');
+      } else {
+        console.error('[Debug] shell-root not found in setTimeout');
       }
     }, 200);
   </script>
