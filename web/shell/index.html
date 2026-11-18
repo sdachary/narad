@@ -98,9 +98,11 @@
         if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
         
         root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
+        root.setAttribute('data-settimeout-fired', 'true');
         console.log('[Debug] data-debug-attrs set to:', attrs.join(',') || 'none');
       } else {
         console.error('[Debug] shell-root not found in setTimeout');
+        document.body.setAttribute('data-settimeout-error', 'root-not-found');
       }
     }, 200);
   </script>
