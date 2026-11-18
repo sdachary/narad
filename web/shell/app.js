@@ -30,13 +30,22 @@ export class ShellApp {
 
   async initialize() {
     if (this.initialized) return;
+    console.log('[Shell] initialize() called');
     this.renderShellLayout();
+    console.log('[Shell] renderShellLayout done');
     await this.initializeComponents();
+    console.log('[Shell] initializeComponents done');
     this.setupEventListeners();
     this.startRenderLoop();
     this.initialized = true;
     this.emit('initialized');
     console.log('[Shell] Initialized');
+    
+    // Visible indicator
+    const root = document.getElementById('shell-root');
+    if (root) {
+      root.setAttribute('data-initialized', 'true');
+    }
   }
 
   renderShellLayout() {

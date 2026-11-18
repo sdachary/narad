@@ -30,6 +30,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.log('[Narad] Initialized successfully');
   } catch (error) {
     console.error('[Narad] Initialization failed:', error);
+    // Show error in DOM
+    const root = document.getElementById('shell-root');
+    if (root) {
+      root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
+        <h2>Initialization Failed</h2>
+        <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${error.stack || error.message}</pre>
+      </div>`;
+    }
   }
 });
 
