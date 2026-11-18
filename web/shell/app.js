@@ -27,6 +27,12 @@ export class ShellApp {
     };
     this.eventBus = new EventEmitter();
     this.initialized = false;
+    
+    // Visible indicator
+    const root = document.getElementById('shell-root');
+    if (root) {
+      root.setAttribute('data-shellapp-constructed', 'true');
+    }
   }
 
   async initialize() {
