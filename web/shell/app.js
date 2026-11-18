@@ -7,6 +7,7 @@ import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
+import { ThreeTower } from './utils/three-tower.js';
 
 const TABS = [
   { id: 'floor', label: 'The Floor', icon: 'building' },
@@ -79,10 +80,11 @@ export class ShellApp {
 
         <main class="shell-main" id="shell-main">
           <section id="view-floor" class="tab-panel" role="tabpanel">
-            <div class="building-frame-wrap">
-              <iframe src="/shell/building/" title="The Floor — interactive 3D office floor" allow="fullscreen" loading="lazy"></iframe>
-              <a class="collider-expand" href="/shell/building/" target="_blank" rel="noopener">Open full view ↗</a>
+            <div class="building-frame-wrap" id="tower-container">
+              <div id="tower-canvas-wrapper"></div>
+              <div class="tower-controls" id="tower-controls"></div>
             </div>
+            <div class="tower-readout" id="tower-readout" aria-live="polite">ACHARYLAB TOWER — Click a floor to explore</div>
           </section>
           <section id="view-machine" class="tab-panel hidden" role="tabpanel">
             <div class="collider-frame-wrap">
@@ -129,7 +131,64 @@ export class ShellApp {
     }));
     await this.components.get('needsYou').initialize();
 
+    // Initialize ThreeTower for the floor view
+    this.initThreeTower();
+
     this.startSyncStatusPolling();
+  }
+
+  initThreeTower() {
+    const container = document.getElementById('tower-canvas-wrapper');
+    const controlsContainer = document.getElementById('tower-controls');
+    const readout = document.getElementById('tower-readout');
+    
+    if (!container) return;
+
+    this.threeTower = new ThreeTower({
+      container,
+      onFloorSelect: (floorKey) => this.onThreeTowerFloorSelect(floorKey),
+      onReadoutUpdate: (text) => {
+        const readout = document.getElementById('tower-readout');
+        if (readout) readout.textContent = text;
+      }
+    });
+
+    // Build floor control buttons
+    this.buildTowerControls();
+  }
+
+  buildTowerControls() {
+    const container = document.getElementById('tower-controls');
+    if (!container) return;
+
+    const floors = [
+      { key: 'oradb', label: '1 Data Tier', color: '#3b82f6' },
+      { key: 'oradev', label: '2 AI Tier', color: '#7c3aed' },
+      { key: 'cloudflare', label: '3 Edge Tier', color: '#f38020' },
+      { key: 'external', label: '4 Rooftop', color: '#64748b' },
+    ];
+
+    container.innerHTML = floors.map(f => 
+      `<button class="tower-btn" data-floor="${f.key}" style="background:${f.color}">${f.label}</button>`
+    ).join('') + `<button class="tower-btn tower-btn--outage" data-outage style="background:#b5472e">0 Outage</button>`;
+
+    container.querySelectorAll('[data-floor]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const floor = btn.dataset.floor;
+        this.threeTower?.setFloor(floor);
+        container.querySelectorAll('[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === floor));
+      });
+    });
+
+    container.querySelector('[data-outage]')?.addEventListener('click', () => {
+      this.threeTower?.triggerOutageSimulation();
+      container.querySelector('[data-outage]').classList.toggle('active');
+    });
+  }
+
+  onThreeTowerFloorSelect(floorKey) {
+    // Could trigger other UI updates here
+    console.log('[ThreeTower] Floor selected:', floorKey);
   }
 
   showNotification(title, message, kind = 'info') {
@@ -235,6 +294,12 @@ export class ShellApp {
   }
 
   switchTab(tabId) {
+    // Dispose ThreeTower when leaving floor tab
+    if (this.state.activeTab === 'floor' && tabId !== 'floor') {
+      this.threeTower?.dispose();
+      this.threeTower = null;
+    }
+
     this.state.activeTab = tabId;
     const meta = {
       floor: ['The Floor', 'Live architecture overview'],
@@ -249,6 +314,12 @@ export class ShellApp {
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('hidden', panel.id !== `view-${tabId}`);
     });
+
+    // Initialize ThreeTower when entering floor tab
+    if (tabId === 'floor' && !this.threeTower) {
+      this.initThreeTower();
+    }
+
     this.emit('tabChanged', tabId);
   }
 
@@ -333,6 +404,8 @@ export class ShellApp {
   off(event, handler) { this.eventBus.off(event, handler); }
 
   destroy() {
+    this.threeTower?.dispose();
+    this.threeTower = null;
     this.components.forEach((c) => c.destroy?.());
     this.components.clear();
     this.eventBus.removeAllListeners();

@@ -1715,3 +1715,159 @@ body {
   .nc-panel { right: 12px; bottom: 84px; width: calc(100vw - 24px); height: min(520px, calc(100vh - 104px)); }
   .nc-panel.is-large { width: calc(100vw - 24px); height: calc(100vh - 104px); }
 }
+
+/* ThreeTower — True 3D Infrastructure Building */
+#tower-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 520px;
+  background: var(--bg-primary, #03050a);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+#tower-canvas-wrapper {
+  width: 100%;
+  height: 100%;
+  min-height: 520px;
+  position: relative;
+}
+
+#tower-canvas-wrapper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tower-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  padding: 12px 16px;
+  background: var(--bg-secondary, #0a0a14);
+  border-top: 1px solid var(--border-primary, #1e1e2e);
+}
+
+.tower-btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 999px;
+  font: 500 12px var(--font-mono, monospace);
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.tower-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.tower-btn.active {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.tower-btn--outage {
+  background: linear-gradient(135deg, #b5472e, #991b1b) !important;
+}
+
+.tower-btn--outage.active {
+  animation: tower-pulse 1s ease-in-out infinite;
+}
+
+@keyframes tower-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 #b5472e; }
+  50% { box-shadow: 0 0 20px 8px #b5472e; }
+}
+
+.tower-readout {
+  padding: 8px 16px;
+  font: 400 12px var(--font-mono, monospace);
+  color: var(--fg-muted, #8c8c90);
+  text-align: center;
+  background: var(--bg-secondary, #0a0a14);
+  border-top: 1px solid var(--border-primary, #1e1e2e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tower-readout::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-success, #22c55e);
+  margin-right: 8px;
+  box-shadow: 0 0 8px 2px var(--glow-success, #22c55e40);
+  animation: tower-readout-pulse 2s ease-in-out infinite;
+}
+
+@keyframes tower-readout-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 8px 2px var(--glow-success, #22c55e40); }
+  50% { opacity: 0.5; box-shadow: 0 0 16px 4px var(--glow-success, #22c55e40); }
+}
+
+/* ThreeTower DOM labels */
+.floor-label, .service-label, .roof-label, .signage-label, .riser-label {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.floor-label {
+  background: rgba(10, 10, 20, 0.85);
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-primary, #1e1e2e);
+  backdrop-filter: blur(8px);
+}
+
+.service-label {
+  background: rgba(10, 10, 20, 0.8);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.roof-label {
+  background: rgba(10, 10, 20, 0.8);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.signage-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.riser-label {
+  background: rgba(10, 10, 20, 0.8);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* Tower readout status indicator */
+.tower-readout[data-status="exploring"]::before {
+  background: var(--accent-primary, #3b82f6);
+  box-shadow: 0 0 8px 2px var(--glow-accent, #3b82f640);
+}
+
+.tower-readout[data-status="outage"]::before {
+  background: var(--accent-danger, #ef4444);
+  box-shadow: 0 0 8px 2px var(--glow-danger, #ef444440);
+}
+
+.tower-readout[data-status="idle"]::before {
+  background: var(--accent-success, #22c55e);
+  box-shadow: 0 0 8px 2px var(--glow-success, #22c55e40);
+}
