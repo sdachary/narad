@@ -1,9 +1,9 @@
 /**
- * Narad Shell — one floor, one machine room, one place to speak to Narad.
+ * Narad — one floor, one machine room, one place to speak to Narad.
  */
 import { EventEmitter } from './utils/EventEmitter.js';
 import { api } from './utils/api.js';
-import { CommandInput } from './components/CommandInput.js';
+import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
@@ -64,6 +64,7 @@ export class ShellApp {
     root.innerHTML = `
       <div class="shell-layout">
         <aside class="shell-sidebar" id="shell-sidebar">
+         <div class="rail-inner">
           <div class="sidebar-section">
             <div class="header-brand">
               <div class="brand-icon">
@@ -71,7 +72,7 @@ export class ShellApp {
                   <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
                 </svg>
               </div>
-              <div><p class="brand-text">Narad</p><p class="brand-subtitle">Architecture butler</p></div>
+              <div><p class="brand-text">Narad</p></div>
             </div>
           </div>
           <div class="sidebar-section">
@@ -83,20 +84,17 @@ export class ShellApp {
             <div class="header-status"><span class="status-dot"></span><span>Connected</span></div>
             <div class="header-status"><span class="status-dot" style="background: var(--accent-secondary)"></span><span>oradev</span></div>
           </div>
+         </div>
         </aside>
 
         <header class="shell-header">
           <button id="mobile-menu" class="btn btn-ghost btn-icon mobile-only" aria-label="Toggle menu">☰</button>
-          <div class="header-brand">
-            <div class="brand-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
-              </svg>
-            </div>
-            <div><p class="brand-text">Narad Shell</p><p class="brand-subtitle">Architecture butler</p></div>
+          <div class="header-context">
+            <h2 id="view-title">The Floor</h2>
+            <span id="view-subtitle">Live architecture overview</span>
           </div>
           <div class="header-actions">
-            <div class="header-status"><span class="status-dot"></span><span id="header-status">Ready</span></div>
+            <div class="header-status"><span class="status-dot"></span><span id="header-status">daemon live</span></div>
           </div>
         </header>
 
@@ -123,22 +121,19 @@ export class ShellApp {
                   <p class="text-sm text-muted mt-2">Reduces motion and compacts the layout. Saved locally.</p>
                 </div>
                 <div><h4 class="font-semibold mb-4">Shortcuts</h4><div class="space-y-2 text-sm">
-                  <div class="flex justify-between"><kbd>Ctrl+K</kbd><span class="text-muted">Focus command bar</span></div>
+                  <div class="flex justify-between"><kbd>Ctrl+K</kbd><span class="text-muted">Talk to Narad</span></div>
                   <div class="flex justify-between"><kbd>Ctrl+Shift+K</kbd><span class="text-muted">Toggle sidebar</span></div>
                   <div class="flex justify-between"><kbd>Ctrl+Shift+L</kbd><span class="text-muted">Toggle lite mode</span></div>
                 </div></div>
                 <div><h4 class="font-semibold mb-4">About</h4>
-                  <p class="text-sm text-muted">Narad — architecture butler. v0.5.</p>
+                  <p class="text-sm text-muted">Narad v0.5</p>
                 </div>
               </div>
             </div>
           </section>
         </main>
 
-        <footer class="shell-footer">
-          <div class="narad-reply" id="narad-reply" role="status" aria-live="polite">Type <code>help</code> to see what Narad can do.</div>
-          <div id="command-input"></div>
-        </footer>
+        <div id="narad-chat"></div>
 
         <div id="notifications-container"></div>
       </div>`;
@@ -150,13 +145,10 @@ export class ShellApp {
   }
 
   async initializeComponents() {
-    this.components.set('commandInput', new CommandInput({
-      container: document.getElementById('command-input'),
-      onSubmit: (command) => this.handleCommand(command),
-      onHistoryNavigate: (direction) => this.navigateHistory(direction),
-      getHistory: () => this.state.commandHistory,
+    this.components.set('naradChat', new NaradChat({
+      container: document.getElementById('narad-chat'),
+      onCommand: (command) => this.handleCommand(command),
     }));
-    await this.components.get('commandInput').initialize();
 
     this.components.set('tabs', new Tabs({
       container: document.getElementById('tabs-container'),
@@ -204,7 +196,7 @@ export class ShellApp {
   handleKeyboardShortcuts(e) {
     const key = `${e.ctrlKey ? 'ctrl+' : ''}${e.shiftKey ? 'shift+' : ''}${e.key.toLowerCase()}`;
     const map = {
-      'ctrl+k': () => this.focusCommandInput(),
+      'ctrl+k': () => this.focusChat(),
       'ctrl+shift+k': () => this.toggleSidebar(),
       'ctrl+shift+l': () => this.toggleLite(),
     };
@@ -232,8 +224,8 @@ export class ShellApp {
     this.components.forEach((c) => c.handleResize?.());
   }
 
-  focusCommandInput() {
-    this.components.get('commandInput')?.input?.focus();
+  focusChat() {
+    this.components.get('naradChat')?.focusInput();
   }
 
   toggleSidebar() {
@@ -248,6 +240,17 @@ export class ShellApp {
 
   switchTab(tabId) {
     this.state.activeTab = tabId;
+    const meta = {
+      floor: ['The Floor', 'Live architecture overview'],
+      machine: ['Machine Room', 'Real-time run pipeline'],
+      needsyou: ['Needs You', 'Waiting on your approval'],
+      presence: ['Presence', 'Who is active now'],
+      settings: ['Settings', 'Shell preferences'],
+    }[tabId] || [tabId, ''];
+    const title = document.getElementById('view-title');
+    const sub = document.getElementById('view-subtitle');
+    if (title) title.textContent = meta[0];
+    if (sub) sub.textContent = meta[1];
     this.components.get('tabs')?.setActiveTab(tabId);
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('hidden', panel.id !== `view-${tabId}`);
@@ -262,13 +265,10 @@ export class ShellApp {
     this.state.commandHistory = this.state.commandHistory.slice(0, 100);
     this.state.commandIndex = -1;
     this.emit('commandExecuted', { command, timestamp: Date.now() });
-    const reply = document.getElementById('narad-reply');
-    if (reply) reply.textContent = 'Working…';
     try {
-      const text = await this.runCommand(command);
-      if (reply) reply.textContent = text;
+      return await this.runCommand(command);
     } catch (err) {
-      if (reply) reply.textContent = `Narad: ${err.message}`;
+      return `Narad: ${err.message}`;
     }
   }
 

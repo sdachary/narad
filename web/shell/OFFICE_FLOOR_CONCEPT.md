@@ -95,3 +95,17 @@ The flat `OfficeFloor.js` component and `office-floor.css` were removed; the one
 ## Sidebar fix
 
 The rail now expands as a fixed overlay instead of changing the grid column, so the floor no longer reflows and jitters under the pointer. `.tab` is a real flex row, so the icon and its label share a baseline. Ctrl+Shift+K pins the rail open; hover and keyboard focus open it automatically.
+
+## Office redesign (2026-11-18, second pass)
+
+**Name and brand.** The product is called Narad. The wordmark and mark appear once, in the sidebar; the header carries only the current view name, its subtitle and live status. "Narad Shell" and "Architecture butler" were removed from visible copy. The butler is a figure in the scene, not a label.
+
+**Rail.** The inner rail has a constant 240px width and is clipped to 64px when collapsed. Hover, keyboard focus or Ctrl+Shift+K reveals the clipped labels as a fixed overlay. Labels fade with opacity rather than `display`, so the sections measured at y=16, 81 and 359 stay at exactly those positions in both states. No vertical growth, no reflow.
+
+**Realistic office.** The former all-white model now uses grey-blue carpet texture, cool blue-grey partitions with metal trim (raised so each app reads as its own room), walnut desks with dark metal frames, navy fabric chairs, warm pendant lamps with a point light per room, and potted plants. Status LEDs keep the four-state semantics.
+
+**Shared core.** A distinct alcove holds five labelled service nodes — Auth/Data, Postgres, Redis, Tunnel and Monitor — plus Narad's reception desk and a small butler figure with a tray. The figure idles with a gentle bob and head turn. Rooms connect to Narad; Narad connects to the shared services. This is the one shared-resource layer in the layout.
+
+**Data flow.** A `Flow: off/on` control reveals a faint ground grid, thin routes from each room to Narad and from Narad to each shared service, and slow moving packets along those routes. It is off by default so the resting view stays calm. The routes describe observation and storage paths the daemon actually uses; they do not imply invented inter-app dependencies.
+
+**Conversation.** The footer command bar is gone. One floating bubble with Narad's avatar opens a compact dialog, expandable to a larger panel. It uses the same read-only command router and real daemon APIs. Ctrl+K opens it. The product name in the dialog is just Narad.

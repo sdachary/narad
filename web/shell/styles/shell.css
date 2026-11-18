@@ -41,36 +41,47 @@ body {
   overflow: hidden;
 }
 
-/* Sidebar: 64px icon rail on desktop, expanding to 240px on hover or focus. */
+/* Sidebar: constant-width inner rail. Expansion reveals what is clipped, so
+   no label appears or disappears and nothing moves vertically. */
 .shell-sidebar {
   grid-area: sidebar;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-primary);
+  overflow: hidden;
+  position: relative;
+}
+.rail-inner {
+  width: 240px;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  padding: var(--space-3) var(--space-2);
   gap: var(--space-4);
-  overflow-x: hidden;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
   overflow-y: auto;
-  align-items: center;
-  transition: width var(--transition-fast), padding var(--transition-fast);
 }
+.shell-sidebar .header-brand,
+.shell-sidebar .nav-item,
+.shell-sidebar .tab,
+.shell-sidebar .header-status { justify-content: flex-start; }
+.shell-sidebar .tab svg { width: 20px; height: 20px; flex: 0 0 20px; }
+.shell-sidebar .brand-icon svg { width: 22px; height: 22px; flex: 0 0 22px; }
+.shell-sidebar .status-dot { width: 10px; height: 10px; flex: 0 0 10px; }
 
 @media (min-width: 769px) {
-  .shell-sidebar .sidebar-section { width: 100%; }
-  .shell-sidebar .header-brand > div:last-child,
+  /* Hide labels without removing them from layout: geometry never changes. */
   .shell-sidebar .sidebar-section-title,
-  .shell-sidebar .tab span,
-  .shell-sidebar .header-status > span:last-child { display: none; }
-  .shell-sidebar .header-brand,
-  .shell-sidebar .nav-item,
-  .shell-sidebar .tab,
-  .shell-sidebar .header-status { justify-content: center; }
-  .shell-sidebar .tab svg { width: 20px; height: 20px; flex: 0 0 20px; }
-  .shell-sidebar .brand-icon svg { width: 22px; height: 22px; flex: 0 0 22px; }
-  .shell-sidebar .status-dot { width: 10px; height: 10px; flex: 0 0 10px; }
+  .shell-sidebar .header-status > span:last-child,
+  .shell-sidebar .tab span { opacity: 0; }
+  .shell-sidebar:hover .sidebar-section-title,
+  .shell-sidebar:hover .header-status > span:last-child,
+  .shell-sidebar:hover .tab span,
+  .shell-sidebar:focus-within .sidebar-section-title,
+  .shell-sidebar:focus-within .header-status > span:last-child,
+  .shell-sidebar:focus-within .tab span,
+  body.rail-pinned .shell-sidebar .sidebar-section-title,
+  body.rail-pinned .shell-sidebar .header-status > span:last-child,
+  body.rail-pinned .shell-sidebar .tab span { opacity: 1; }
 
-  /* Expansion overlays the floor; the grid column stays 64px so nothing reflows. */
   .shell-sidebar:hover,
   .shell-sidebar:focus-within,
   body.rail-pinned .shell-sidebar {
@@ -78,34 +89,8 @@ body {
     top: 0; bottom: 0; left: 0;
     width: 240px;
     z-index: 600;
-    padding: var(--space-4);
-    align-items: stretch;
     box-shadow: 8px 0 24px rgba(26, 26, 20, 0.12);
   }
-  .shell-sidebar:hover .header-brand > div:last-child,
-  .shell-sidebar:hover .sidebar-section-title,
-  .shell-sidebar:hover .tab span,
-  .shell-sidebar:hover .header-status > span:last-child,
-  .shell-sidebar:focus-within .header-brand > div:last-child,
-  .shell-sidebar:focus-within .sidebar-section-title,
-  .shell-sidebar:focus-within .tab span,
-  .shell-sidebar:focus-within .header-status > span:last-child,
-  body.rail-pinned .shell-sidebar .header-brand > div:last-child,
-  body.rail-pinned .shell-sidebar .sidebar-section-title,
-  body.rail-pinned .shell-sidebar .tab span,
-  body.rail-pinned .shell-sidebar .header-status > span:last-child { display: block; }
-  .shell-sidebar:hover .header-brand,
-  .shell-sidebar:hover .nav-item,
-  .shell-sidebar:hover .tab,
-  .shell-sidebar:hover .header-status,
-  .shell-sidebar:focus-within .header-brand,
-  .shell-sidebar:focus-within .nav-item,
-  .shell-sidebar:focus-within .tab,
-  .shell-sidebar:focus-within .header-status,
-  body.rail-pinned .shell-sidebar .header-brand,
-  body.rail-pinned .shell-sidebar .nav-item,
-  body.rail-pinned .shell-sidebar .tab,
-  body.rail-pinned .shell-sidebar .header-status { justify-content: flex-start; }
 }
 
 .sidebar-section {
@@ -202,6 +187,10 @@ body {
   text-transform: uppercase;
 }
 
+.header-context { display: flex; flex-direction: column; gap: 2px; }
+.header-context h2 { margin: 0; font: 400 var(--text-xl)/1.2 var(--font-display); color: var(--fg-primary); }
+.header-context span { font: 400 var(--text-xs)/1.5 var(--font-mono); color: var(--fg-muted); }
+
 .header-actions {
   display: flex;
   align-items: center;
@@ -228,14 +217,6 @@ body {
 @keyframes pulse {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--accent-success); }
   50% { opacity: 0.5; box-shadow: 0 0 8px 4px var(--glow-success); }
-}
-
-/* Footer — one command surface, always visible */
-.shell-footer {
-  grid-area: footer;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-primary);
-  padding: var(--space-3) var(--space-4);
 }
 
 /* Sidebar navigation reads as a vertical list, not a horizontal tab strip. */
@@ -1610,8 +1591,8 @@ body.lite .shell-layout { grid-template-columns: 220px 1fr; }
     position: fixed; inset: 0 auto 0 0; width: 270px; z-index: 600;
     transform: translateX(-100%); transition: transform .2s ease;
     box-shadow: 8px 0 30px rgba(0,0,0,.12);
-    padding: var(--space-4); align-items: stretch;
   }
+  .shell-sidebar .rail-inner { width: 100%; padding: var(--space-4); }
   body.sidebar-open .shell-sidebar { transform: translateX(0); }
   .shell-header { padding: .6rem .8rem; }
   .shell-main { padding: .6rem; }
@@ -1647,13 +1628,71 @@ body.lite .shell-layout { grid-template-columns: 220px 1fr; }
   background: var(--cream, #faf8f4);
 }
 
-/* Narad's single reply line, above the command bar. */
-.narad-reply {
-  padding: 0 var(--space-4) var(--space-2);
-  font: 400 var(--text-xs)/1.5 var(--font-mono);
-  color: var(--fg-secondary);
-  white-space: pre-wrap;
-  max-height: 4.5rem;
-  overflow-y: auto;
+
+/* Floating Narad conversation — the single interaction surface. */
+#narad-chat { pointer-events: none; }
+.nc-bubble, .nc-panel { pointer-events: auto; }
+.nc-bubble {
+  position: fixed; right: 24px; bottom: 24px; z-index: 640;
+  width: 56px; height: 56px; border-radius: 50%;
+  border: 1px solid var(--terracotta); background: var(--terracotta); color: #fff;
+  display: grid; place-items: center; cursor: pointer;
+  box-shadow: 0 9px 24px rgba(38,61,45,.16);
+  transition: transform .15s cubic-bezier(.4,0,.6,1), opacity .15s;
 }
-.narad-reply code { color: var(--accent-primary); }
+.nc-bubble:hover { transform: translateY(-3px); }
+.nc-bubble.is-hidden { opacity: 0; transform: scale(.85); pointer-events: none; }
+.nc-online {
+  position: absolute; right: 6px; bottom: 6px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--green); border: 2px solid var(--paper);
+}
+.nc-panel {
+  position: fixed; right: 24px; bottom: 92px; z-index: 641;
+  width: 360px; height: 420px; display: flex; flex-direction: column;
+  background: var(--paper); border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg); box-shadow: 0 9px 24px rgba(38,61,45,.14);
+  overflow: hidden;
+}
+.nc-panel[hidden] { display: none; }
+.nc-panel.is-large { width: min(720px, calc(100vw - 48px)); height: min(680px, calc(100vh - 120px)); }
+.nc-head {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-primary);
+  background: var(--cream);
+}
+.nc-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--terracotta); color: #fff; display: grid; place-items: center; }
+.nc-avatar svg { width: 20px; height: 20px; }
+.nc-title { display: flex; flex-direction: column; flex: 1; }
+.nc-title strong { font: 400 var(--text-lg)/1.2 var(--font-display); color: var(--ink); }
+.nc-icon {
+  width: 32px; height: 32px; border: 1px solid var(--border-primary); border-radius: 50%;
+  background: transparent; color: var(--ink-secondary); cursor: pointer; font: 400 16px/1 var(--font-body);
+}
+.nc-icon:hover { background: var(--cream); color: var(--ink); }
+.nc-log { flex: 1; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.nc-msg { display: flex; }
+.nc-msg--you { justify-content: flex-end; }
+.nc-bub {
+  max-width: 86%; padding: 10px 14px; border-radius: var(--radius-md);
+  font: 400 var(--text-sm)/1.5 var(--font-body); color: var(--ink);
+  background: var(--cream); border: 1px solid var(--border-primary);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.nc-msg--you .nc-bub { background: var(--accent-soft); border-color: var(--green-pale); }
+.nc-bub code { font-family: var(--font-mono); color: var(--terracotta); }
+.nc-form { display: flex; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border-primary); background: var(--cream); }
+.nc-form input {
+  flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm); background: var(--paper); color: var(--ink);
+  font: 400 var(--text-sm)/1.5 var(--font-body);
+}
+.nc-form input:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.nc-form button {
+  width: 42px; border: 0; border-radius: var(--radius-sm); background: var(--terracotta);
+  color: #fff; cursor: pointer; font: 400 18px/1 var(--font-body);
+}
+@media (max-width: 760px) {
+  .nc-bubble { right: 16px; bottom: 16px; }
+  .nc-panel { right: 12px; bottom: 84px; width: calc(100vw - 24px); height: min(520px, calc(100vh - 104px)); }
+  .nc-panel.is-large { width: calc(100vw - 24px); height: calc(100vh - 104px); }
+}

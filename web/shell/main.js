@@ -28,9 +28,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Make globally accessible for debugging
     window.naradShell = shell;
     
-    console.log('[Narad Shell] Initialized successfully');
+    console.log('[Narad] Initialized successfully');
   } catch (error) {
-    console.error('[Narad Shell] Initialization failed:', error);
+    console.error('[Narad] Initialization failed:', error);
   }
 });
 
