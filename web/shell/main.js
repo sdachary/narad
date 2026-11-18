@@ -19,12 +19,13 @@ import { NeedsYou } from './components/NeedsYou.js';
 // import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
 // Immediate execution marker - visible in DOM
+console.log('[Main] Module execution START - checking shell-root');
 const root = document.getElementById('shell-root');
+console.log('[Main] shell-root exists:', !!root);
 if (root) {
   root.setAttribute('data-module-start', 'true');
+  console.log('[Main] data-module-start set');
 }
-
-console.log('[Main] Module execution START');
 
 console.log('[Main] Module loaded, imports resolved');
 
@@ -82,6 +83,8 @@ export { NeedsYou } from './components/NeedsYou.js';
 console.log('[Main] Module execution END');
 
 const root2 = document.getElementById('shell-root');
+console.log('[Main] Module END - shell-root exists:', !!root2);
 if (root2) {
   root2.setAttribute('data-module-end', 'true');
+  console.log('[Main] data-module-end set');
 }
