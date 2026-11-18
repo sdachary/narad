@@ -22,7 +22,6 @@ export class ShellApp {
   constructor() {
     this.components = new Map();
     this.state = {
-      theme: 'dark',
       sidebarOpen: true,
       activeTab: 'floor',
       commandHistory: [],
@@ -35,7 +34,6 @@ export class ShellApp {
   async initialize() {
     if (this.initialized) return;
     this.renderShellLayout();
-    this.initializeTheme();
     this.initializeLite();
     await this.initializeComponents();
     this.setupEventListeners();
@@ -43,29 +41,6 @@ export class ShellApp {
     this.initialized = true;
     this.emit('initialized');
     console.log('[Shell] Initialized');
-  }
-
-  initializeTheme() {
-    const saved = localStorage.getItem('narad-theme') || 'system';
-    this.setTheme(saved);
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      const pref = localStorage.getItem('narad-theme');
-      if (pref === 'system' || !pref) this.setTheme('system');
-    });
-  }
-
-  setTheme(theme) {
-    const resolved = theme === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : theme;
-    this.state.theme = theme;
-    document.documentElement.setAttribute('data-theme', resolved);
-    localStorage.setItem('narad-theme', theme);
-    this.emit('themeChanged', resolved);
-  }
-
-  toggleTheme() {
-    this.setTheme(this.state.theme === 'dark' ? 'light' : 'dark');
   }
 
   initializeLite() {
@@ -105,26 +80,6 @@ export class ShellApp {
             <div id="tabs-container"></div>
           </div>
           <div class="sidebar-section">
-            <h3 class="sidebar-section-title">Quick Actions</h3>
-            <div class="flex flex-col gap-2">
-              <button class="nav-item" id="theme-toggle" title="Toggle Theme">
-                <svg class="nav-item-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-                  <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-                </svg>
-                Toggle Theme
-              </button>
-              <button class="nav-item" id="sidebar-toggle" title="Collapse Sidebar" aria-pressed="true">
-                <svg class="nav-item-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="3" y1="12" x2="21" y2="12"/><polyline points="9 6 3 12 9 18"/>
-                </svg>
-                Collapse Sidebar
-              </button>
-            </div>
-          </div>
-          <div class="sidebar-section">
             <h3 class="sidebar-section-title">System</h3>
             <div class="header-status"><span class="status-dot"></span><span>Connected</span></div>
             <div class="header-status"><span class="status-dot" style="background: var(--accent-secondary)"></span><span>oradev</span></div>
@@ -159,11 +114,6 @@ export class ShellApp {
           <section id="view-settings" class="tab-panel hidden" role="tabpanel">
             <div class="card"><div class="card-header"><h3 class="card-title">Settings</h3></div>
               <div class="card-content space-y-6">
-                <div><h4 class="font-semibold mb-4">Theme</h4><div class="flex gap-4">
-                  <button class="btn btn-secondary" data-theme="dark">Dark</button>
-                  <button class="btn btn-secondary" data-theme="light">Light</button>
-                  <button class="btn btn-secondary" data-theme="system">System</button>
-                </div></div>
                 <div><h4 class="font-semibold mb-4">Mode</h4>
                   <button class="btn btn-secondary" id="lite-toggle" aria-pressed="false">Lite mode: off</button>
                   <p class="text-sm text-muted mt-2">Reduces motion and compacts the layout. Saved locally.</p>
@@ -171,7 +121,6 @@ export class ShellApp {
                 <div><h4 class="font-semibold mb-4">Shortcuts</h4><div class="space-y-2 text-sm">
                   <div class="flex justify-between"><kbd>Ctrl+K</kbd><span class="text-muted">Focus command bar</span></div>
                   <div class="flex justify-between"><kbd>Ctrl+Shift+K</kbd><span class="text-muted">Toggle sidebar</span></div>
-                  <div class="flex justify-between"><kbd>Ctrl+Shift+T</kbd><span class="text-muted">Toggle theme</span></div>
                   <div class="flex justify-between"><kbd>Ctrl+Shift+L</kbd><span class="text-muted">Toggle lite mode</span></div>
                 </div></div>
                 <div><h4 class="font-semibold mb-4">About</h4>
@@ -189,12 +138,11 @@ export class ShellApp {
 
         <div id="notifications-container"></div>
       </div>`;
-    // On phones the sidebar is a drawer and starts shut; on desktop it is a column.
+    // Desktop: 64px icon rail that expands on hover. Phones: drawer that starts shut.
     const mobile = window.innerWidth <= 768;
     if (mobile) this.state.sidebarOpen = false;
     document.body.classList.toggle('sidebar-open', mobile && this.state.sidebarOpen);
-    document.body.classList.toggle('sidebar-collapsed', !mobile && !this.state.sidebarOpen);
-    document.getElementById('sidebar-toggle')?.setAttribute('aria-pressed', String(this.state.sidebarOpen));
+    document.body.classList.remove('sidebar-expanded');
   }
 
   async initializeComponents() {
@@ -240,10 +188,14 @@ export class ShellApp {
   }
 
   setupEventListeners() {
-    document.querySelectorAll('#theme-toggle').forEach((btn) => btn.addEventListener('click', () => this.toggleTheme()));
+    const rail = document.getElementById('shell-sidebar');
+    rail?.addEventListener('mouseenter', () => this.setRail(true));
+    rail?.addEventListener('mouseleave', () => this.setRail(false));
+    rail?.addEventListener('focusin', () => this.setRail(true));
+    rail?.addEventListener('focusout', (e) => {
+      if (!rail.contains(e.relatedTarget)) this.setRail(false);
+    });
     document.getElementById('mobile-menu')?.addEventListener('click', () => this.toggleSidebar());
-    document.getElementById('sidebar-toggle')?.addEventListener('click', () => this.toggleSidebar());
-    document.querySelectorAll('[data-theme]').forEach((btn) => btn.addEventListener('click', () => this.setTheme(btn.dataset.theme)));
     const lite = document.getElementById('lite-toggle');
     if (lite) {
       lite.textContent = `Lite mode: ${this.lite ? 'on' : 'off'}`;
@@ -260,7 +212,6 @@ export class ShellApp {
     const map = {
       'ctrl+k': () => this.focusCommandInput(),
       'ctrl+shift+k': () => this.toggleSidebar(),
-      'ctrl+shift+t': () => this.toggleTheme(),
       'ctrl+shift+l': () => this.toggleLite(),
     };
     if (map[key]) { e.preventDefault(); map[key](); }
@@ -279,9 +230,11 @@ export class ShellApp {
 
   handleResize() {
     const mobile = window.innerWidth <= 768;
-    if (mobile) this.state.sidebarOpen = false;
+    if (mobile) {
+      this.state.sidebarOpen = false;
+      document.body.classList.remove('sidebar-expanded');
+    }
     document.body.classList.toggle('sidebar-open', mobile && this.state.sidebarOpen);
-    document.body.classList.toggle('sidebar-collapsed', !mobile && !this.state.sidebarOpen);
     this.components.forEach((c) => c.handleResize?.());
   }
 
@@ -289,12 +242,18 @@ export class ShellApp {
     this.components.get('commandInput')?.input?.focus();
   }
 
+  setRail(expanded) {
+    if (window.innerWidth <= 768) return;
+    document.body.classList.toggle('sidebar-expanded', expanded);
+  }
+
   toggleSidebar() {
-    this.state.sidebarOpen = !this.state.sidebarOpen;
-    const mobile = window.innerWidth <= 768;
-    document.body.classList.toggle('sidebar-collapsed', !mobile && !this.state.sidebarOpen);
-    document.body.classList.toggle('sidebar-open', mobile && this.state.sidebarOpen);
-    document.getElementById('sidebar-toggle')?.setAttribute('aria-pressed', String(this.state.sidebarOpen));
+    if (window.innerWidth <= 768) {
+      this.state.sidebarOpen = !this.state.sidebarOpen;
+      document.body.classList.toggle('sidebar-open', this.state.sidebarOpen);
+    } else {
+      document.body.classList.toggle('sidebar-expanded');
+    }
     this.emit('sidebarToggled', this.state.sidebarOpen);
   }
 

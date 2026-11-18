@@ -1,86 +1,107 @@
-/* Narad U3 Shell - Design Tokens (U2 Approved) */
-/* Primary: #00d4ff (Sky) | Secondary: #f59e0b (Orange) | Success: #10b981 (Emerald) | Danger: #ef4444 (Red) */
+/* Narad Shell tokens — Butler design system (warm light), 2026-11-18.
+   Terracotta is the action colour; green is reserved for the healthy state. */
 
 :root {
-  /* === Colors === */
-  /* Dark Theme (Default) */
-  --bg-primary: #03050a;
-  --bg-secondary: #08080c;
-  --bg-card: #0c0c14;
-  --bg-elevated: #11111a;
-  --fg-primary: #fafafa;
-  --fg-secondary: #a0a0b0;
-  --fg-muted: #6b6b7a;
-  --accent-primary: #00d4ff;
-  --accent-secondary: #f59e0b;
-  --accent-success: #10b981;
-  --accent-danger: #ef4444;
-  --border-primary: #1e1e2e;
-  --border-secondary: #2a2a3a;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.5);
-  --glow-accent: 0 0 20px rgba(0, 212, 255, 0.4);
-  --glow-success: 0 0 20px rgba(16, 185, 129, 0.4);
-  --glow-warning: 0 0 20px rgba(245, 158, 11, 0.4);
-  --glow-danger: 0 0 20px rgba(239, 68, 68, 0.4);
+  /* === Palette === */
+  /* Butler measured values */
+  --paper: #ffffff;
+  --cream: #faf8f4;
+  --ink: #1a1a14;
+  --ink-secondary: #536348;
+  --ink-muted: #5a534d;
+  --green: #3d6b4f;
+  --green-light: #6b8f5e;
+  --green-pale: #8ba975;
+  --terracotta: #c17f59;
+  --deep: #182130;
+  --border-light: #d0d4ce;
+  --focus-ring: #a9c39b;
+  --hover-tint: rgba(189, 208, 177, 0.07);
 
-  /* Light Theme */
-  --bg-primary-light: #fafafa;
-  --bg-secondary-light: #f0f0f5;
-  --bg-card-light: #ffffff;
-  --fg-primary-light: #0f172a;
-  --fg-secondary-light: #475569;
-  --border-primary-light: #e2e8f0;
-  --shadow-sm-light: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-md-light: 0 4px 12px rgba(0, 0, 0, 0.1);
-  --shadow-lg-light: 0 16px 32px rgba(0, 0, 0, 0.12);
+  /* Derived from the measured palette: status colours must not collide with
+     the terracotta action colour. */
+  --amber: #a2682a;
+  --danger: #8f3b2e;
+  --offline: #6b6560;
 
-  /* Typography */
-  --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-body: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', monospace;
+  /* === Surfaces & text (single warm theme) === */
+  --bg-primary: var(--paper);
+  --bg-secondary: var(--cream);
+  --bg-card: var(--cream);
+  --bg-elevated: var(--paper);
+  --fg-primary: var(--ink);
+  --fg-secondary: var(--ink-secondary);
+  --fg-muted: var(--ink-muted);
 
-  /* Type Scale */
-  --text-xs: 0.75rem;    /* 12px */
-  --text-sm: 0.875rem;   /* 14px */
-  --text-base: 1rem;     /* 16px */
-  --text-lg: 1.125rem;   /* 18px */
-  --text-xl: 1.25rem;    /* 20px */
-  --text-2xl: 1.5rem;    /* 24px */
-  --text-3xl: 2rem;      /* 32px */
-  --text-4xl: 2.5rem;    /* 40px */
-  --text-5xl: 3rem;      /* 48px */
+  /* === Actions & status === */
+  --accent-primary: var(--terracotta);
+  --accent-secondary: var(--ink-muted);
+  --accent-success: var(--green);
+  --accent-danger: var(--danger);
+  --border-primary: var(--border-light);
+  --border-secondary: #e2e0da;
+  --accent-soft: var(--hover-tint);
+  --success-soft: rgba(61, 107, 79, 0.09);
+  --success-border: var(--green-pale);
+  --warning-soft: rgba(162, 104, 42, 0.09);
+  --warning-border: var(--amber);
+  --danger-soft: rgba(143, 59, 46, 0.08);
+  --danger-border: var(--danger);
+  --info-soft: var(--hover-tint);
+  --info-border: var(--border-light);
 
-  /* Spacing */
-  --space-1: 0.25rem;   /* 4px */
-  --space-2: 0.5rem;    /* 8px */
-  --space-3: 0.75rem;   /* 12px */
-  --space-4: 1rem;      /* 16px */
-  --space-5: 1.25rem;   /* 20px */
-  --space-6: 1.5rem;    /* 24px */
-  --space-8: 2rem;      /* 32px */
-  --space-10: 2.5rem;   /* 40px */
-  --space-12: 3rem;     /* 48px */
-  --space-16: 4rem;     /* 64px */
-  --space-20: 5rem;     /* 80px */
-  --space-24: 6rem;     /* 96px */
+  /* === Elevation (Butler tokens) === */
+  --shadow-sm: rgba(0, 0, 0, 0.08) 0 2px 8px 0;
+  --shadow-md: rgba(38, 61, 45, 0.08) 0 9px 24px 0;
+  --shadow-lg: rgba(0, 0, 0, 0.12) 0 6px 15px 0;
+  --glow-accent: 0 0 0 2px var(--focus-ring);
+  --glow-success: 0 0 0 2px var(--green-pale);
+  --glow-warning: 0 0 0 2px var(--amber);
+  --glow-danger: 0 0 0 2px var(--danger);
 
-  /* Border Radius */
-  --radius-sm: 6px;
+  /* === Typography === */
+  --font-display: 'Sora', system-ui, sans-serif;
+  --font-body: 'Source Sans 3', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 16px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 36px;
+  --text-3xl: 36px;
+  --text-4xl: 36px;
+  --text-5xl: 36px;
+
+  /* === Spacing (Butler scale: 0 4 8 12 16 20 24 32 40) === */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 40px;
+  --space-16: 40px;
+  --space-20: 40px;
+  --space-24: 40px;
+
+  /* === Radius & motion === */
+  --radius-sm: 4px;
   --radius-md: 10px;
-  --radius-lg: 16px;
+  --radius-lg: 14px;
   --radius-xl: 24px;
-  --radius-full: 9999px;
+  --radius-full: 50px;
 
-  /* Transitions */
-  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-base: 250ms cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-slow: 350ms cubic-bezier(0.4, 0, 0.2, 1);
-  --spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);
-  --spring-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.6, 1);
+  --transition-base: 0.15s cubic-bezier(0.4, 0, 0.6, 1);
+  --transition-slow: 0.4s cubic-bezier(0.4, 0, 0.6, 1);
+  --spring-gentle: cubic-bezier(0.4, 0, 0.6, 1);
 
-  /* Z-Index Scale */
+  /* === Z-index === */
   --z-base: 0;
   --z-dropdown: 100;
   --z-sticky: 200;
@@ -90,52 +111,23 @@
   --z-toast: 600;
 }
 
-/* Light Theme Variables */
-[data-theme="light"] {
-  --bg-primary: var(--bg-primary-light);
-  --bg-secondary: var(--bg-secondary-light);
-  --bg-card: var(--bg-card-light);
-  --fg-primary: var(--fg-primary-light);
-  --fg-secondary: var(--fg-secondary-light);
-  --border-primary: var(--border-primary-light);
-  --shadow-sm: var(--shadow-sm-light);
-  --shadow-md: var(--shadow-md-light);
-  --shadow-lg: var(--shadow-lg-light);
+*, *::before, *::after { box-sizing: border-box; }
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
-/* Reduced Motion */
+::selection { background: var(--hover-tint); color: var(--ink); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--cream); }
+::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: var(--radius-full); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* Focus Visible */
-*:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
-}
-
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-secondary);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-secondary);
-  border-radius: var(--radius-full);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-primary);
-}
-
-/* Selection */
-::selection {
-  background: var(--accent-primary);
-  color: var(--bg-primary);
 }

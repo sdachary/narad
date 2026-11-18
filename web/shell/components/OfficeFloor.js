@@ -60,6 +60,7 @@ export class OfficeFloor {
     this.state = null;
     this.health = new Map();
     this.needs = 0;
+    this.offline = false;
     this.timer = null;
   }
 
@@ -80,10 +81,18 @@ export class OfficeFloor {
       this.health = latestHealth(state);
       this.state = state;
       this.needs = Array.isArray(needs?.items) ? needs.items.length : 0;
+      this.offline = false;
       this.renderFloor();
       this.renderDetails();
       this.setConnection('live', state.ts);
     } catch (err) {
+      // Never leave the plan blank when the daemon is unreachable.
+      this.health = new Map();
+      this.state = null;
+      this.needs = 0;
+      this.offline = true;
+      this.renderFloor();
+      this.renderDetails();
       this.setConnection('offline');
     }
   }
@@ -184,6 +193,7 @@ export class OfficeFloor {
     }).join('');
 
     plan.innerHTML = `
+      ${this.offline ? '<p class="of-offline" role="alert">Daemon offline. Rooms show no live data; retrying every 15 seconds.</p>' : ''}
       <svg viewBox="0 0 1040 640" role="group" aria-label="Office floor plan" preserveAspectRatio="xMidYMid meet">
         <rect class="of-building" x="28" y="28" width="984" height="584" rx="4"/>
         <rect class="of-corridor" x="28" y="286" width="984" height="68"/>

@@ -31,7 +31,7 @@ body {
 /* Layout */
 .shell-layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 64px 1fr;
   grid-template-rows: auto 1fr auto;
   grid-template-areas:
     "sidebar header"
@@ -41,27 +41,45 @@ body {
   overflow: hidden;
 }
 
-/* Sidebar */
+/* Sidebar: 64px icon rail on desktop, expanding to 240px on hover or focus. */
 .shell-sidebar {
   grid-area: sidebar;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-primary);
   display: flex;
   flex-direction: column;
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-2);
   gap: var(--space-4);
+  overflow-x: hidden;
   overflow-y: auto;
-  transition: padding var(--transition-fast), opacity var(--transition-fast);
+  align-items: center;
+  transition: width var(--transition-fast), padding var(--transition-fast);
 }
 
-/* Collapse Sidebar: the button toggles this class on <body>. */
-body.sidebar-collapsed .shell-layout { grid-template-columns: 0 1fr; }
-body.sidebar-collapsed .shell-sidebar {
-  padding: 0;
-  border-right: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
+@media (min-width: 769px) {
+  .shell-sidebar .sidebar-section { width: 100%; }
+  .shell-sidebar .header-brand > div:last-child,
+  .shell-sidebar .sidebar-section-title,
+  .shell-sidebar .tab span,
+  .shell-sidebar .header-status > span:last-child { display: none; }
+  .shell-sidebar .header-brand,
+  .shell-sidebar .nav-item,
+  .shell-sidebar .tab { justify-content: center; }
+  .shell-sidebar .header-status { justify-content: center; }
+  .shell-sidebar .tab svg { width: 20px; height: 20px; }
+  .shell-sidebar .brand-icon svg { width: 22px; height: 22px; }
+  .shell-sidebar .status-dot { width: 10px; height: 10px; }
+
+  body.sidebar-expanded .shell-layout { grid-template-columns: 240px 1fr; }
+  body.sidebar-expanded .shell-sidebar { padding: var(--space-4); align-items: stretch; }
+  body.sidebar-expanded .shell-sidebar .header-brand > div:last-child,
+  body.sidebar-expanded .shell-sidebar .sidebar-section-title,
+  body.sidebar-expanded .shell-sidebar .tab span,
+  body.sidebar-expanded .shell-sidebar .header-status > span:last-child { display: block; }
+  body.sidebar-expanded .shell-sidebar .header-brand,
+  body.sidebar-expanded .shell-sidebar .nav-item,
+  body.sidebar-expanded .shell-sidebar .tab,
+  body.sidebar-expanded .shell-sidebar .header-status { justify-content: flex-start; }
 }
 
 .sidebar-section {
@@ -208,6 +226,7 @@ body.sidebar-collapsed .shell-sidebar {
   flex-direction: column;
   gap: var(--space-6);
 }
+.shell-main > .tab-panel { flex: 1 1 auto; min-height: 0; }
 
 /* Cards */
 .card {
@@ -1558,7 +1577,8 @@ body.lite .shell-layout { grid-template-columns: 220px 1fr; }
   .shell-sidebar {
     position: fixed; inset: 0 auto 0 0; width: 270px; z-index: 600;
     transform: translateX(-100%); transition: transform .2s ease;
-    box-shadow: 8px 0 30px rgba(0,0,0,.5);
+    box-shadow: 8px 0 30px rgba(0,0,0,.12);
+    padding: var(--space-4); align-items: stretch;
   }
   body.sidebar-open .shell-sidebar { transform: translateX(0); }
   .shell-header { padding: .6rem .8rem; }

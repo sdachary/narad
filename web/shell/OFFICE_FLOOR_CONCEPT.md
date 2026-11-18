@@ -67,3 +67,17 @@ The two remaining secondary views, Needs You and Presence, read live daemon data
 - Command responses are read-only. Writing to the daemon from the shell needs a step-up flow that does not exist yet.
 - `bepara-api` and `Core API` are health endpoints, not separate buildings; they sit in rooms because the config lists them as endpoints.
 - Room position on the floor is fixed. It groups by row, not by importance. A red room is visible wherever it sits.
+
+## Visual system (2026-11-18)
+
+The shell now uses the Butler design system supplied in `designmd/`. Butler is an "AI OS for buildings", so its language fits the floor without translation. Terracotta `#c17f59` is the action colour; green `#3d6b4f` is reserved for the healthy light. Deep `#182130` is not used in the floor: the authored WebGL Machine Room supplies the only dark surface. Typography is Sora for display, Source Sans 3 for body and JetBrains Mono for telemetry; all three latin subsets are self-hosted under `web/shell/fonts/`. Spacing uses Butler's 4px scale, cards use 10px radius and its measured shadows, buttons are pill-shaped.
+
+The old near-black/cyan/neon token set and the theme toggle were removed. There is one warm theme.
+
+## Navigation
+
+The sidebar is a 64px icon rail on desktop. It expands to 240px with labels on hover or keyboard focus and collapses on leave. Ctrl+Shift+K toggles it without a mouse. Phones keep the closed drawer with the hamburger control. The manual Collapse Sidebar button and Theme button are gone; they had no useful role once the rail auto-hides.
+
+## Offline behaviour
+
+If `/api/collider/state` fails, all 11 rooms still render dark and an explicit notice says the daemon is offline and the poll will retry. The plan is never blank. The 2026-11-18 preview 403 was a missing preview-environment secret, not an app failure: production had `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`, preview had none, so the origin proxy sent no service-token headers and Cloudflare Access returned 403. Secrets were added to the preview environment; a new preview deployment is required for them to bind.
