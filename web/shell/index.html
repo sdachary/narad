@@ -49,28 +49,55 @@
     });
   </script>
   <script type="module" src="/shell/main.js"></script>
+  <body>
+  <div id="shell-root"></div>
   <script>
-    // Check if module executed
+    // Immediate inline script to verify JS execution
+    document.getElementById('shell-root').setAttribute('data-js-executed', 'true');
+    console.log('[Inline] JavaScript executing');
+    
+    // Global error handler for module scripts
+    window.addEventListener('error', (e) => {
+      console.error('[Global Error]', e.message, e.filename, e.lineno, e.colno, e.error);
+      const root = document.getElementById('shell-root');
+      if (root && !root.hasAttribute('data-initialized')) {
+        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
+          <h2>JavaScript Error</h2>
+          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.message}\n${e.stack || ''}</pre>
+        </div>`;
+      }
+    });
+    
+    window.addEventListener('unhandledrejection', (e) => {
+      console.error('[Unhandled Rejection]', e.reason);
+      const root = document.getElementById('shell-root');
+      if (root && !root.hasAttribute('data-initialized')) {
+        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
+          <h2>Unhandled Promise Rejection</h2>
+          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.reason?.stack || e.reason?.message || e.reason}</pre>
+        </div>`;
+      }
+    });
+  </script>
+  <script type="module" src="/shell/main.js"></script>
+  <script>
+    // Debug: check module execution after 200ms
     setTimeout(() => {
       const root = document.getElementById('shell-root');
       if (root) {
-        if (root.hasAttribute('data-module-start')) {
-          root.setAttribute('data-module-check', 'start-found');
-        }
-        if (root.hasAttribute('data-module-end')) {
-          root.setAttribute('data-module-check', 'end-found');
-        }
-        if (root.hasAttribute('data-shellapp-constructed')) {
-          root.setAttribute('data-module-check', 'shellapp-found');
-        }
-        if (root.hasAttribute('data-initialized')) {
-          root.setAttribute('data-module-check', 'initialized-found');
-        }
-        if (!root.hasAttribute('data-module-check')) {
-          root.setAttribute('data-module-check', 'none');
-        }
+        const attrs = [];
+        if (root.hasAttribute('data-module-start')) attrs.push('module-start');
+        if (root.hasAttribute('data-module-end')) attrs.push('module-end');
+        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
+        if (root.hasAttribute('data-initialized')) attrs.push('initialized');
+        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+        if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
+        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
+        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+        
+        root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
       }
-    }, 100);
+    }, 200);
   </script>
 </body>
 </html>
