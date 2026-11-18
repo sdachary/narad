@@ -11,7 +11,7 @@ import { ThreeTower } from './utils/three-tower.js';
 console.log('[ThreeTower] Import resolved:', typeof ThreeTower);
 
 const TABS = [
-  { id: 'floor', label: 'The Floor', icon: 'building' },
+  { id: 'campus', label: 'AcharyLab Campus', icon: 'building' },
   { id: 'machine', label: 'Machine Room', icon: 'activity' },
   { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
 ];
@@ -22,7 +22,7 @@ export class ShellApp {
     this.components = new Map();
     this.state = {
       sidebarOpen: true,
-      activeTab: 'floor',
+      activeTab: 'campus',
       commandHistory: [],
       commandIndex: -1,
     };
@@ -325,15 +325,15 @@ export class ShellApp {
   }
 
   switchTab(tabId) {
-    // Dispose ThreeTower when leaving floor tab
-    if (this.state.activeTab === 'floor' && tabId !== 'floor') {
+    // Dispose ThreeTower when leaving campus tab
+    if (this.state.activeTab === 'campus' && tabId !== 'campus') {
       this.threeTower?.dispose();
       this.threeTower = null;
     }
 
     this.state.activeTab = tabId;
     const meta = {
-      floor: ['The Floor', 'Live architecture overview'],
+      campus: ['AcharyLab Campus', 'Live infrastructure overview'],
       machine: ['Machine Room', 'Real-time run pipeline'],
       needsyou: ['Needs You', 'Waiting on your approval'],
     }[tabId] || [tabId, ''];
@@ -346,8 +346,8 @@ export class ShellApp {
       panel.classList.toggle('hidden', panel.id !== `view-${tabId}`);
     });
 
-    // Initialize ThreeTower when entering floor tab
-    if (tabId === 'floor' && !this.threeTower) {
+    // Initialize ThreeTower when entering campus tab
+    if (tabId === 'campus' && !this.threeTower) {
       this.initThreeTower();
     }
 
