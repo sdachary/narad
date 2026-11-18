@@ -683,7 +683,7 @@ export class ThreeTower {
       status: 'dark',
       info: null,
       front: z + (z < 60 ? roomD / 2 : -roomD / 2),
-      type: type,
+      type: row.type,
       rowZ: z,
     };
     
