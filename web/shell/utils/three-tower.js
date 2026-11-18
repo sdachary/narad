@@ -187,8 +187,9 @@ export class ThreeTower {
   
   createScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x03050a);
-    this.scene.fog = new THREE.FogExp2(0x03050a, 0.02);
+    // Light theme: Butler warm light (cream background)
+    this.scene.background = new THREE.Color(0xfaf8f4);
+    this.scene.fog = new THREE.FogExp2(0xfaf8f4, 0.015);
   }
   
   createCamera() {
@@ -213,8 +214,8 @@ export class ThreeTower {
   }
   
   createLighting() {
-    // Sun (directional) with cascaded shadows
-    const sun = new THREE.DirectionalLight(0xffffee, 2.5);
+    // Sun (directional) with cascaded shadows - warm daylight
+    const sun = new THREE.DirectionalLight(0xfff8e7, 3.0);
     sun.position.set(30, 40, 20);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
@@ -230,12 +231,12 @@ export class ThreeTower {
     this.scene.add(sun);
     this.sun = sun;
     
-    // Ambient fill
-    const ambient = new THREE.AmbientLight(0x223344, 0.8);
+    // Ambient fill - warm light
+    const ambient = new THREE.AmbientLight(0xf5f0e8, 1.2);
     this.scene.add(ambient);
     
-    // Hemisphere light for sky/ground
-    const hemi = new THREE.HemisphereLight(0x446688, 0x112233, 0.6);
+    // Hemisphere light for sky/ground - sky blue / warm ground
+    const hemi = new THREE.HemisphereLight(0x87ceeb, 0xf0ebe0, 0.8);
     this.scene.add(hemi);
     
     // Interior point lights per floor (added during building creation)
@@ -278,9 +279,9 @@ export class ThreeTower {
   createFoundation(group) {
     const geo = new THREE.BoxGeometry(14, 1.5, 11);
     const mat = new THREE.MeshStandardMaterial({ 
-      color: 0x1a1a2e, 
-      roughness: 0.9, 
-      metalness: 0.1 
+      color: 0xe8e6df, 
+      roughness: 0.85, 
+      metalness: 0.05 
     });
     const foundation = new THREE.Mesh(geo, mat);
     foundation.position.y = -0.75;
@@ -289,7 +290,7 @@ export class ThreeTower {
     
     // Footings
     const footingGeo = new THREE.CylinderGeometry(0.6, 0.8, 1.5, 8);
-    const footingMat = new THREE.MeshStandardMaterial({ color: 0x0d0d1a, roughness: 0.8 });
+    const footingMat = new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.8 });
     for (const x of [-6.5, 6.5]) {
       for (const z of [-5, 5]) {
         const footing = new THREE.Mesh(footingGeo, footingMat);
@@ -303,14 +304,14 @@ export class ThreeTower {
     const coreGroup = new THREE.Group();
     coreGroup.name = 'Core';
     
-    // Core structure
+    // Core structure - light concrete
     const coreGeo = new THREE.BoxGeometry(2.4, this.floorHeight * 3 + 2, 2.4);
     const coreMat = new THREE.MeshStandardMaterial({ 
-      color: 0x2a2a4a, 
+      color: 0xd0cec6, 
       roughness: 0.7, 
-      metalness: 0.2,
+      metalness: 0.1,
       transparent: true,
-      opacity: 0.3
+      opacity: 0.4
     });
     const core = new THREE.Mesh(coreGeo, coreMat);
     core.position.y = this.floorHeight * 1.5 + 1;
@@ -324,14 +325,14 @@ export class ThreeTower {
       this.risers[riser.name] = riserGroup;
     });
     
-    // Core floors dividers
+    // Core floors dividers - light separators
     for (let i = 1; i <= 3; i++) {
       const dividerGeo = new THREE.RingGeometry(1.2, 1.3, 32);
       const dividerMat = new THREE.MeshBasicMaterial({ 
-        color: 0x3a3a5a, 
+        color: 0xb8b6ae, 
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.5
+        opacity: 0.4
       });
       const divider = new THREE.Mesh(dividerGeo, dividerMat);
       divider.rotation.x = -Math.PI / 2;
@@ -346,20 +347,18 @@ export class ThreeTower {
     const group = new THREE.Group();
     group.name = `Riser-${riser.name}`;
     
-    // Main pipe
+    // Main pipe - colored but not emissive for light theme
     const pipeGeo = new THREE.CylinderGeometry(0.15, 0.15, this.floorHeight * 3 + 2, 16);
     const pipeMat = new THREE.MeshStandardMaterial({ 
       color: riser.color,
-      roughness: 0.3,
-      metalness: 0.7,
-      emissive: riser.color,
-      emissiveIntensity: 0.3
+      roughness: 0.4,
+      metalness: 0.3,
     });
     const pipe = new THREE.Mesh(pipeGeo, pipeMat);
     pipe.castShadow = true;
     pipe.receiveShadow = true;
     group.add(pipe);
-    pipe.userData = { riserName: riser.name, baseEmissive: 0.3 };
+    pipe.userData = { riserName: riser.name, baseEmissive: 0, baseColor: riser.color };
     
     // Flow indicator rings
     for (let i = 0; i < 12; i++) {
@@ -367,7 +366,7 @@ export class ThreeTower {
       const ringMat = new THREE.MeshBasicMaterial({ 
         color: riser.color,
         transparent: true,
-        opacity: 0.4
+        opacity: 0.5
       });
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = Math.PI / 2;
@@ -376,16 +375,15 @@ export class ThreeTower {
       ring.userData = { riserName: riser.name, ringIndex: i, baseY: ring.position.y };
     }
     
-    // Label
+    // Label - dark ink for light theme
     const labelDiv = document.createElement('div');
     labelDiv.className = 'riser-label';
     labelDiv.textContent = riser.label;
     labelDiv.style.cssText = `
       position: absolute; pointer-events: none; 
-      color: #${riser.color.toString(16).padStart(6, '0')};
+      color: #1a1a14;
       font: 500 11px "JetBrains Mono", monospace;
       text-transform: uppercase; letter-spacing: 0.08em;
-      text-shadow: 0 0 8px #${riser.color.toString(16).padStart(6, '0')};
     `;
     group.userData.label = labelDiv;
     
@@ -397,12 +395,12 @@ export class ThreeTower {
     group.name = `Floor-${floorKey}`;
     group.userData = { floorKey, floorData: data };
     
-    // Floor slab
+    // Floor slab - light warm gray
     const slabGeo = new THREE.BoxGeometry(13, 0.4, 10);
     const slabMat = new THREE.MeshStandardMaterial({ 
-      color: 0x1e1e3a, 
+      color: 0xf0eee8, 
       roughness: 0.8, 
-      metalness: 0.1 
+      metalness: 0.05 
     });
     const slab = new THREE.Mesh(slabGeo, slabMat);
     slab.position.y = -0.2;
@@ -410,10 +408,10 @@ export class ThreeTower {
     slab.castShadow = true;
     group.add(slab);
     
-    // Ceiling
+    // Ceiling - cream
     const ceilGeo = new THREE.BoxGeometry(13, 0.2, 10);
     const ceilMat = new THREE.MeshStandardMaterial({ 
-      color: 0x15152a, 
+      color: 0xfaf8f4, 
       roughness: 0.9 
     });
     const ceil = new THREE.Mesh(ceilGeo, ceilMat);
@@ -430,14 +428,14 @@ export class ThreeTower {
       group.add(svcMesh);
     });
     
-    // Floor label
+    // Floor label - dark ink
     const labelDiv = document.createElement('div');
     labelDiv.className = 'floor-label';
     labelDiv.innerHTML = `<strong>${data.label}</strong><br><small>${data.subtitle}</small>`;
     labelDiv.style.cssText = `
       position: absolute; pointer-events: none;
-      color: #e8e8e8; font: 500 12px "JetBrains Mono", monospace;
-      text-align: right; text-shadow: 0 0 4px #000;
+      color: #1a1a14; font: 500 12px "JetBrains Mono", monospace;
+      text-align: right;
     `;
     group.userData.label = labelDiv;
     
@@ -448,17 +446,17 @@ export class ThreeTower {
     const data = FLOOR_DATA[floorKey];
     const color = new THREE.Color(data.color);
     
-    // Mullion material
+    // Mullion material - light warm aluminum
     const mullionMat = new THREE.MeshStandardMaterial({
-      color: 0x2a2a4a,
-      roughness: 0.4,
-      metalness: 0.6
+      color: 0xc8c6bf,
+      roughness: 0.3,
+      metalness: 0.5
     });
     
-    // Glass material
+    // Glass material - light tinted for light theme
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: color.clone().multiplyScalar(0.3),
-      transmission: 0.95,
+      color: color.clone().multiplyScalar(0.15),
+      transmission: 0.92,
       thickness: 0.012,
       ior: 1.5,
       roughness: 0,
@@ -510,25 +508,23 @@ export class ThreeTower {
     const group = new THREE.Group();
     group.name = `Service-${svc.name}`;
     
-    // Rack
+    // Rack - colored but no emissive for light theme
     const rackGeo = new THREE.BoxGeometry(1.2, 3, 0.8);
     const rackMat = new THREE.MeshStandardMaterial({ 
       color: svc.color, 
-      roughness: 0.3, 
-      metalness: 0.5,
-      emissive: svc.color,
-      emissiveIntensity: 0.2
+      roughness: 0.35, 
+      metalness: 0.4,
     });
     const rack = new THREE.Mesh(rackGeo, rackMat);
     rack.castShadow = true;
     group.add(rack);
     
-    // Blinkenlights
+    // Blinkenlights - softer for light theme
     const lightsGeo = new THREE.PlaneGeometry(1.1, 2.8);
     const lightsMat = new THREE.MeshBasicMaterial({
       color: svc.color,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.4,
       side: THREE.DoubleSide
     });
     for (let i = 0; i < 6; i++) {
@@ -539,10 +535,10 @@ export class ThreeTower {
       light.userData = { blinkIndex: i, baseColor: svc.color };
     }
     
-    // Status LED
+    // Status LED - green for light theme
     const ledGeo = new THREE.SphereGeometry(0.08, 8, 8);
     const ledMat = new THREE.MeshBasicMaterial({ 
-      color: 0x00ff88,
+      color: 0x30a46c,
       transparent: true,
       opacity: 1
     });
@@ -551,14 +547,14 @@ export class ThreeTower {
     group.add(led);
     led.userData = { isLED: true };
     
-    // Service label
+    // Service label - dark ink
     const labelDiv = document.createElement('div');
     labelDiv.className = 'service-label';
     labelDiv.textContent = svc.name;
     labelDiv.style.cssText = `
       position: absolute; pointer-events: none;
-      color: #fff; font: 500 10px "JetBrains Mono", monospace;
-      text-shadow: 0 0 4px #000; white-space: nowrap;
+      color: #1a1a14; font: 500 10px "JetBrains Mono", monospace;
+      white-space: nowrap;
     `;
     group.userData.label = labelDiv;
     
@@ -569,29 +565,29 @@ export class ThreeTower {
     const group = new THREE.Group();
     group.name = 'Roof-PlantRoom';
     
-    // Roof slab
+    // Roof slab - light stone
     const slabGeo = new THREE.BoxGeometry(13, 0.5, 10);
     const slabMat = new THREE.MeshStandardMaterial({ 
-      color: 0x1a1a2e, 
+      color: 0xe8e6df, 
       roughness: 0.8 
     });
     const slab = new THREE.Mesh(slabGeo, slabMat);
     slab.position.y = -0.25;
     group.add(slab);
     
-    // Mechanical penthouse
+    // Mechanical penthouse - light concrete
     const pentGeo = new THREE.BoxGeometry(8, 3, 6);
     const pentMat = new THREE.MeshStandardMaterial({ 
-      color: 0x2a2a4a, 
+      color: 0xd0cec6, 
       roughness: 0.6 
     });
     const penthouse = new THREE.Mesh(pentGeo, pentMat);
     penthouse.position.y = 1.5;
     group.add(penthouse);
     
-    // Louvers
+    // Louvers - warm gray
     const louverGeo = new THREE.BoxGeometry(0.3, 2.5, 5.5);
-    const louverMat = new THREE.MeshStandardMaterial({ color: 0x3a3a5a });
+    const louverMat = new THREE.MeshStandardMaterial({ color: 0xb8b6ae });
     for (let i = 0; i < 8; i++) {
       const louver = new THREE.Mesh(louverGeo, louverMat);
       louver.position.set(-3.5 + i * 0.9, 2.5, 0);
@@ -612,12 +608,12 @@ export class ThreeTower {
     const group = new THREE.Group();
     
     if (svc.name === 'GitHub') {
-      // Satellite dish array
+      // Satellite dish array - dark for contrast on light theme
       const dishGeo = new THREE.ConeGeometry(0.6, 1.2, 16);
       const dishMat = new THREE.MeshStandardMaterial({ 
-        color: 0x181717, 
+        color: 0x1a1a14, 
         roughness: 0.3, 
-        metalness: 0.8 
+        metalness: 0.7 
       });
       for (let i = 0; i < 3; i++) {
         const dish = new THREE.Mesh(dishGeo, dishMat);
@@ -627,26 +623,26 @@ export class ThreeTower {
       }
       // Mast
       const mastGeo = new THREE.CylinderGeometry(0.08, 0.08, 2, 8);
-      const mastMat = new THREE.MeshStandardMaterial({ color: 0x333 });
+      const mastMat = new THREE.MeshStandardMaterial({ color: 0x5a534d });
       const mast = new THREE.Mesh(mastGeo, mastMat);
       mast.position.y = -1;
       group.add(mast);
     } else {
-      // Notion - radar dome
+      // Notion - radar dome - white with subtle tint
       const domeGeo = new THREE.SphereGeometry(0.7, 16, 16);
       const domeMat = new THREE.MeshStandardMaterial({ 
         color: 0xffffff, 
         roughness: 0.2, 
         metalness: 0.1,
         transparent: true,
-        opacity: 0.3
+        opacity: 0.25
       });
       const dome = new THREE.Mesh(domeGeo, domeMat);
       group.add(dome);
-      // Rings
+      // Rings - subtle
       for (let r = 0; r < 3; r++) {
         const ringGeo = new THREE.TorusGeometry(0.8 + r * 0.3, 0.03, 8, 16);
-        const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, opacity: 0.2 });
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x5a534d, opacity: 0.15 });
         const ring = new THREE.Mesh(ringGeo, ringMat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = -0.5 + r * 0.3;
@@ -659,7 +655,7 @@ export class ThreeTower {
     labelDiv.textContent = svc.name;
     labelDiv.style.cssText = `
       position: absolute; pointer-events: none;
-      color: #${svc.color.toString(16).padStart(6, '0')};
+      color: #1a1a14;
       font: 500 11px "JetBrains Mono", monospace;
       text-align: center;
     `;
@@ -677,25 +673,23 @@ export class ThreeTower {
       const signGeo = new THREE.BoxGeometry(1.2, 2.5, 0.15);
       const signMat = new THREE.MeshStandardMaterial({ 
         color: data.color, 
-        emissive: data.color,
-        emissiveIntensity: 0.5,
-        roughness: 0.2
+        roughness: 0.3,
+        metalness: 0.2
       });
       const sign = new THREE.Mesh(signGeo, signMat);
       sign.position.set(7, y, 0);
       sign.castShadow = true;
       group.add(sign);
       
-      // Label as DOM overlay
+      // Label as DOM overlay - dark ink
       const labelDiv = document.createElement('div');
       labelDiv.className = 'signage-label';
       labelDiv.textContent = data.label;
       labelDiv.style.cssText = `
         position: absolute; pointer-events: none;
-        color: #${data.color.toString(16).padStart(6, '0')};
+        color: #1a1a14;
         font: 500 11px "JetBrains Mono", monospace;
         writing-mode: vertical-rl; text-orientation: mixed;
-        text-shadow: 0 0 8px #${data.color.toString(16).padStart(6, '0')};
       `;
       sign.userData.label = labelDiv;
     });
@@ -708,19 +702,20 @@ export class ThreeTower {
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
     
-    // SSAO
+    // SSAO - subtle for light theme
     this.ssaopass = new SSAOPass(this.scene, this.camera, this.width, this.height);
-    this.ssaopass.kernelRadius = 8;
+    this.ssaopass.kernelRadius = 6;
     this.ssaopass.minDistance = 0.001;
-    this.ssaopass.maxDistance = 0.1;
+    this.ssaopass.maxDistance = 0.08;
+    this.ssaopass.output = SSAOPass.OUTPUT.Default;
     this.composer.addPass(this.ssaopass);
     
-    // Bloom for emissive materials
+    // Bloom - very subtle for light theme (no emissive materials)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(this.width, this.height),
-      0.6,  // strength
-      0.4,  // radius
-      0.85  // threshold
+      0.2,  // strength (reduced)
+      0.3,  // radius
+      0.9   // threshold (higher)
     );
     this.composer.addPass(this.bloomPass);
     
@@ -824,8 +819,8 @@ export class ThreeTower {
     floor.traverse(child => {
       if (child.isMesh) {
         if (highlight) {
-          child.material.emissive = child.material.emissive || new THREE.Color(0x000000);
-          child.material.emissiveIntensity = 0.15;
+          child.material.emissive = child.material.emissive || new THREE.Color(0x1a1a14);
+          child.material.emissiveIntensity = 0.25;
         } else {
           child.material.emissiveIntensity = 0;
         }
@@ -869,7 +864,7 @@ export class ThreeTower {
   }
   
   triggerOutageSimulation() {
-    // Cascading failure animation
+    // Cascading failure animation - red tint for light theme
     const floors = ['oradb', 'oradev', 'cloudflare'];
     let i = 0;
     
@@ -879,9 +874,10 @@ export class ThreeTower {
       const floor = this.floors[floors[i]];
       if (floor) {
         floor.traverse(child => {
-          if (child.isMesh && child.material.emissive) {
-            child.material.emissive.setHex(0xff3300);
-            child.material.emissiveIntensity = 1.5;
+          if (child.isMesh) {
+            child.material.emissive = child.material.emissive || new THREE.Color(0x000000);
+            child.material.emissive.setHex(0xe5484d);
+            child.material.emissiveIntensity = 1.0;
           }
         });
         
@@ -943,11 +939,13 @@ export class ThreeTower {
       const riserData = UTILITY_RISERS.find(r => r.name === riserName);
       if (!riserData) return;
       
-      // Pulse main pipe
+      // Pulse main pipe - animate color intensity for light theme
       const pipe = riserGroup.children[0];
-      if (pipe && pipe.material.emissiveIntensity !== undefined) {
+      if (pipe && pipe.material.color) {
         const pulse = Math.sin(time * 3 + riserData.pos[0] * 2) * 0.5 + 0.5;
-        pipe.material.emissiveIntensity = 0.2 + pulse * 0.4;
+        const baseColor = new THREE.Color(riserData.color);
+        const brightColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.3);
+        pipe.material.color.lerp(brightColor, pulse * 0.3);
       }
       
       // Animate flow rings
@@ -957,7 +955,7 @@ export class ThreeTower {
           const baseY = child.userData.baseY;
           const wave = Math.sin(time * 4 + ringIndex * 0.5) * 0.5 + 0.5;
           child.position.y = baseY + Math.sin(time * 3 + i * 0.3) * 0.15;
-          child.material.opacity = 0.2 + wave * 0.3;
+          child.material.opacity = 0.3 + wave * 0.4;
         }
       });
     });
