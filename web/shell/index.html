@@ -85,25 +85,30 @@
     document.body.setAttribute('data-regular-script-executed', 'true');
     console.log('[Debug] setTimeout callback registered');
     setTimeout(() => {
-      console.log('[Debug] setTimeout callback fired');
-      const root = document.getElementById('shell-root');
-      if (root) {
-        const attrs = [];
-        if (root.hasAttribute('data-module-start')) attrs.push('module-start');
-        if (root.hasAttribute('data-module-end')) attrs.push('module-end');
-        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
-        if (root.hasAttribute('data-initialized')) attrs.push('initialized');
-        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-        if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
-        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
-        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
-        
-        root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
-        root.setAttribute('data-settimeout-fired', 'true');
-        console.log('[Debug] data-debug-attrs set to:', attrs.join(',') || 'none');
-      } else {
-        console.error('[Debug] shell-root not found in setTimeout');
-        document.body.setAttribute('data-settimeout-error', 'root-not-found');
+      try {
+        console.log('[Debug] setTimeout callback fired');
+        const root = document.getElementById('shell-root');
+        if (root) {
+          const attrs = [];
+          if (root.hasAttribute('data-module-start')) attrs.push('module-start');
+          if (root.hasAttribute('data-module-end')) attrs.push('module-end');
+          if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
+          if (root.hasAttribute('data-initialized')) attrs.push('initialized');
+          if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+          if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
+          if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
+          if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+          
+          root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
+          root.setAttribute('data-settimeout-fired', 'true');
+          console.log('[Debug] data-debug-attrs set to:', attrs.join(',') || 'none');
+        } else {
+          console.error('[Debug] shell-root not found in setTimeout');
+          document.body.setAttribute('data-settimeout-error', 'root-not-found');
+        }
+      } catch (e) {
+        console.error('[Debug] setTimeout callback error:', e);
+        document.body.setAttribute('data-settimeout-error', e.message);
       }
     }, 200);
   </script>
