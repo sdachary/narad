@@ -18,7 +18,8 @@ import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
 
 // Initialize when DOM is ready
-document.addEventListener('DOMContentLoaded', async () => {
+// Module scripts are deferred, so DOMContentLoaded may have already fired
+async function initializeShell() {
   try {
     // Initialize the shell application
     const shell = new ShellApp();
@@ -39,7 +40,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       </div>`;
     }
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeShell);
+} else {
+  initializeShell();
+}
 
 // Export for module usage
 export { ShellApp } from './app.js';
