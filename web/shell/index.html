@@ -121,6 +121,11 @@
                 document.body.setAttribute('data-shellroot-removed', 'true');
                 document.body.setAttribute('data-removed-node-info', info);
               }
+              // Also check if it's a parent of shell-root
+              if (node.querySelector && node.querySelector('#shell-root')) {
+                console.log('[MutationObserver] shell-root removed as descendant of:', info);
+                document.body.setAttribute('data-shellroot-removed-descendant', 'true');
+              }
             });
           }
         });
