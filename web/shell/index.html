@@ -52,42 +52,8 @@
     });
   </script>
   <script type="module" src="/shell/main.js"></script>
-  <body>
-  <div id="shell-root"></div>
   <script>
-    // Immediate inline script to verify JS execution
-    document.getElementById('shell-root').setAttribute('data-js-executed', 'true');
-    console.log('[Inline] JavaScript executing');
-    
-    // Global error handler for module scripts
-    window.addEventListener('error', (e) => {
-      console.error('[Global Error]', e.message, e.filename, e.lineno, e.colno, e.error);
-      const root = document.getElementById('shell-root');
-      if (root && !root.hasAttribute('data-initialized')) {
-        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
-          <h2>JavaScript Error</h2>
-          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.message}\n${e.stack || ''}</pre>
-        </div>`;
-      }
-    });
-    
-    window.addEventListener('unhandledrejection', (e) => {
-      console.error('[Unhandled Rejection]', e.reason);
-      const root = document.getElementById('shell-root');
-      if (root && !root.hasAttribute('data-initialized')) {
-        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
-          <h2>Unhandled Promise Rejection</h2>
-          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.reason?.stack || e.reason?.message || e.reason}</pre>
-        </div>`;
-      }
-    });
-  </script>
-  <script type="module" src="/shell/main.js"></script>
-  <script>
-    // Debug: check module execution after 200ms
-    document.body.setAttribute('data-regular-script-executed', 'true');
-    console.log('[Debug] setTimeout callback registered');
-    // Check module execution after 50ms
+    // Debug: check module execution after 50ms
     setTimeout(() => {
       console.log('[Debug] 50ms check');
       const root = document.getElementById('shell-root');
@@ -138,6 +104,7 @@
             });
           }
         });
+        observer.observe(document.body, { childList: true, subtree: true });
         console.log('[Debug] MutationObserver attached to body for shell-root');
       } else {
         console.error('[Debug] shell-root not found for MutationObserver');
@@ -170,4 +137,6 @@
           document.body.setAttribute('data-settimeout-error', e.message);
         }
       }, 200);
+  </script>
+</body>
 </html>
