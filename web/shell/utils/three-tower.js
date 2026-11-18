@@ -615,7 +615,7 @@ export class ThreeTower {
     box(14.6, 0.3, 0.8, mPartitionTrim, 0, 4.35, corridorZ + corridorHalfWidth + 0.3, false);
   }
   
-  buildRoom(group, def, row, type, x, roomW, roomD, z, i, typeDef, mDesk, mDeskEdge, mMetal, mFabric, mPlant, mPot, mScreen, mMetalTrim, mPartition, mPartitionTrim, ledMat, glowTex) {
+  buildRoom(group, def, row, typeObj, x, roomW, roomD, z, i, typeDef, mDesk, mDeskEdge, mMetal, mFabric, mPlant, mPot, mScreen, mMetalTrim, mPartition, mPartitionTrim, ledMat, glowTex) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     group.add(g);
@@ -631,8 +631,8 @@ export class ThreeTower {
     inBox(g, roomW, 1.5, 0.7, mPartition, 0, 1.25, frontZ);
     inBox(g, roomW + 0.4, 0.35, 1.0, mPartitionTrim, 0, 5.2, -frontZ);
     
-    // Type-specific furniture
-    this.buildRoomFurniture(g, type, roomW, roomD, frontZ, mDesk, mDeskEdge, mMetal, mFabric, mPlant, mPot, mScreen, mMetalTrim);
+    // Type-specific furniture - pass the string key (row.type)
+    this.buildRoomFurniture(g, row.type, roomW, roomD, frontZ, mDesk, mDeskEdge, mMetal, mFabric, mPlant, mPot, mScreen, mMetalTrim);
     
     // Status LED
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 0.5, 18), mPartitionTrim);
@@ -1229,11 +1229,11 @@ export class ThreeTower {
     const typeInfo = ROOM_TYPES[r.type] || {};
     
     detailEl.innerHTML = '<h2><i class="dot dot--' + (s === 'ok' ? 'ok' : s === 'warn' ? 'warn' : s === 'bad' ? 'bad' : 'dark') + '"></i>' + esc(r.def.label) + '</h2>' +
-      '<p class="desk">' + typeDef.emoji + ' ' + esc(r.def.desk) + ' · ' + esc(typeDef.label) + '</p>' +
+      '<p class="desk">' + typeInfo.emoji + ' ' + esc(r.def.desk) + ' · ' + esc(typeInfo.label) + '</p>' +
       (this.offline ? '<p style="margin:0 0 10px;padding:8px;border-radius:4px;background:rgba(143,59,46,.08);color:var(--danger);font:400 11px/1.5 var(--font-body)">Daemon offline — last known state.</p>' : '') +
       '<dl class="kv">' +
-      '<div><dt>Type</dt><dd>' + typeDef.emoji + ' ' + typeDef.label + '</dd></div>' +
-      '<div><dt>Description</dt><dd>' + typeDef.description + '</dd></div>' +
+      '<div><dt>Type</dt><dd>' + typeInfo.emoji + ' ' + typeInfo.label + '</dd></div>' +
+      '<div><dt>Description</dt><dd>' + typeInfo.description + '</dd></div>' +
       '<div><dt>Light</dt><dd>' + (i ? esc(String(i.raw || s)) : s === 'dark' ? 'no recent check' : esc(s)) + '</dd></div>' +
       '<div><dt>Endpoint</dt><dd><a href="' + esc((i && i.url) || r.def.url) + '" target="_blank" rel="noopener">' + esc((i && i.url) || r.def.url) + '</a></dd></div>' +
       '<div><dt>Last check</dt><dd class="mono">' + (i && i.at ? esc(new Date(i.at).toLocaleString()) : '—') + '</dd></div>' +
