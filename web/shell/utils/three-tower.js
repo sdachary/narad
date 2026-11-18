@@ -15,6 +15,143 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ACESFilmicToneMapping, LinearSRGBColorSpace } from 'three';
 
 // ═══════════════════════════════════════════════════════════════
+// QUALITY PRESETS — Auto-detect + user selectable
+// ═══════════════════════════════════════════════════════════════
+
+const QUALITY_PRESETS = {
+  low: {
+    name: 'Low (Performance)',
+    pixelRatio: 1,
+    shadowMapSize: 1024,
+    shadowBlur: false,
+    ssao: false,
+    bloom: false,
+    ssaoRadius: 0,
+    bloomStrength: 0,
+    particleCount: 20,
+    corridorParticles: 20,
+    fountainParticles: 30,
+    geometryDetail: 6,
+    tubeSegments: 12,
+    antialias: false,
+    toneMapping: THREE.LinearToneMapping,
+    exposure: 1.0,
+  },
+  medium: {
+    name: 'Medium (Balanced)',
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+    shadowMapSize: 2048,
+    shadowBlur: true,
+    ssao: true,
+    bloom: true,
+    ssaoRadius: 8,
+    bloomStrength: 0.2,
+    particleCount: 40,
+    corridorParticles: 40,
+    fountainParticles: 60,
+    geometryDetail: 10,
+    tubeSegments: 18,
+    antialias: true,
+    toneMapping: ACESFilmicToneMapping,
+    exposure: 1.0,
+  },
+  high: {
+    name: 'High (Quality)',
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    shadowMapSize: 4096,
+    shadowBlur: true,
+    ssao: true,
+    bloom: true,
+    ssaoRadius: 12,
+    bloomStrength: 0.3,
+    particleCount: 80,
+    corridorParticles: 60,
+    fountainParticles: 100,
+    geometryDetail: 16,
+    tubeSegments: 24,
+    antialias: true,
+    toneMapping: ACESFilmicToneMapping,
+    exposure: 1.0,
+  },
+  ultra: {
+    name: 'Ultra (Maximum)',
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2.5),
+    shadowMapSize: 8192,
+    shadowBlur: true,
+    ssao: true,
+    bloom: true,
+    ssaoRadius: 16,
+    bloomStrength: 0.35,
+    particleCount: 150,
+    corridorParticles: 100,
+    fountainParticles: 200,
+    geometryDetail: 24,
+    tubeSegments: 32,
+    antialias: true,
+    toneMapping: ACESFilmicToneMapping,
+    exposure: 1.0,
+  },
+  '8k': {
+    name: '8K (Cinematic)',
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 3),
+    shadowMapSize: 16384,
+    shadowBlur: true,
+    ssao: true,
+    bloom: true,
+    ssaoRadius: 24,
+    bloomStrength: 0.4,
+    particleCount: 300,
+    corridorParticles: 200,
+    fountainParticles: 400,
+    geometryDetail: 32,
+    tubeSegments: 48,
+    antialias: true,
+    toneMapping: ACESFilmicToneMapping,
+    exposure: 1.0,
+  },
+};
+
+const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra', '8k'];
+
+function detectQuality() {
+  // Auto-detect based on hardware
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+  if (!gl) return 'low';
+  
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const gpuInfo = renderer.info;
+  
+  // Check GPU memory (rough estimate)
+  const isMobile = /Mobi|Android/i.test(navigator.userAgent);
+  const cores = navigator.hardwareConcurrency || 4;
+  const memory = navigator.deviceMemory || 4;
+  
+  renderer.dispose();
+  
+  if (isMobile || cores < 4 || memory < 4) return 'low';
+  if (cores >= 8 && memory >= 8) return 'high';
+  if (cores >= 12 && memory >= 16) return 'ultra';
+  return 'medium';
+}
+
+function getQualityPreset(name) {
+  if (name === 'auto') {
+    return QUALITY_PRESETS[detectQuality()];
+  }
+  return QUALITY_PRESETS[name] || QUALITY_PRESETS.medium;
+}
+
+// Make available globally for UI
+window.AcharyLabQuality = {
+  presets: QUALITY_PRESETS,
+  order: QUALITY_ORDER,
+  detect: detectQuality,
+  current: 'auto',
+  setQuality: null, // Will be set by ThreeTower instance
+};
+
+// ═══════════════════════════════════════════════════════════════
 // CAMPUS DATA MODEL — Horizontal zones with detailed services
 // ═══════════════════════════════════════════════════════════════
 
@@ -378,7 +515,7 @@ class VoxelBuilder {
     return group;
   }
 
-  static createCorridor(corridor, zones) {
+  static createCorridor(corridor, zones, quality = QUALITY_PRESETS.medium) {
     const fromZone = zones.find(z => z.id === corridor.from);
     const toZone = zones.find(z => z.id === corridor.to);
     if (!fromZone || !toZone) return null;
@@ -395,7 +532,8 @@ class VoxelBuilder {
     
     const distance = fromPos.distanceTo(toPos);
     const width = 3.5;
-    const segments = 32;
+    const segments = quality.tubeSegments || 32;
+    const radialSegments = Math.max(6, Math.floor(segments / 4));
 
     // Corridor base
     const path = new THREE.CatmullRomCurve3([
@@ -404,7 +542,7 @@ class VoxelBuilder {
       toPos.clone().setY(0.05)
     ]);
     
-    const tubeGeo = new THREE.TubeGeometry(path, segments, width / 2, 8, false);
+    const tubeGeo = new THREE.TubeGeometry(path, segments, width / 2, radialSegments, false);
     const tubeMat = new THREE.MeshStandardMaterial({ 
       color: 0x1a1a14,
       roughness: 0.9,
@@ -427,7 +565,7 @@ class VoxelBuilder {
         toPos.clone().setY(0.6).add(new THREE.Vector3(offset, 0, 0))
       ]);
       
-      const pipeGeo = new THREE.TubeGeometry(pipePath, segments, pipeRadius, 8, false);
+      const pipeGeo = new THREE.TubeGeometry(pipePath, segments, pipeRadius, radialSegments, false);
       const pipeMat = new THREE.MeshStandardMaterial({ 
         color: util.color,
         roughness: 0.3,
@@ -440,9 +578,8 @@ class VoxelBuilder {
       group.add(pipe);
       pipe.userData = { utility: utilId, corridor: corridor.from + '-' + corridor.to, baseEmissive: 0.15 };
 
-      // Flow particles
-      const particleGeo = new THREE.BufferGeometry();
-      const count = 80;
+      // Flow particles - quality-based count
+      const count = Math.floor((quality.corridorParticles || 40) / corridor.utilities.length);
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
       const sizes = new Float32Array(count);
@@ -758,6 +895,14 @@ export class ThreeTower {
     this.width = options.width || this.container.clientWidth;
     this.height = options.height || this.container.clientHeight;
     
+    // Quality system
+    this.qualityName = options.quality || 'auto';
+    this.quality = getQualityPreset(this.qualityName);
+    
+    // Expose quality setter globally
+    window.AcharyLabQuality.setQuality = (name) => this.setQuality(name);
+    window.AcharyLabQuality.current = this.qualityName;
+    
     this.scene = null;
     this.camera = null;
     this.renderer = null;
@@ -785,7 +930,68 @@ export class ThreeTower {
     
     this.naradButler = null;
     
+    // Quality UI
+    this.qualityUI = null;
+    
     this.init();
+  }
+  
+  setQuality(name) {
+    if (name === this.qualityName) return;
+    this.qualityName = name;
+    this.quality = getQualityPreset(name);
+    window.AcharyLabQuality.current = name;
+    this.updateQualityUI();
+    // Rebuild with new quality
+    this.rebuild();
+  }
+  
+  rebuild() {
+    // Dispose current scene
+    this.disposeSceneOnly();
+    // Recreate with new quality
+    this.createRenderer();
+    this.createScene();
+    this.createLighting();
+    this.buildCampus();
+    this.createPostProcessing();
+    this.animate();
+  }
+  
+  disposeSceneOnly() {
+    if (this.animationId) cancelAnimationFrame(this.animationId);
+    
+    // Remove all objects from scene
+    while (this.scene.children.length > 0) {
+      const child = this.scene.children[0];
+      this.scene.remove(child);
+      child.traverse(obj => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+    }
+    
+    if (this.composer) {
+      this.composer.dispose();
+      this.composer = null;
+    }
+    this.ssaopass = null;
+    this.bloomPass = null;
+    
+    // Clear collections
+    this.zones = {};
+    this.zoneGroups = {};
+    this.pods = {};
+    this.corridors = {};
+    this.corridorParticles = [];
+    
+    if (this.naradButler) {
+      this.naradButler.dispose();
+      this.naradButler = null;
+    }
   }
   
   async init() {
@@ -797,6 +1003,7 @@ export class ThreeTower {
     this.buildCampus();
     this.createNaradButler();
     this.createPostProcessing();
+    this.createQualityUI();
     this.setupEventListeners();
     this.animate();
     
@@ -807,19 +1014,28 @@ export class ThreeTower {
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.createCanvas(),
-        antialias: true,
+        antialias: this.quality.antialias,
         alpha: true,
         powerPreference: 'high-performance',
         logarithmicDepthBuffer: true
       });
       this.renderer.setSize(this.width, this.height);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.setPixelRatio(this.quality.pixelRatio);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      this.renderer.toneMapping = ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.0;
+      this.renderer.toneMapping = this.quality.toneMapping;
+      this.renderer.toneMappingExposure = this.quality.exposure;
       this.renderer.outputColorSpace = LinearSRGBColorSpace;
       this.renderer.physicallyCorrectLights = true;
+      
+      // Log quality settings
+      console.log('[Campus] Quality:', this.qualityName, this.quality.name, {
+        pixelRatio: this.quality.pixelRatio,
+        shadowMapSize: this.quality.shadowMapSize,
+        ssao: this.quality.ssao,
+        bloom: this.quality.bloom,
+        particleCount: this.quality.particleCount,
+      });
     } catch (e) {
       console.error('[Campus] WebGLRenderer failed:', e);
       this.showError('WebGL not supported');
@@ -928,7 +1144,7 @@ export class ThreeTower {
     
     // Corridors
     CORRIDORS.forEach(corridor => {
-      const corridorMesh = VoxelBuilder.createCorridor(corridor, ZONES);
+      const corridorMesh = VoxelBuilder.createCorridor(corridor, ZONES, this.quality);
       if (corridorMesh) {
         campusGroup.add(corridorMesh);
         this.corridors[corridor.from + '-' + corridor.to] = corridorMesh;
@@ -977,7 +1193,7 @@ export class ThreeTower {
     
     // Water jet particles
     const jetGeo = new THREE.BufferGeometry();
-    const count = 100;
+    const count = this.quality.fountainParticles || 100;
     const positions = new Float32Array(count * 3);
     const velocities = new Float32Array(count);
     
@@ -1060,23 +1276,110 @@ export class ThreeTower {
     this.naradButler.setCameraAndRenderer(this.camera, this.renderer);
   }
   
+  createQualityUI() {
+    const container = document.createElement('div');
+    container.id = 'quality-ui';
+    container.style.cssText = `
+      position: fixed; bottom: 20px; right: 20px; z-index: 1000;
+      background: rgba(250,248,244,0.98); border: 1px solid #d0cec6;
+      border-radius: 12px; padding: 12px; font: 12px "JetBrains Mono", monospace;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.12); color: #1a1a14;
+      min-width: 200px;
+    `;
+    
+    const presets = ['auto', ...QUALITY_ORDER];
+    const labels = {
+      auto: 'Auto (Detect)',
+      low: 'Low (Performance)',
+      medium: 'Medium (Balanced)',
+      high: 'High (Quality)',
+      ultra: 'Ultra (Maximum)',
+      '8k': '8K (Cinematic)',
+    };
+    
+    container.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <strong style="color:#c17f59;">⚙️ Quality</strong>
+        <span id="quality-current" style="color:#5a534d;font-size:11px;">(${this.quality.name})</span>
+      </div>
+      <select id="quality-select" style="
+        width:100%; padding:8px 10px; border:1px solid #d0cec6;
+        border-radius:6px; background:#faf8f4; color:#1a1a14;
+        font:12px 'JetBrains Mono', monospace; cursor:pointer;
+      ">
+        ${presets.map(p => `<option value="${p}" ${p === this.qualityName ? 'selected' : ''}>${labels[p]}</option>`).join('')}
+      </select>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid #e2e0da;display:flex;gap:8px;justify-content:flex-end;">
+        <button id="quality-benchmark" style="
+          padding:6px 12px; background:#c17f59; color:#fff; border:none;
+          border-radius:4px; font:11px 'JetBrains Mono', monospace; cursor:pointer;
+        ">Benchmark</button>
+      </div>
+    `;
+    
+    this.container.appendChild(container);
+    this.qualityUI = container;
+    
+    const select = container.querySelector('#quality-select');
+    select.addEventListener('change', (e) => {
+      this.setQuality(e.target.value);
+    });
+    
+    const benchBtn = container.querySelector('#quality-benchmark');
+    benchBtn.addEventListener('click', () => this.runBenchmark());
+  }
+  
+  updateQualityUI() {
+    if (!this.qualityUI) return;
+    const select = this.qualityUI.querySelector('#quality-select');
+    const current = this.qualityUI.querySelector('#quality-current');
+    if (select) select.value = this.qualityName;
+    if (current) current.textContent = `(${this.quality.name})`;
+  }
+  
+  async runBenchmark() {
+    const btn = this.qualityUI.querySelector('#quality-benchmark');
+    const originalText = btn.textContent;
+    btn.textContent = 'Running...';
+    btn.disabled = true;
+    
+    const frames = 60;
+    const start = performance.now();
+    for (let i = 0; i < frames; i++) {
+      this.renderer.render(this.scene, this.camera);
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    const elapsed = performance.now() - start;
+    const fps = (frames / elapsed * 1000).toFixed(1);
+    
+    btn.textContent = `${fps} FPS`;
+    setTimeout(() => {
+      btn.textContent = originalText;
+      btn.disabled = false;
+    }, 3000);
+  }
+  
   createPostProcessing() {
     this.composer = new EffectComposer(this.renderer);
     
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
     
-    this.ssaopass = new SSAOPass(this.scene, this.camera, this.width, this.height);
-    this.ssaopass.kernelRadius = 16;
-    this.ssaopass.minDistance = 0.001;
-    this.ssaopass.maxDistance = 0.2;
-    this.composer.addPass(this.ssaopass);
+    if (this.quality.ssao) {
+      this.ssaopass = new SSAOPass(this.scene, this.camera, this.width, this.height);
+      this.ssaopass.kernelRadius = this.quality.ssaoRadius;
+      this.ssaopass.minDistance = 0.001;
+      this.ssaopass.maxDistance = 0.2;
+      this.composer.addPass(this.ssaopass);
+    }
     
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(this.width, this.height),
-      0.3, 0.5, 0.85
-    );
-    this.composer.addPass(this.bloomPass);
+    if (this.quality.bloom) {
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(this.width, this.height),
+        this.quality.bloomStrength, 0.5, 0.85
+      );
+      this.composer.addPass(this.bloomPass);
+    }
     
     const outputPass = new OutputPass();
     this.composer.addPass(outputPass);
@@ -1158,6 +1461,12 @@ export class ThreeTower {
     if (event.key === 'c' || event.key === 'C') {
       // Focus on central plaza
       this.controls.target.set(0, 0, 0);
+    }
+    if (event.key === 'q' || event.key === 'Q') {
+      // Cycle quality
+      const idx = QUALITY_ORDER.indexOf(this.qualityName);
+      const next = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
+      this.setQuality(next);
     }
   }
   
