@@ -7,7 +7,7 @@ import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
-// import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
+import { ThreeTower } from './utils/three-tower.js';
 
 const TABS = [
   { id: 'floor', label: 'The Floor', icon: 'building' },
@@ -148,12 +148,12 @@ export class ShellApp {
     }));
     await this.components.get('needsYou').initialize();
 
-    // this.initThreeTower(); // TEMP: disabled for debugging
+    this.initThreeTower();
 
     this.startSyncStatusPolling();
   }
 
-  // initThreeTower() { // TEMP: disabled for debugging
+  initThreeTower() {
     const container = document.getElementById('tower-canvas-wrapper');
     const controlsContainer = document.getElementById('tower-controls');
     const readout = document.getElementById('tower-readout');
@@ -321,10 +321,10 @@ export class ShellApp {
 
   switchTab(tabId) {
     // Dispose ThreeTower when leaving floor tab
-    // if (this.state.activeTab === 'floor' && tabId !== 'floor') {
-    //   this.threeTower?.dispose();
-    //   this.threeTower = null;
-    // }
+    if (this.state.activeTab === 'floor' && tabId !== 'floor') {
+      this.threeTower?.dispose();
+      this.threeTower = null;
+    }
 
     this.state.activeTab = tabId;
     const meta = {
@@ -342,9 +342,9 @@ export class ShellApp {
     });
 
     // Initialize ThreeTower when entering floor tab
-    // if (tabId === 'floor' && !this.threeTower) {
-    //   this.initThreeTower();
-    // }
+    if (tabId === 'floor' && !this.threeTower) {
+      this.initThreeTower();
+    }
 
     this.emit('tabChanged', tabId);
   }
@@ -430,8 +430,8 @@ export class ShellApp {
   off(event, handler) { this.eventBus.off(event, handler); }
 
   destroy() {
-    // this.threeTower?.dispose(); // TEMP: disabled for debugging
-    // this.threeTower = null;
+    this.threeTower?.dispose();
+    this.threeTower = null;
     this.components.forEach((c) => c.destroy?.());
     this.components.clear();
     this.eventBus.removeAllListeners();
