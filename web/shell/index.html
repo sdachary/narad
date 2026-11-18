@@ -20,6 +20,11 @@
 </head>
 <body>
   <div id="shell-root"></div>
+  <script>
+    // Immediate inline script to verify JS execution
+    document.getElementById('shell-root').setAttribute('data-js-executed', 'true');
+    console.log('[Inline] JavaScript executing');
+  </script>
   <script type="module" src="/shell/main.js"></script>
 </body>
 </html>
