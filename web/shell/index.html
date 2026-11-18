@@ -53,6 +53,17 @@
   </script>
   <script type="module" src="/shell/main.js"></script>
   <script>
+    // Check if module executed
+    setTimeout(() => {
+      const root = document.getElementById('shell-root');
+      if (root) {
+        const hasModuleStart = root.hasAttribute('data-module-start');
+        const hasModuleEnd = root.hasAttribute('data-module-end');
+        root.setAttribute('data-module-exec-check', hasModuleStart ? 'start' : (hasModuleEnd ? 'end' : 'none'));
+      }
+    }, 100);
+  </script>
+  <script>
     // Debug: check module execution after 50ms
     setTimeout(() => {
       console.log('[Debug] 50ms check');
