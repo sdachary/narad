@@ -8,6 +8,7 @@ import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
 import { ThreeTower } from './utils/three-tower.js';
+console.log('[ThreeTower] Import resolved:', typeof ThreeTower);
 
 const TABS = [
   { id: 'floor', label: 'The Floor', icon: 'building' },
@@ -154,11 +155,12 @@ export class ShellApp {
   }
 
   initThreeTower() {
+    console.log('[ThreeTower] initThreeTower() START');
     const container = document.getElementById('tower-canvas-wrapper');
     const controlsContainer = document.getElementById('tower-controls');
     const readout = document.getElementById('tower-readout');
     
-    console.log('[ThreeTower] initThreeTower called, container:', container);
+    console.log('[ThreeTower] initThreeTower called, container:', container, 'ThreeTower class:', typeof ThreeTower);
     
     if (!container) {
       console.error('[ThreeTower] Container not found!');
@@ -166,6 +168,7 @@ export class ShellApp {
     }
 
     try {
+      console.log('[ThreeTower] Creating new ThreeTower instance...');
       this.threeTower = new ThreeTower({
         container,
         onFloorSelect: (floorKey) => this.onThreeTowerFloorSelect(floorKey),
@@ -176,11 +179,13 @@ export class ShellApp {
       });
       console.log('[ThreeTower] ThreeTower initialized successfully');
     } catch (e) {
-      console.error('[ThreeTower] Initialization failed:', e);
+      console.error('[ThreeTower] Initialization failed:', e, e.stack);
     }
 
     // Build floor control buttons
+    console.log('[ThreeTower] Building tower controls...');
     this.buildTowerControls();
+    console.log('[ThreeTower] initThreeTower() END');
   }
 
   buildTowerControls() {
