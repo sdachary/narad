@@ -16,7 +16,7 @@ import { validator } from './utils/validator.js';
 import { api } from './utils/api.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
-import { ThreeTower } from './utils/three-tower.js';
+// import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
 console.log('[Main] Module loaded, imports resolved');
 
