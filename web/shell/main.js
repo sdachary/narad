@@ -18,6 +18,9 @@ import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
 // import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
+// Immediate execution marker
+console.log('[Main] Module execution START');
+
 console.log('[Main] Module loaded, imports resolved');
 
 // Initialize when DOM is ready
@@ -66,3 +69,5 @@ export { validator } from './utils/validator.js';
 export { api } from './utils/api.js';
 export { Collider } from './components/Collider.js';
 export { NeedsYou } from './components/NeedsYou.js';
+
+console.log('[Main] Module execution END');
