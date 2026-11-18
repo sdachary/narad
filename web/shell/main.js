@@ -16,10 +16,14 @@ import { validator } from './utils/validator.js';
 import { api } from './utils/api.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
+import { ThreeTower } from './utils/three-tower.js';
+
+console.log('[Main] Module loaded, imports resolved');
 
 // Initialize when DOM is ready
 // Module scripts are deferred, so DOMContentLoaded may have already fired
 async function initializeShell() {
+  console.log('[Main] initializeShell called');
   try {
     // Initialize the shell application
     const shell = new ShellApp();
