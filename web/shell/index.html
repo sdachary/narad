@@ -82,6 +82,7 @@
   <script type="module" src="/shell/main.js"></script>
   <script>
     // Debug: check module execution after 200ms
+    document.body.setAttribute('data-regular-script-executed', 'true');
     console.log('[Debug] setTimeout callback registered');
     setTimeout(() => {
       console.log('[Debug] setTimeout callback fired');
