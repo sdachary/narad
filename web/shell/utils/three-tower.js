@@ -466,9 +466,9 @@ export class ThreeTower {
   }
   
   createLighting() {
-    this.scene.add(new THREE.HemisphereLight(C('#ffffff'), C('#b8b3a6'), 0.5));
+    this.scene.add(new THREE.HemisphereLight(C('#fffef5'), C('#e8dcc8'), 0.8));
     
-    const key = new THREE.DirectionalLight(C('#fffaf0'), 1.15);
+    const key = new THREE.DirectionalLight(C('#fff8f0'), 1.5);
     key.position.set(-80, 130, 70);
     key.castShadow = true;
     key.shadow.camera.left = -110;
@@ -482,15 +482,18 @@ export class ThreeTower {
     this.scene.add(key);
     this.keyLight = key;
     
-    const fill = new THREE.DirectionalLight(C('#dce8ff'), 0.25);
+    const fill = new THREE.DirectionalLight(C('#f5f0e8'), 0.5);
     fill.position.set(90, 60, -60);
     this.scene.add(fill);
+    
+    const ambient = new THREE.AmbientLight(C('#fffef5'), 0.3);
+    this.scene.add(ambient);
     
     // Accent lights per row type
     this.rowGroups.forEach(row => {
       const type = ROOM_TYPES[row.type];
       if (type) {
-        const accent = new THREE.PointLight(type.color, 60, 40, 2);
+        const accent = new THREE.PointLight(type.color, 80, 50, 2);
         accent.position.set(0, 20, row.z);
         this.scene.add(accent);
       }
@@ -1196,7 +1199,8 @@ export class ThreeTower {
     g.fillStyle = '#1a1a14';
     g.font = '600 40px Sora, sans-serif';
     g.textBaseline = 'middle';
-    g.fillText(r.def.label, 76, 54);
+    const typeInfo = ROOM_TYPES[r.type] || {};
+    g.fillText(typeInfo.label || r.def.name || 'Room', 76, 54);
     g.fillStyle = strokeColors[s];
     g.font = '400 20px "JetBrains Mono", monospace';
     g.fillText(LIGHT_TEXT[s], 76, 96);
@@ -1227,13 +1231,15 @@ export class ThreeTower {
     });
     
     const typeInfo = ROOM_TYPES[r.type] || {};
+    const roomLabel = r.def.name || 'Room';
+    const typeLabel = typeInfo.label || r.type;
     
-    detailEl.innerHTML = '<h2><i class="dot dot--' + (s === 'ok' ? 'ok' : s === 'warn' ? 'warn' : s === 'bad' ? 'bad' : 'dark') + '"></i>' + esc(r.def.label) + '</h2>' +
-      '<p class="desk">' + typeInfo.emoji + ' ' + esc(r.def.desk) + ' · ' + esc(typeInfo.label) + '</p>' +
+    detailEl.innerHTML = '<h2><i class="dot dot--' + (s === 'ok' ? 'ok' : s === 'warn' ? 'warn' : s === 'bad' ? 'bad' : 'dark') + '"></i>' + esc(roomLabel) + '</h2>' +
+      '<p class="desk">' + (typeInfo.emoji || '') + ' ' + esc(r.def.desk) + ' · ' + esc(typeLabel) + '</p>' +
       (this.offline ? '<p style="margin:0 0 10px;padding:8px;border-radius:4px;background:rgba(143,59,46,.08);color:var(--danger);font:400 11px/1.5 var(--font-body)">Daemon offline — last known state.</p>' : '') +
       '<dl class="kv">' +
-      '<div><dt>Type</dt><dd>' + typeInfo.emoji + ' ' + typeInfo.label + '</dd></div>' +
-      '<div><dt>Description</dt><dd>' + typeInfo.description + '</dd></div>' +
+      '<div><dt>Type</dt><dd>' + (typeInfo.emoji || '') + ' ' + esc(typeLabel) + '</dd></div>' +
+      '<div><dt>Description</dt><dd>' + (typeInfo.description || '') + '</dd></div>' +
       '<div><dt>Light</dt><dd>' + (i ? esc(String(i.raw || s)) : s === 'dark' ? 'no recent check' : esc(s)) + '</dd></div>' +
       '<div><dt>Endpoint</dt><dd><a href="' + esc((i && i.url) || r.def.url) + '" target="_blank" rel="noopener">' + esc((i && i.url) || r.def.url) + '</a></dd></div>' +
       '<div><dt>Last check</dt><dd class="mono">' + (i && i.at ? esc(new Date(i.at).toLocaleString()) : '—') + '</dd></div>' +
