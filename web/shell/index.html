@@ -84,6 +84,29 @@
     // Debug: check module execution after 200ms
     document.body.setAttribute('data-regular-script-executed', 'true');
     console.log('[Debug] setTimeout callback registered');
+    // Check module execution after 100ms
+    setTimeout(() => {
+      console.log('[Debug] 100ms check');
+      const root = document.getElementById('shell-root');
+      if (root) {
+        const attrs = [];
+        if (root.hasAttribute('data-module-start')) attrs.push('module-start');
+        if (root.hasAttribute('data-module-end')) attrs.push('module-end');
+        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp');
+        if (root.hasAttribute('data-initialized')) attrs.push('initialized');
+        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+        if (root.hasAttribute('data-module-check')) attrs.push('check:' + root.getAttribute('data-module-check'));
+        if (root.hasAttribute('data-shellapp-constructed')) attrs.push('shellapp-constructed');
+        if (root.hasAttribute('data-init-shell-called')) attrs.push('init-called');
+        
+        root.setAttribute('data-debug-attrs', attrs.join(',') || 'none');
+        console.log('[Debug] 100ms check - data-debug-attrs:', attrs.join(',') || 'none');
+      } else {
+        console.error('[Debug] 100ms check - shell-root not found');
+      }
+    }, 100);
+    
+    console.log('[Debug] setTimeout callback registered');
     // MutationObserver to detect shell-root removal
     const root = document.getElementById('shell-root');
     if (root) {
@@ -131,6 +154,4 @@
           document.body.setAttribute('data-settimeout-error', e.message);
         }
       }, 200);
-  </script>
-</body>
 </html>
