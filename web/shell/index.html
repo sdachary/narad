@@ -42,11 +42,21 @@
       const root = document.getElementById('shell-root');
       if (root && !root.hasAttribute('data-initialized')) {
         root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
-          <h2>Unhandled Promise Rejection</h2>
+          <h2>JavaScript Error</h2>
           <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.reason?.stack || e.reason?.message || e.reason}</pre>
         </div>`;
       }
     });
+
+    // Test importmap resolution
+    (async () => {
+      try {
+        const THREE = await import('three');
+        console.log('[ImportMap Test] THREE loaded:', !!THREE.WebGLRenderer);
+      } catch (e) {
+        console.error('[ImportMap Test] THREE import failed:', e);
+      }
+    })();
   </script>
   <script type="module" src="/shell/main.js"></script>
   <script>
