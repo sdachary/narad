@@ -49,5 +49,28 @@
     });
   </script>
   <script type="module" src="/shell/main.js"></script>
+  <script>
+    // Check if module executed
+    setTimeout(() => {
+      const root = document.getElementById('shell-root');
+      if (root) {
+        if (root.hasAttribute('data-module-start')) {
+          root.setAttribute('data-module-check', 'start-found');
+        }
+        if (root.hasAttribute('data-module-end')) {
+          root.setAttribute('data-module-check', 'end-found');
+        }
+        if (root.hasAttribute('data-shellapp-constructed')) {
+          root.setAttribute('data-module-check', 'shellapp-found');
+        }
+        if (root.hasAttribute('data-initialized')) {
+          root.setAttribute('data-module-check', 'initialized-found');
+        }
+        if (!root.hasAttribute('data-module-check')) {
+          root.setAttribute('data-module-check', 'none');
+        }
+      }
+    }, 100);
+  </script>
 </body>
 </html>
