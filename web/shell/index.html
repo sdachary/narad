@@ -114,6 +114,7 @@
         mutations.forEach((mutation) => {
           if (mutation.type === 'childList') {
             mutation.removedNodes.forEach((node) => {
+              console.log('[MutationObserver] removed node:', node.nodeName, node.id || 'no-id', node.className || '');
               if (node.id === 'shell-root') {
                 console.error('[MutationObserver] shell-root was removed!');
                 document.body.setAttribute('data-shellroot-removed', 'true');
@@ -121,7 +122,6 @@
             });
           }
         });
-        observer.observe(document.body, { childList: true, subtree: true });
         console.log('[Debug] MutationObserver attached to body for shell-root');
       } else {
         console.error('[Debug] shell-root not found for MutationObserver');
