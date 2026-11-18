@@ -125,12 +125,26 @@ export class ThreeTower {
   }
   
   createRenderer() {
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.createCanvas(),
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance'
-    });
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.createCanvas(),
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      this.renderer.setSize(this.width, this.height);
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.toneMapping = ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.0;
+      this.renderer.outputColorSpace = LinearSRGBColorSpace;
+      this.renderer.physicallyCorrectLights = true;
+    } catch (e) {
+      console.error('[ThreeTower] WebGLRenderer creation failed:', e);
+      this.showError('WebGL not supported in this browser');
+      return;
+    }
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -151,6 +165,24 @@ export class ThreeTower {
     canvas.style.left = '0';
     this.container.appendChild(canvas);
     return canvas;
+  }
+  
+  showError(message) {
+    const errorDiv = document.createElement('div');
+    errorDiv.style.cssText = `
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      background: var(--bg-primary, #03050a); color: var(--fg-muted, #8c8c90);
+      font: 400 14px var(--font-mono, monospace); padding: 24px; text-align: center;
+    `;
+    errorDiv.innerHTML = `
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>
+      </svg>
+      <p>${message}</p>
+      <small>Three.js / WebGL initialization failed</small>
+    `;
+    this.container.appendChild(errorDiv);
   }
   
   createScene() {

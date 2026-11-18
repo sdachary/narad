@@ -142,16 +142,26 @@ export class ShellApp {
     const controlsContainer = document.getElementById('tower-controls');
     const readout = document.getElementById('tower-readout');
     
-    if (!container) return;
+    console.log('[ThreeTower] initThreeTower called, container:', container);
+    
+    if (!container) {
+      console.error('[ThreeTower] Container not found!');
+      return;
+    }
 
-    this.threeTower = new ThreeTower({
-      container,
-      onFloorSelect: (floorKey) => this.onThreeTowerFloorSelect(floorKey),
-      onReadoutUpdate: (text) => {
-        const readout = document.getElementById('tower-readout');
-        if (readout) readout.textContent = text;
-      }
-    });
+    try {
+      this.threeTower = new ThreeTower({
+        container,
+        onFloorSelect: (floorKey) => this.onThreeTowerFloorSelect(floorKey),
+        onReadoutUpdate: (text) => {
+          const readout = document.getElementById('tower-readout');
+          if (readout) readout.textContent = text;
+        }
+      });
+      console.log('[ThreeTower] ThreeTower initialized successfully');
+    } catch (e) {
+      console.error('[ThreeTower] Initialization failed:', e);
+    }
 
     // Build floor control buttons
     this.buildTowerControls();
