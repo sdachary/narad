@@ -219,6 +219,41 @@ body {
   50% { opacity: 0.5; box-shadow: 0 0 8px 4px var(--glow-success); }
 }
 
+/* Server-style sync status light */
+.server-light {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transition: all 0.2s ease;
+}
+
+.server-light--ok {
+  background: var(--accent-success);
+  box-shadow: 0 0 8px 2px var(--glow-success);
+}
+
+.server-light--warn {
+  background: var(--accent-secondary);
+  box-shadow: 0 0 8px 2px var(--glow-warning);
+}
+
+.server-light--offline {
+  background: var(--accent-danger);
+  box-shadow: 0 0 8px 2px var(--glow-danger);
+}
+
+.server-light--offline.server-light--blink {
+  opacity: 0.3;
+  box-shadow: none;
+}
+
+#sync-status {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-primary);
+}
+
 /* Sidebar navigation reads as a vertical list, not a horizontal tab strip. */
 #tabs-container .tabs { flex-direction: column; border-bottom: 0; gap: var(--space-1); }
 #tabs-container .tab { padding: var(--space-2) var(--space-3); border-bottom: 0; border-left: 2px solid transparent; margin-bottom: 0; }

@@ -59,11 +59,7 @@ export class ShellApp {
             <h3 class="sidebar-section-title">Building</h3>
             <div id="tabs-container"></div>
           </div>
-          <div class="sidebar-section">
-            <h3 class="sidebar-section-title">System</h3>
-            <div class="header-status"><span class="status-dot"></span><span>Connected</span></div>
-            <div class="header-status"><span class="status-dot" style="background: var(--accent-secondary)"></span><span>oradev</span></div>
-          </div>
+          
          </div>
         </aside>
 
@@ -74,7 +70,10 @@ export class ShellApp {
             <span id="view-subtitle">Live architecture overview</span>
           </div>
           <div class="header-actions">
-            <div class="header-status"><span class="status-dot"></span><span id="header-status">daemon live</span></div>
+            <div class="header-status" id="sync-status">
+              <span class="status-dot server-light" id="sync-light"></span>
+              <span id="sync-text">last sync —</span>
+            </div>
           </div>
         </header>
 
@@ -130,6 +129,7 @@ export class ShellApp {
     }));
     await this.components.get('needsYou').initialize();
 
+    this.startSyncStatusPolling();
   }
 
   showNotification(title, message, kind = 'info') {
@@ -164,6 +164,50 @@ export class ShellApp {
       requestAnimationFrame(animate);
     };
     requestAnimationFrame(animate);
+  }
+
+  startSyncStatusPolling() {
+    const light = document.getElementById('sync-light');
+    const text = document.getElementById('sync-text');
+    if (!light || !text) return;
+
+    let blinkInterval = null;
+    const setStatus = (state, ts) => {
+      light.className = 'status-dot server-light';
+      if (state === 'ok') {
+        light.classList.add('server-light--ok');
+        if (blinkInterval) { clearInterval(blinkInterval); blinkInterval = null; }
+      } else if (state === 'stale') {
+        light.classList.add('server-light--warn');
+        if (blinkInterval) { clearInterval(blinkInterval); blinkInterval = null; }
+      } else if (state === 'offline') {
+        light.classList.add('server-light--offline');
+        if (!blinkInterval) {
+          blinkInterval = setInterval(() => light.classList.toggle('server-light--blink'), 800);
+        }
+      }
+      const when = ts ? new Date(ts * 1000).toLocaleTimeString() : '—';
+      text.textContent = `last sync ${when}`;
+    };
+
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/healthz', { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) throw new Error('healthz failed');
+        const data = await res.json();
+        const now = Date.now() / 1000;
+        const ts = data.ts || now;
+        const age = now - ts;
+        if (age < 90) setStatus('ok', ts);
+        else if (age < 300) setStatus('stale', ts);
+        else setStatus('offline', ts);
+      } catch (e) {
+        setStatus('offline', null);
+      }
+    };
+
+    poll();
+    setInterval(poll, 15000);
   }
 
   handleResize() {
