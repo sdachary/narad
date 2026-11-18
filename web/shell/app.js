@@ -17,6 +17,7 @@ const TABS = [
 
 export class ShellApp {
   constructor() {
+    console.log('[ShellApp] Constructor called');
     this.components = new Map();
     this.state = {
       sidebarOpen: true,
@@ -45,6 +46,7 @@ export class ShellApp {
     const root = document.getElementById('shell-root');
     if (root) {
       root.setAttribute('data-initialized', 'true');
+      console.log('[Shell] data-initialized set');
     }
   }
 
