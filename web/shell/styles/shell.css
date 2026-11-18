@@ -64,22 +64,48 @@ body {
   .shell-sidebar .header-status > span:last-child { display: none; }
   .shell-sidebar .header-brand,
   .shell-sidebar .nav-item,
-  .shell-sidebar .tab { justify-content: center; }
+  .shell-sidebar .tab,
   .shell-sidebar .header-status { justify-content: center; }
-  .shell-sidebar .tab svg { width: 20px; height: 20px; }
-  .shell-sidebar .brand-icon svg { width: 22px; height: 22px; }
-  .shell-sidebar .status-dot { width: 10px; height: 10px; }
+  .shell-sidebar .tab svg { width: 20px; height: 20px; flex: 0 0 20px; }
+  .shell-sidebar .brand-icon svg { width: 22px; height: 22px; flex: 0 0 22px; }
+  .shell-sidebar .status-dot { width: 10px; height: 10px; flex: 0 0 10px; }
 
-  body.sidebar-expanded .shell-layout { grid-template-columns: 240px 1fr; }
-  body.sidebar-expanded .shell-sidebar { padding: var(--space-4); align-items: stretch; }
-  body.sidebar-expanded .shell-sidebar .header-brand > div:last-child,
-  body.sidebar-expanded .shell-sidebar .sidebar-section-title,
-  body.sidebar-expanded .shell-sidebar .tab span,
-  body.sidebar-expanded .shell-sidebar .header-status > span:last-child { display: block; }
-  body.sidebar-expanded .shell-sidebar .header-brand,
-  body.sidebar-expanded .shell-sidebar .nav-item,
-  body.sidebar-expanded .shell-sidebar .tab,
-  body.sidebar-expanded .shell-sidebar .header-status { justify-content: flex-start; }
+  /* Expansion overlays the floor; the grid column stays 64px so nothing reflows. */
+  .shell-sidebar:hover,
+  .shell-sidebar:focus-within,
+  body.rail-pinned .shell-sidebar {
+    position: fixed;
+    top: 0; bottom: 0; left: 0;
+    width: 240px;
+    z-index: 600;
+    padding: var(--space-4);
+    align-items: stretch;
+    box-shadow: 8px 0 24px rgba(26, 26, 20, 0.12);
+  }
+  .shell-sidebar:hover .header-brand > div:last-child,
+  .shell-sidebar:hover .sidebar-section-title,
+  .shell-sidebar:hover .tab span,
+  .shell-sidebar:hover .header-status > span:last-child,
+  .shell-sidebar:focus-within .header-brand > div:last-child,
+  .shell-sidebar:focus-within .sidebar-section-title,
+  .shell-sidebar:focus-within .tab span,
+  .shell-sidebar:focus-within .header-status > span:last-child,
+  body.rail-pinned .shell-sidebar .header-brand > div:last-child,
+  body.rail-pinned .shell-sidebar .sidebar-section-title,
+  body.rail-pinned .shell-sidebar .tab span,
+  body.rail-pinned .shell-sidebar .header-status > span:last-child { display: block; }
+  .shell-sidebar:hover .header-brand,
+  .shell-sidebar:hover .nav-item,
+  .shell-sidebar:hover .tab,
+  .shell-sidebar:hover .header-status,
+  .shell-sidebar:focus-within .header-brand,
+  .shell-sidebar:focus-within .nav-item,
+  .shell-sidebar:focus-within .tab,
+  .shell-sidebar:focus-within .header-status,
+  body.rail-pinned .shell-sidebar .header-brand,
+  body.rail-pinned .shell-sidebar .nav-item,
+  body.rail-pinned .shell-sidebar .tab,
+  body.rail-pinned .shell-sidebar .header-status { justify-content: flex-start; }
 }
 
 .sidebar-section {
@@ -626,6 +652,9 @@ body {
 }
 
 .tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -712,6 +741,9 @@ body {
 }
 
 .tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -1607,3 +1639,21 @@ body.lite .shell-layout { grid-template-columns: 220px 1fr; }
   border: 1px solid var(--border-primary, #1e1e2e); border-radius: 4px;
 }
 .collider-expand:hover { color: #fff; }
+
+/* The Floor — interactive 3D building, full bleed */
+.building-frame-wrap { position: relative; height: 100%; min-height: 520px; }
+.building-frame-wrap iframe {
+  width: 100%; height: 100%; min-height: 520px; border: 0; display: block;
+  background: var(--cream, #faf8f4);
+}
+
+/* Narad's single reply line, above the command bar. */
+.narad-reply {
+  padding: 0 var(--space-4) var(--space-2);
+  font: 400 var(--text-xs)/1.5 var(--font-mono);
+  color: var(--fg-secondary);
+  white-space: pre-wrap;
+  max-height: 4.5rem;
+  overflow-y: auto;
+}
+.narad-reply code { color: var(--accent-primary); }

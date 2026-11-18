@@ -3,7 +3,6 @@
  */
 import { EventEmitter } from './utils/EventEmitter.js';
 import { api } from './utils/api.js';
-import { OfficeFloor } from './components/OfficeFloor.js';
 import { CommandInput } from './components/CommandInput.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
@@ -102,7 +101,12 @@ export class ShellApp {
         </header>
 
         <main class="shell-main" id="shell-main">
-          <section id="view-floor" class="tab-panel" role="tabpanel"><div id="office-floor"></div></section>
+          <section id="view-floor" class="tab-panel" role="tabpanel">
+            <div class="building-frame-wrap">
+              <iframe src="/shell/building/" title="The Floor — interactive 3D office floor" allow="fullscreen" loading="lazy"></iframe>
+              <a class="collider-expand" href="/shell/building/" target="_blank" rel="noopener">Open full view ↗</a>
+            </div>
+          </section>
           <section id="view-machine" class="tab-panel hidden" role="tabpanel">
             <div class="collider-frame-wrap">
               <iframe src="/shell/collider/" title="Machine Room — live 3D pipeline" allow="fullscreen" loading="lazy"></iframe>
@@ -142,13 +146,10 @@ export class ShellApp {
     const mobile = window.innerWidth <= 768;
     if (mobile) this.state.sidebarOpen = false;
     document.body.classList.toggle('sidebar-open', mobile && this.state.sidebarOpen);
-    document.body.classList.remove('sidebar-expanded');
+    document.body.classList.remove('rail-pinned');
   }
 
   async initializeComponents() {
-    this.components.set('floor', new OfficeFloor({ container: document.getElementById('office-floor') }));
-    await this.components.get('floor').initialize();
-
     this.components.set('commandInput', new CommandInput({
       container: document.getElementById('command-input'),
       onSubmit: (command) => this.handleCommand(command),
@@ -188,13 +189,6 @@ export class ShellApp {
   }
 
   setupEventListeners() {
-    const rail = document.getElementById('shell-sidebar');
-    rail?.addEventListener('mouseenter', () => this.setRail(true));
-    rail?.addEventListener('mouseleave', () => this.setRail(false));
-    rail?.addEventListener('focusin', () => this.setRail(true));
-    rail?.addEventListener('focusout', (e) => {
-      if (!rail.contains(e.relatedTarget)) this.setRail(false);
-    });
     document.getElementById('mobile-menu')?.addEventListener('click', () => this.toggleSidebar());
     const lite = document.getElementById('lite-toggle');
     if (lite) {
@@ -232,7 +226,7 @@ export class ShellApp {
     const mobile = window.innerWidth <= 768;
     if (mobile) {
       this.state.sidebarOpen = false;
-      document.body.classList.remove('sidebar-expanded');
+      document.body.classList.remove('rail-pinned');
     }
     document.body.classList.toggle('sidebar-open', mobile && this.state.sidebarOpen);
     this.components.forEach((c) => c.handleResize?.());
@@ -242,17 +236,12 @@ export class ShellApp {
     this.components.get('commandInput')?.input?.focus();
   }
 
-  setRail(expanded) {
-    if (window.innerWidth <= 768) return;
-    document.body.classList.toggle('sidebar-expanded', expanded);
-  }
-
   toggleSidebar() {
     if (window.innerWidth <= 768) {
       this.state.sidebarOpen = !this.state.sidebarOpen;
       document.body.classList.toggle('sidebar-open', this.state.sidebarOpen);
     } else {
-      document.body.classList.toggle('sidebar-expanded');
+      document.body.classList.toggle('rail-pinned');
     }
     this.emit('sidebarToggled', this.state.sidebarOpen);
   }

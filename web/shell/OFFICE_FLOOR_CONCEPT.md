@@ -81,3 +81,17 @@ The sidebar is a 64px icon rail on desktop. It expands to 240px with labels on h
 ## Offline behaviour
 
 If `/api/collider/state` fails, all 11 rooms still render dark and an explicit notice says the daemon is offline and the poll will retry. The plan is never blank. The 2026-11-18 preview 403 was a missing preview-environment secret, not an app failure: production had `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`, preview had none, so the origin proxy sent no service-token headers and Cloudflare Access returned 403. Secrets were added to the preview environment; a new preview deployment is required for them to bind.
+
+## 3D floor (2026-11-18)
+
+The flat SVG plan has been replaced by `web/shell/building/index.html`: an interactive, roofless 3D office floor built with Three.js, embedded in The Floor tab the same way the Collider is embedded in the Machine Room. It is driven by the same `/api/collider/state` health payload. Each room is a real piece of geometry — low partitions, a desk with monitor and keyboard, a chair, a plant and a status LED on a pedestal — with a floating label that pairs colour with the status word.
+
+Interaction: drag to orbit, scroll to zoom, click a room to inspect it in the side panel, or use Orbit/Top/Focus camera modes. Render tiers are Low / Med / High / Ultra / **8K**; the 8K tier renders up to 7680 × 4320 and downsamples (measured 6912 × 4320 at 21 fps under software WebGL; a real GPU is far faster). Reduced motion disables the idle orbit and LED breathing. If the API fails, every light goes dark and the panel says the daemon is offline.
+
+Per the anatomy skill this is a Hero-scale figure: one dense floor, all 11 rooms, ~200 purposeful parts. The Epic version would add multiple floors, moving people or run bunches travelling between rooms, per-room historical light strips, and an interior walkthrough camera. Those are not built.
+
+The flat `OfficeFloor.js` component and `office-floor.css` were removed; the one still-used `.narad-reply` rule moved into `shell.css`.
+
+## Sidebar fix
+
+The rail now expands as a fixed overlay instead of changing the grid column, so the floor no longer reflows and jitters under the pointer. `.tab` is a real flex row, so the icon and its label share a baseline. Ctrl+Shift+K pins the rail open; hover and keyboard focus open it automatically.
