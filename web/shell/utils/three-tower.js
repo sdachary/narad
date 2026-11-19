@@ -722,6 +722,7 @@ export class ThreeTower {
 
   async init() {
     this.createRenderer();
+    if (!this.renderer) return;
     this.createComposer();
     this.createScene();
     this.createCamera();
@@ -816,6 +817,7 @@ export class ThreeTower {
   }
 
   createComposer() {
+    if (!this.renderer) return;
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
@@ -836,11 +838,29 @@ export class ThreeTower {
   }
 
   showError(message) {
+    document.getElementById('nogl')?.remove();
     const div = document.createElement('div');
     div.id = 'nogl';
-    div.style.cssText = `position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:24px;text-align:center;background:var(--cream);font:400 14px/1.6 var(--font-body);color:var(--ink);`;
-    div.textContent = message;
+    div.style.cssText = `position:absolute;inset:0;z-index:9;display:grid;place-items:center;padding:24px;text-align:center;background:var(--cream);font:400 14px/1.6 var(--font-body);color:var(--ink);`;
+    div.innerHTML = `
+      <div>
+        <strong>3D view unavailable</strong>
+        <p style="margin:8px 0 16px;color:var(--ink-muted)">${this.escapeHtml(message)}</p>
+        <button id="nogl-retry" class="btn btn-primary" type="button">Retry</button>
+      </div>`;
     this.container.appendChild(div);
+    div.querySelector('#nogl-retry').addEventListener('click', () => {
+      div.remove();
+      this.dispose();
+      this.renderer = null;
+      this.init();
+    });
+  }
+
+  escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = String(text ?? '');
+    return div.innerHTML;
   }
 
   /* ───────────────────────── Scene & Camera ───────────────────────── */
