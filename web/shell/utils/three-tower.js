@@ -764,6 +764,7 @@ export class ThreeTower {
         clearTimeout(this.streamRetry);
         this.streamRetry = setTimeout(() => this.connectStream(), delay);
       };
+      es.addEventListener('heartbeat', () => this.setStreamStatus('live'));
       es.addEventListener('state', () => this.poll());
       es.addEventListener('station_counts', (e) => {
         const data = JSON.parse(e.data);

@@ -480,7 +480,9 @@ def create_webui_app(narad_app) -> FastAPI:
                         
                         yield event.to_sse()
                     except TimeoutError:
-                        # Heartbeat
+                        # Heartbeat: keep the connection warm and let the client
+                        # distinguish "live" from a silently dead-but-open socket.
+                        yield f'event: heartbeat\ndata: {{"ts": {__import__("time").time()}}}\n\n'
                         yield "retry: 3000\n\n"
             except asyncio.CancelledError:
                 pass
