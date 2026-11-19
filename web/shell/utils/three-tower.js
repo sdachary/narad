@@ -692,7 +692,10 @@ export class ThreeTower {
 
     this.tierKey = 'auto';
     this.curTier = 'high';
-    this.reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const savedMotion = localStorage.getItem('narad-reduce-motion');
+    this.reduce = savedMotion === null
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : savedMotion === 'true';
 
     this.naradButler = null;
     this.naradPos = new THREE.Vector3(0, 2.0, 28.5);
@@ -1799,7 +1802,7 @@ export class ThreeTower {
     const count = this.stationCounts[PIPELINE_STATIONS.indexOf(st)] || 0;
     const runs = (this.snapshot && this.snapshot.runs || []).slice(0, 10);
 
-    const esc = str => String(str || '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
+    const esc = str => String(str || '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' }[c]));
 
     const statusColors = {
       ok: { bg: 'var(--success-soft)', fg: 'var(--accent-success)', border: 'var(--success-border)', label: 'Active' },
@@ -1840,9 +1843,9 @@ export class ThreeTower {
   }
 
   select(room) {
-    if (this.selected) this.selected.helper?.visible = false;
+    if (this.selected?.helper) this.selected.helper.visible = false;
     this.selected = room;
-    if (room) room.helper?.visible = true;
+    if (room?.helper) room.helper.visible = true;
     this.renderDetail();
   }
 
@@ -1879,7 +1882,7 @@ export class ThreeTower {
       .filter(x => (x.plugin_results && JSON.stringify(x.plugin_results).includes(r.def.name)) || x.app_name === r.def.name)
       .slice(0, 4);
 
-    const esc = str => String(str || '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
+    const esc = str => String(str || '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' }[c]));
 
     const statusColors = {
       ok: { bg: 'var(--success-soft)', fg: 'var(--accent-success)', border: 'var(--success-border)', label: 'Operational' },

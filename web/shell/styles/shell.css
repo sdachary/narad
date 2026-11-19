@@ -2403,3 +2403,12 @@ body {
   font-family: var(--font-mono, monospace);
   font-size: 11px;
 }
+
+/* Reduce motion (narad #27) */
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+.motion-toggle { margin-top: 18px; }

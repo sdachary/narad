@@ -26,6 +26,7 @@ export class ShellApp {
       activeTab: 'campus',
       commandHistory: [],
       commandIndex: -1,
+      reduceMotion: false,
     };
     this.eventTarget = new EventTarget();
     this.initialized = false;
@@ -40,6 +41,7 @@ export class ShellApp {
   async initialize() {
     if (this.initialized) return;
     console.log('[Shell] initialize() called');
+    this.initializeReduceMotion();
     this.renderShellLayout();
     console.log('[Shell] renderShellLayout done');
     await this.initializeComponents();
@@ -237,6 +239,32 @@ export class ShellApp {
     this.on('commandExecuted', () => {});
   }
 
+  initializeReduceMotion() {
+    const saved = localStorage.getItem('narad-reduce-motion');
+    this.state.reduceMotion = saved === null
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : saved === 'true';
+    this.applyReduceMotion();
+  }
+
+  applyReduceMotion() {
+    document.body.classList.toggle('reduce-motion', this.state.reduceMotion);
+    document.documentElement.classList.toggle('reduce-motion', this.state.reduceMotion);
+  }
+
+  toggleReduceMotion() {
+    this.state.reduceMotion = !this.state.reduceMotion;
+    localStorage.setItem('narad-reduce-motion', String(this.state.reduceMotion));
+    this.applyReduceMotion();
+    // live-update the 3D scene without recreating it
+    if (this.threeTower) {
+      this.threeTower.reduce = this.state.reduceMotion;
+      this.threeTower.applyTier(this.threeTower.curTier);
+    }
+    const label = document.getElementById('reduce-motion-label');
+    if (label) label.textContent = this.state.reduceMotion ? 'On' : 'Off';
+  }
+
   handleKeyboardShortcuts(e) {
     const key = `${e.ctrlKey ? 'ctrl+' : ''}${e.shiftKey ? 'shift+' : ''}${e.key.toLowerCase()}`;
     const map = {
@@ -273,9 +301,16 @@ export class ShellApp {
             <kbd>Home / End</kbd><span>First / last tab</span>
             <kbd>Esc</kbd><span>Close this help</span>
           </div>
+          <div class="motion-toggle">
+            <button class="btn btn-secondary" id="reduce-motion-toggle" type="button"
+                    aria-pressed="${this.state.reduceMotion}">
+              Reduce motion: <strong id="reduce-motion-label">${this.state.reduceMotion ? 'On' : 'Off'}</strong>
+            </button>
+          </div>
         </div>
       </div>`;
     overlay.querySelector('.modal-close').addEventListener('click', () => this.closeHelp());
+    overlay.querySelector('#reduce-motion-toggle').addEventListener('click', () => this.toggleReduceMotion());
     overlay.addEventListener('click', (e) => { if (e.target === overlay) this.closeHelp(); });
     document.body.appendChild(overlay);
     overlay.querySelector('.modal-close').focus();
