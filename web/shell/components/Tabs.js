@@ -35,6 +35,7 @@ export class Tabs {
               ${this.getTabIcon(tab.icon)}
             </svg>
             <span>${tab.label}</span>
+            <kbd class="tab-hint" aria-hidden="true">${index + 1}</kbd>
           </button>
         `).join('')}
       </div>

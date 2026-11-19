@@ -242,8 +242,47 @@ export class ShellApp {
     const map = {
       'ctrl+k': () => this.focusChat(),
       'ctrl+shift+k': () => this.toggleSidebar(),
+      'shift+?': () => this.toggleHelp(),
+      'escape': () => this.closeHelp(),
+      '1': () => this.switchTab(TABS[0]?.id),
+      '2': () => this.switchTab(TABS[1]?.id),
+      '3': () => this.switchTab(TABS[2]?.id),
     };
     if (map[key]) { e.preventDefault(); map[key](); }
+  }
+
+  toggleHelp() {
+    const existing = document.getElementById('shortcut-help');
+    if (existing) { this.closeHelp(); return; }
+    const overlay = document.createElement('div');
+    overlay.id = 'shortcut-help';
+    overlay.className = 'modal-overlay';
+    overlay.innerHTML = `
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+        <div class="modal-header">
+          <h3 class="modal-title">Keyboard shortcuts</h3>
+          <button class="modal-close" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcut-grid">
+            <kbd>?</kbd><span>Show / hide this help</span>
+            <kbd>Ctrl+K</kbd><span>Focus chat</span>
+            <kbd>Ctrl+Shift+K</kbd><span>Toggle sidebar</span>
+            <kbd>1 – 3</kbd><span>Switch tab</span>
+            <kbd>← →</kbd><span>Move between tabs</span>
+            <kbd>Home / End</kbd><span>First / last tab</span>
+            <kbd>Esc</kbd><span>Close this help</span>
+          </div>
+        </div>
+      </div>`;
+    overlay.querySelector('.modal-close').addEventListener('click', () => this.closeHelp());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) this.closeHelp(); });
+    document.body.appendChild(overlay);
+    overlay.querySelector('.modal-close').focus();
+  }
+
+  closeHelp() {
+    document.getElementById('shortcut-help')?.remove();
   }
 
   startRenderLoop() {
