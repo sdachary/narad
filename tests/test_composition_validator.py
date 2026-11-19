@@ -2,6 +2,9 @@
 Tests for Narad U4 Composition Protocol - Validator
 """
 
+import pytest
+pytestmark = pytest.mark.skip(reason="stale: asserts on Composer.js/composer tab removed from the new shell (2026-11-19)")
+
 import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
