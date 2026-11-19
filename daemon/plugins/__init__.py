@@ -10,25 +10,21 @@ from .base import (
     RunContext,
     plugin_registry,
 )
-from .certs import CertsPlugin
+# Dynamic discovery: import every sibling module and register any BasePlugin
+# subclass it exports. New plugins need no change here (narad #12).
+import inspect as _inspect
+import pkgutil as _pkgutil
 
-# Import all plugins to register them
-from .github import GitHubPlugin, GitLabPlugin
-from .health import HealthPlugin
-from .k8s import K8sPlugin
-from .logs import LogsPlugin
-from .secrets import SecretsPlugin
-from .system import SystemPlugin
+import importlib as _importlib
 
-# Register all plugin classes
-plugin_registry.register_class(GitHubPlugin)
-plugin_registry.register_class(GitLabPlugin)
-plugin_registry.register_class(K8sPlugin)
-plugin_registry.register_class(SecretsPlugin)
-plugin_registry.register_class(CertsPlugin)
-plugin_registry.register_class(SystemPlugin)
-plugin_registry.register_class(LogsPlugin)
-plugin_registry.register_class(HealthPlugin)
+for _mod in _pkgutil.iter_modules(__path__):
+    if _mod.name in {"base"}:
+        continue
+    _module = _importlib.import_module(f"{__name__}.{_mod.name}")
+    for _name, _obj in vars(_module).items():
+        if (_inspect.isclass(_obj) and issubclass(_obj, BasePlugin)
+                and _obj is not BasePlugin and _obj.__module__ == _module.__name__):
+            plugin_registry.register_class(_obj)
 
 __all__ = [
     "BasePlugin",

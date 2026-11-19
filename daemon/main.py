@@ -132,16 +132,7 @@ class Narad:
         from .plugins.logs import LogsPlugin
         from .plugins.health import HealthPlugin
         
-        # Register plugin classes
-        from .plugins import plugin_registry
-        plugin_registry.register_class(GitHubPlugin)
-        plugin_registry.register_class(GitLabPlugin)
-        plugin_registry.register_class(K8sPlugin)
-        plugin_registry.register_class(SecretsPlugin)
-        plugin_registry.register_class(CertsPlugin)
-        plugin_registry.register_class(SystemPlugin)
-        plugin_registry.register_class(LogsPlugin)
-        plugin_registry.register_class(HealthPlugin)
+        # Plugin classes are discovered automatically by daemon.plugins (narad #12).
         
         # Create plugin instances from config
         plugin_configs = {
