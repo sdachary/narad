@@ -91,7 +91,8 @@ export class ShellApp {
           </div>
           <div class="header-actions">
             <div class="header-status" id="sync-status">
-              <span class="status-dot server-light" id="sync-light"></span>
+              <button class="status-dot server-light" id="sync-light" type="button"
+                      title="Copy link to this view" aria-label="Copy link to this view"></button>
               <span id="sync-text">last sync —</span>
             </div>
           </div>
@@ -298,6 +299,27 @@ export class ShellApp {
 
     poll();
     setInterval(poll, 15000);
+
+    light.addEventListener('click', () => this.copyCurrentLink());
+  }
+
+  async copyCurrentLink() {
+    const url = location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.showNotification('Link copied', url, 'success');
+    } catch (e) {
+      // clipboard API needs a secure context; fall back to a hidden textarea
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); this.showNotification('Link copied', url, 'success'); }
+      catch (err) { this.showNotification('Copy failed', String(err), 'error'); }
+      ta.remove();
+    }
   }
 
   handleResize() {
