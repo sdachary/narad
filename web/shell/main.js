@@ -4,18 +4,11 @@
  */
 
 import { ShellApp } from './app.js';
-import { OrbCompanion } from './components/OrbCompanion.js';
-import { ChatInterface } from './components/ChatInterface.js';
-import { TopologyMap } from './components/TopologyMap.js';
-import { CommandInput } from './components/CommandInput.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
-import { Composer } from './components/Composer.js';
-import { ComposerCanvas } from './components/ComposerCanvas.js';
-import { validator } from './utils/validator.js';
-import { api } from './utils/api.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
+import { StatusPage } from './components/StatusPage.js';
 // import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
 // Immediate execution marker - visible in DOM
@@ -69,18 +62,11 @@ if (document.readyState === 'loading') {
 
 // Export for module usage
 export { ShellApp } from './app.js';
-export { OrbCompanion } from './components/OrbCompanion.js';
-export { ChatInterface } from './components/ChatInterface.js';
-export { TopologyMap } from './components/TopologyMap.js';
-export { CommandInput } from './components/CommandInput.js';
 export { Tabs } from './components/Tabs.js';
 export { Notifications } from './components/Notifications.js';
-export { Composer } from './components/Composer.js';
-export { ComposerCanvas } from './components/ComposerCanvas.js';
-export { validator } from './utils/validator.js';
-export { api } from './utils/api.js';
 export { Collider } from './components/Collider.js';
 export { NeedsYou } from './components/NeedsYou.js';
+export { StatusPage } from './components/StatusPage.js';
 
 console.log('[Main] Module execution END');
 

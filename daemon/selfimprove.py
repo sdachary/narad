@@ -1,17 +1,10 @@
-"""Self-improvement: append lessons after every run; rule edits always need Telegram diff approval.
-
-R6 Self-Improvement Loop integration:
-- Generates improvement proposals from run patterns, code quality, security, performance
-- Creates Notion cards for owner review (Backlog → To Do → execution)
-- Executes approved proposals via opencode
-- Verifies and merges changes
-"""
+"""Self-improvement: append lessons after every run; rule edits always need Telegram diff approval."""
+import json
 import subprocess
-import time
 
-from daemon import db
-from daemon.proposal_generator import generate_proposals
-from daemon.improvement_loop import run_improvement_cycle
+import daemon.config as cfg
+import daemon.db as db
+import daemon.executor as executor
 
 
 def learn(conn, run_id: int, run_meta: dict) -> None:
@@ -42,43 +35,3 @@ def make_review_report(run_id: int, title: str, verify_output: str,
     diff = git_diff_summary(repo_path) if repo_path else "(no repo path)"
     return (f"run {run_id} complete: {title}\n\n=== git change ===\n{diff}"
             f"\n\n=== verify ===\n{verify_output[:1500]}\n\n/approve to move card to Done.")
-
-
-# R6: Self-Improvement Loop functions
-
-def trigger_proposal_generation(conn) -> dict:
-    """Manually trigger proposal generation (e.g., from Telegram command)."""
-    return generate_proposals(conn)
-
-
-async def run_self_improvement_cycle(conn, tg_client) -> dict:
-    """Run a full self-improvement cycle (propose → review → execute → merge)."""
-    return await run_improvement_cycle(conn, tg_client)
-
-
-def get_pending_proposals(conn, limit: int = 20) -> list[dict]:
-    """Get pending proposals for display."""
-    rows = db.list_proposals(conn, limit=limit)
-    return [dict(row) for row in rows]
-
-
-def approve_proposal(conn, proposal_id: int, reviewer: str = "owner") -> bool:
-    """Approve a proposal for execution."""
-    return db.update_proposal_status(conn, proposal_id, "approved", reviewed_by=reviewer)
-
-
-def reject_proposal(conn, proposal_id: int, reviewer: str = "owner", notes: str = "") -> bool:
-    """Reject a proposal."""
-    return db.update_proposal_status(conn, proposal_id, "rejected", reviewed_by=reviewer, review_notes=notes)
-
-
-def schedule_improvement_loop(conn, tg_client, interval_seconds: int = 3600) -> None:
-    """Schedule the improvement loop to run periodically.
-    
-    This is a placeholder - actual scheduling would be done by the orchestrator
-    or a separate background task.
-    """
-    # Store the interval for the orchestrator to use
-    db.set_flag(conn, "improvement_loop_interval", str(interval_seconds))
-    db.set_flag(conn, "improvement_loop_enabled", "1")
-    db.log_event(conn, "improvement_loop_scheduled", f"interval={interval_seconds}s")

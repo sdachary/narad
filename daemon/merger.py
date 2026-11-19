@@ -10,8 +10,10 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import daemon.config as cfg
+import daemon.db as db
+import daemon.gitops as gitops
+import daemon.github_tasks as tasks
 import daemon.telegram as tg
-from daemon import db, gitops, notion
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DEFAULT_WINDOW_HOURS = 24
@@ -38,7 +40,7 @@ def pending(conn) -> list:
 
 def window_end(row, hours: int | None = None) -> float:
     hours = window_hours() if hours is None else hours
-    pushed = row.get("pushed_at", None)
+    pushed = row["pushed_at"] if "pushed_at" in row.keys() else None
     base = pushed or row["finished"] or row["started"] or 0
     return float(base) + hours * 3600
 
@@ -66,7 +68,7 @@ def verdict(text: str) -> str:
 
 async def verify_branch(repo: str) -> str:
     """Re-run the repo's own verify on the branch head."""
-    from daemon import executor
+    import daemon.executor as executor
     out = await executor.hybrid_run(
         "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
         "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=repo)
@@ -99,9 +101,9 @@ async def merge_run(conn, row, client, *, verify=None, merge=None, hours=None,
         return {"ok": False, "run": row["id"], "reason": str(e)[:200]}
     db.record_merge(conn, row["id"], sha)
     try:
-        await notion.set_status(client, row["notion_id"], cfg.CFG["status_done"])
+        await tasks.set_status(client, row["notion_id"], cfg.CFG["status_done"])
     except Exception as e:  # noqa: BLE001 - the card can be fixed later, the merge is done
-        db.log_event(conn, "notion_status_failed", f"run {row['id']}: {e}")
+        db.log_event(conn, "task_status_failed", f"run {row['id']}: {e}")
     db.append_lesson(f"merged {row['title']}", {"run_id": row["id"], "sha": sha[:8]})
     await tg.send(client, f"merged: {row['title']} -> {sha[:8]}")
     return {"ok": True, "run": row["id"], "sha": sha[:8]}

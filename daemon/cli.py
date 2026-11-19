@@ -2,17 +2,19 @@
 CLI commands for Narad.
 """
 import asyncio
-
 import click
 from rich.console import Console
-from rich.panel import Panel
 from rich.table import Table
+from rich.panel import Panel
+from rich.text import Text
 
-from daemon.ai.ollama import OllamaClient
-from daemon.ai.rules import RulesEngine
+from daemon.state import StateManager
 from daemon.plugins import plugin_registry
 from daemon.plugins.github import GitHubPlugin, GitLabPlugin
-from daemon.state import StateManager
+from daemon.ai.rules import RulesEngine
+from daemon.ai.ollama import OllamaClient
+from daemon.alerts import AlertEngine, TelegramNotifier
+
 
 console = Console()
 
@@ -185,8 +187,10 @@ def ollama_test(ctx, host, model):
 def test_plugins(ctx):
     """Test all enabled plugins."""
     async def _test():
-        from daemon.config import load_config
         from daemon.state import StateManager
+        from daemon.config import load_config
+        from daemon.plugins import plugin_registry
+        from daemon.plugins.github import GitHubPlugin, GitLabPlugin
         
         config_dir = ctx.obj['config_dir']
         data_dir = ctx.obj['data_dir']

@@ -9,8 +9,11 @@ import logging
 import httpx
 
 import daemon.config as cfg
+import daemon.db as db
+import daemon.gitops as gitops
+import daemon.merger as merger
+import daemon.github_tasks as tasks
 import daemon.telegram as tg
-from daemon import db, gitops, merger, notion
 
 log = logging.getLogger("narad.commands")
 
@@ -155,7 +158,7 @@ async def resolve(client, conn, approval_id: str, chat: int | None, state: str) 
             await tg.send(client, f"push failed for {repo}: {e}", chat_id=chat)
             pushed = "NOT pushed"
     log.info("approval %s: push for %s -> %s", row["id"], repo, pushed)
-    await notion.set_status(client, row["notion_id"], cfg.CFG["status_done"])
+    await tasks.set_status(client, row["notion_id"], cfg.CFG["status_done"])
     await tg.send(client, f"approved: {title} - card Done, work {pushed}", chat_id=chat)
     return True
 

@@ -4,23 +4,25 @@ Main entry point for Narad.
 import asyncio
 import logging
 import signal
-from typing import Any
+import sys
+from typing import Optional, Any
 
-import daemon.config as cfg
-from daemon.ai import CloudAIClient, CloudProvider, RulesEngine
-from daemon.alerts import AlertEngine, TelegramNotifier
-from daemon.api import create_webui_app
-from daemon.config import load_config
-from daemon.plugins import plugin_registry
-from daemon.plugins.certs import CertsPlugin
-from daemon.plugins.github import GitHubPlugin, GitLabPlugin
-from daemon.plugins.health import HealthPlugin
-from daemon.plugins.k8s import K8sPlugin
-from daemon.plugins.logs import LogsPlugin
-from daemon.plugins.secrets import SecretsPlugin
-from .plugins.system import SystemPlugin
-from .scheduler import Scheduler
+from .config import load_config
+from . import config as cfg
 from .state import StateManager
+from .scheduler import Scheduler
+from .api import create_webui_app as create_app
+from .plugins import plugin_registry
+from .plugins.github import GitHubPlugin, GitLabPlugin
+from .plugins.k8s import K8sPlugin
+from .plugins.secrets import SecretsPlugin
+from .plugins.certs import CertsPlugin
+from .plugins.system import SystemPlugin
+from .plugins.logs import LogsPlugin
+from .plugins.health import HealthPlugin
+from .ai import RulesEngine, CloudAIClient, CloudProvider
+from .alerts import AlertEngine, TelegramNotifier
+from .api import create_webui_app
 
 logger = logging.getLogger("narad")
 
@@ -31,16 +33,16 @@ class Narad:
     def __init__(self, config_dir: str = "/app/config", data_dir: str = "/data"):
         self.config = load_config(config_dir)
         self.data_dir = data_dir
-        self.state: StateManager | None = None
-        self.scheduler: Scheduler | None = None
+        self.state: Optional[StateManager] = None
+        self.scheduler: Optional[Scheduler] = None
         self.app = None
         self.running = False
         
         # Components
-        self.rules_engine: RulesEngine | None = None
-        self.cloud_ai_client: Any | None = None
-        self.alert_engine: Any | None = None
-        self.telegram_notifier: Any | None = None
+        self.rules_engine: Optional[RulesEngine] = None
+        self.cloud_ai_client: Optional[Any] = None
+        self.alert_engine: Optional[Any] = None
+        self.telegram_notifier: Optional[Any] = None
         
         # Plugin registry
         self.plugins = {}
@@ -122,8 +124,16 @@ class Narad:
     
     async def _initialize_plugins(self):
         """Initialize all enabled plugins."""
+        from .plugins.github import GitHubPlugin, GitLabPlugin
+        from .plugins.k8s import K8sPlugin
+        from .plugins.secrets import SecretsPlugin
+        from .plugins.certs import CertsPlugin
+        from .plugins.system import SystemPlugin
+        from .plugins.logs import LogsPlugin
+        from .plugins.health import HealthPlugin
         
         # Register plugin classes
+        from .plugins import plugin_registry
         plugin_registry.register_class(GitHubPlugin)
         plugin_registry.register_class(GitLabPlugin)
         plugin_registry.register_class(K8sPlugin)
@@ -179,15 +189,14 @@ class Narad:
             logger.warning("agent loop disabled - missing env: %s", ", ".join(missing))
         else:
             import httpx
-
             import daemon.db as agent_db
-            from daemon import orchestrator
+            import daemon.orchestrator as orchestrator
 
             self._agent_client = httpx.AsyncClient()
             conn = agent_db.open_db()
             self._agent_task = asyncio.create_task(
                 orchestrator.agent_run(self._agent_client, conn, {"paused": False}))
-            logger.info("agent loop started (Notion poll %ss, check-watcher 600s)",
+            logger.info("agent loop started (GitHub Project poll %ss, check-watcher 600s)",
                         cfg.POLL_SECONDS)
 
         logger.info("Narad started on port 8082")

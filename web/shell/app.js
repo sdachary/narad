@@ -1,18 +1,19 @@
 /**
  * Narad — one floor, one machine room, one place to speak to Narad.
  */
-import { EventEmitter } from './utils/EventEmitter.js';
 import { api } from './utils/api.js';
 import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
 import { ThreeTower } from './utils/three-tower.js';
+import { StatusPage } from './components/StatusPage.js';
 console.log('[ThreeTower] Import resolved:', typeof ThreeTower);
+console.log('[StatusPage] Import resolved:', typeof StatusPage);
 
 const TABS = [
   { id: 'campus', label: 'AcharyLab Campus', icon: 'building' },
-  { id: 'machine', label: 'Machine Room', icon: 'activity' },
+  { id: 'status', label: 'Service Status', icon: 'activity' },
   { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
 ];
 
@@ -26,7 +27,7 @@ export class ShellApp {
       commandHistory: [],
       commandIndex: -1,
     };
-    this.eventBus = new EventEmitter();
+    this.eventTarget = new EventTarget();
     this.initialized = false;
     
     // Visible indicator
@@ -102,14 +103,9 @@ export class ShellApp {
               <div id="tower-canvas-wrapper"></div>
               <div class="tower-controls" id="tower-controls"></div>
             </div>
-            <div class="tower-readout" id="tower-readout" aria-live="polite">ACHARYLAB TOWER — Click a floor to explore</div>
+            <div class="tower-readout" id="tower-readout" aria-live="polite">ACHARYLAB CAMPUS — Click a room to inspect</div>
           </section>
-          <section id="view-machine" class="tab-panel hidden" role="tabpanel">
-            <div class="collider-frame-wrap">
-              <iframe src="/shell/collider/" title="Machine Room — live 3D pipeline" allow="fullscreen" loading="lazy"></iframe>
-              <a class="collider-expand" href="/shell/collider/" target="_blank" rel="noopener">Open full view ↗</a>
-            </div>
-          </section>
+          <section id="view-status" class="tab-panel hidden" role="tabpanel"><div id="status-container"></div></section>
           <section id="view-needsyou" class="tab-panel hidden" role="tabpanel"><div id="needsyou-container"></div></section>
         </main>
 
@@ -148,6 +144,12 @@ export class ShellApp {
       onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
     }));
     await this.components.get('needsYou').initialize();
+
+    this.components.set('statusPage', new StatusPage({
+      container: document.getElementById('status-container'),
+      onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
+    }));
+    await this.components.get('statusPage').initialize();
 
     this.initThreeTower();
 
@@ -192,28 +194,26 @@ export class ShellApp {
     const container = document.getElementById('tower-controls');
     if (!container) return;
 
-    const floors = [
-      { key: 'oradb', label: '1 Data Tier', color: '#3b82f6' },
-      { key: 'oradev', label: '2 AI Tier', color: '#7c3aed' },
-      { key: 'cloudflare', label: '3 Edge Tier', color: '#f38020' },
-      { key: 'external', label: '4 Rooftop', color: '#64748b' },
-    ];
+    container.innerHTML = `
+      <div class="tower-controls-row">
+        <button class="tower-btn" data-mode="orbit" style="background:var(--accent-primary)">Orbit</button>
+        <button class="tower-btn" data-mode="top" style="background:var(--ink-secondary)">Top</button>
+        <button class="tower-btn" data-mode="pipeline" style="background:var(--amber)">Pipeline</button>
+      </div>
+      <div class="tower-controls-row">
+        <button class="tower-btn" id="underground-toggle" style="background:var(--ink-muted)">Underground: off</button>
+        <button class="tower-btn" id="pipeline-toggle" style="background:var(--terracotta)">Pipeline: on</button>
+        <button class="tower-btn" id="flow-toggle" style="background:var(--green)">Flow: off</button>
+      </div>
+      <div class="tower-readout-row" id="tower-readout">ACHARYLAB CAMPUS — Click a room to inspect</div>
+    `;
 
-    container.innerHTML = floors.map(f => 
-      `<button class="tower-btn" data-floor="${f.key}" style="background:${f.color}">${f.label}</button>`
-    ).join('') + `<button class="tower-btn tower-btn--outage" data-outage style="background:#b5472e">0 Outage</button>`;
-
-    container.querySelectorAll('[data-floor]').forEach(btn => {
+    container.querySelectorAll('[data-mode]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const floor = btn.dataset.floor;
-        this.threeTower?.setFloor(floor);
-        container.querySelectorAll('[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === floor));
+        const mode = btn.dataset.mode;
+        this.threeTower?.setMode(mode);
+        container.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
       });
-    });
-
-    container.querySelector('[data-outage]')?.addEventListener('click', () => {
-      this.threeTower?.triggerOutageSimulation();
-      container.querySelector('[data-outage]').classList.toggle('active');
     });
   }
 
@@ -334,7 +334,7 @@ export class ShellApp {
     this.state.activeTab = tabId;
     const meta = {
       campus: ['AcharyLab Campus', 'Live infrastructure overview'],
-      machine: ['Machine Room', 'Real-time run pipeline'],
+      status: ['Service Status', 'Real-time uptime & health'],
       needsyou: ['Needs You', 'Waiting on your approval'],
     }[tabId] || [tabId, ''];
     const title = document.getElementById('view-title');
@@ -373,7 +373,7 @@ export class ShellApp {
     const [verb, arg] = raw.toLowerCase().split(/\s+/);
     switch (verb) {
       case 'help':
-        return 'Commands: help · status · health · runs [n] · needs-you · events [n] · machine. Shortcuts: Ctrl+K opens this chat, Ctrl+Shift+K opens the sidebar, Ctrl+Shift+T is retired. Mutating actions need a step-up nonce and CONFIRM in Needs You.';
+        return 'Commands: help · status · health · runs [n] · needs-you · events [n]. Shortcuts: Ctrl+K opens chat, Ctrl+Shift+K opens sidebar. Mutating actions need a fresh nonce plus CONFIRM in Needs You.';
       case 'status': {
         const s = await api.get('/api/collider/state');
         const runs = s.runs || [];
@@ -408,9 +408,6 @@ export class ShellApp {
         const lines = (s.events || []).slice(0, n).map((e) => `${e.level}: ${e.message}`);
         return lines.length ? lines.join(' · ') : 'No events in the current snapshot.';
       }
-      case 'machine':
-        this.switchTab('machine');
-        return 'Opened the Machine Room. The collider reads the same daemon state.';
       case 'freeze':
       case 'liftfreeze':
       case 'revert':
@@ -430,9 +427,9 @@ export class ShellApp {
     if (input && this.state.commandIndex >= 0) input.setValue(h[this.state.commandIndex]);
   }
 
-  emit(event, data) { this.eventBus.emit(event, data); }
-  on(event, handler) { this.eventBus.on(event, handler); }
-  off(event, handler) { this.eventBus.off(event, handler); }
+  emit(event, data) { this.eventTarget.dispatchEvent(new CustomEvent(event, { detail: data })); }
+  on(event, handler) { this.eventTarget.addEventListener(event, (e) => handler(e.detail)); }
+  off(event, handler) { this.eventTarget.removeEventListener(event, handler); }
 
   destroy() {
     this.threeTower?.dispose();

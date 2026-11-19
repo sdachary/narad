@@ -1,15 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
-    "./*.html",
-    "./components/**/*.js",
-    "./utils/**/*.js",
-    "./styles/**/*.css"
+    './*.html',
+    './*.js',
+    './components/*.js',
+    './utils/*.js',
   ],
   theme: {
     extend: {
       colors: {
-        // Butler warm light palette
         paper: '#ffffff',
         cream: '#faf8f4',
         ink: '#1a1a14',
@@ -22,35 +21,46 @@ export default {
         deep: '#182130',
         'border-light': '#d0d4ce',
         'focus-ring': '#a9c39b',
+        'hover-tint': 'rgba(189, 208, 177, 0.07)',
         amber: '#a2682a',
         danger: '#8f3b2e',
         offline: '#6b6560',
-        // Semantic aliases for @apply
-        'hover-tint': 'rgba(189, 208, 177, 0.07)',
+        'bg-primary': 'var(--paper)',
+        'bg-secondary': 'var(--cream)',
+        'bg-card': 'var(--cream)',
+        'bg-elevated': 'var(--paper)',
+        'fg-primary': 'var(--ink)',
+        'fg-secondary': 'var(--ink-secondary)',
+        'fg-muted': 'var(--ink-muted)',
+        'accent-primary': 'var(--terracotta)',
+        'accent-secondary': 'var(--ink-muted)',
+        'accent-success': 'var(--green)',
+        'accent-danger': 'var(--danger)',
+        'border-primary': 'var(--border-light)',
+        'border-secondary': '#e2e0da',
+        'accent-soft': 'var(--hover-tint)',
         'success-soft': 'rgba(61, 107, 79, 0.09)',
-        'success-border': '#8ba975',
+        'success-border': 'var(--green-pale)',
         'warning-soft': 'rgba(162, 104, 42, 0.09)',
-        'warning-border': '#a2682a',
+        'warning-border': 'var(--amber)',
         'danger-soft': 'rgba(143, 59, 46, 0.08)',
-        'danger-border': '#8f3b2e',
-        'info-soft': 'rgba(189, 208, 177, 0.07)',
-        'info-border': '#d0d4ce',
+        'danger-border': 'var(--danger)',
+        'info-soft': 'var(--hover-tint)',
+        'info-border': 'var(--border-light)',
       },
       fontFamily: {
         display: ['Sora', 'system-ui', 'sans-serif'],
         body: ['Source Sans 3', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
       },
-      spacing: {
-        '0': '0',
-        '1': '4px',
-        '2': '8px',
-        '3': '12px',
-        '4': '16px',
-        '5': '20px',
-        '6': '24px',
-        '8': '32px',
-        '10': '40px',
+      boxShadow: {
+        sm: '0 2px 8px 0 rgba(0, 0, 0, 0.08)',
+        md: '0 9px 24px 0 rgba(38, 61, 45, 0.08)',
+        lg: '0 6px 15px 0 rgba(0, 0, 0, 0.12)',
+        'glow-accent': '0 0 0 2px var(--focus-ring)',
+        'glow-success': '0 0 0 2px var(--green-pale)',
+        'glow-warning': '0 0 0 2px var(--amber)',
+        'glow-danger': '0 0 0 2px var(--danger)',
       },
       borderRadius: {
         sm: '4px',
@@ -59,10 +69,9 @@ export default {
         xl: '24px',
         full: '50px',
       },
-      boxShadow: {
-        sm: '0 2px 8px 0 rgba(0, 0, 0, 0.08)',
-        md: '0 9px 24px 0 rgba(38, 61, 45, 0.08)',
-        lg: '0 6px 15px 0 rgba(0, 0, 0, 0.12)',
+      transitionDuration: {
+        fast: '150ms',
+        base: '150ms',
       },
       transitionTimingFunction: {
         DEFAULT: 'cubic-bezier(0.4, 0, 0.6, 1)',

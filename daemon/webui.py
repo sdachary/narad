@@ -2,17 +2,19 @@
 /api/state polling fallback. Client renders keyed rows incrementally - data changes
 animate in, the page never blanks or reshuffles. /api/state contract unchanged."""
 import asyncio
-import hashlib
 import json
+import hashlib
 import logging
 import threading
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+import daemon.auth as auth
+import daemon.commands as commands
 import daemon.config as cfg
-from daemon import auth, commands, db
+import daemon.db as db
 from daemon.center import center_page
 from daemon.theme import TOKENS_CSS
 
@@ -418,12 +420,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def do_GET(self):  # noqa: N802
+        # DEBUG: log every request path
+        log.info(f"GET {self.path}")
         # Health check endpoint
         if self.path == "/health":
             self._send(200, "text/plain", b"healthy")
             return
         if self.path == "/api/healthz":  # liveness: no I/O, safe for monitors
+            log.info("MATCHED /api/healthz")
             self._send(200, "application/json", b'{"ok":true}')
             return
         if self.path.startswith("/api/stats"):
@@ -445,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
             limit = _qint(urlparse(self.path).query, "limit", 50)
             try:
                 cards = asyncio.run(_cards())
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - Notion down must not kill the dashboard
                 log.exception("cards failed")
                 self._send(502, "application/json", json.dumps({"error": str(e)[:300]}).encode())
                 return
@@ -491,7 +496,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     return
                 self._send(200, "application/json", body, extra={"ETag": etag})
-            except Exception:
+            except Exception:  # noqa: BLE001
                 log.exception("state error")
                 self._send(500, "application/json", b'{"error":"state error"}')
         else:
@@ -503,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
                            "ETag": ETAG
                        })
 
-    def do_POST(self):
+    def do_POST(self):  # noqa: N802
         """Control API. Fail-closed: without NARAD_API_TOKEN set this answers 503."""
         if not auth.token():
             self._send(503, "application/json", b'{"error":"control API disabled (no token)"}')
@@ -541,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(404, "application/json", b'{"error":"unknown route"}')
                 return
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad action must not kill the handler
             log.exception("POST %s failed", path)
             self._send(500, "application/json", json.dumps({"error": str(e)[:300]}).encode())
             return
@@ -602,7 +607,7 @@ async def _ask(conn, pause, text: str, read_only: bool = False) -> dict:
     """Free text -> the intent classifier -> the one dispatch path.
     Stage P2 replaces the classifier here with a real 'discuss' action.
     `read_only=True` (the hub facade) refuses any action that would change state."""
-    from daemon import intent
+    import daemon.intent as intent
     async with httpx.AsyncClient() as client:
         parsed = await intent.intent(client, conn, None, text, pause)
         if not parsed:
@@ -618,32 +623,30 @@ async def _ask(conn, pause, text: str, read_only: bool = False) -> dict:
 
 async def _cards() -> list[dict]:
     """Notion cards, read through narad's adapter (the hub never talks to Notion)."""
-    from daemon import notion
+    import daemon.github_tasks as tasks
     async with httpx.AsyncClient(timeout=10) as client:
-        return await notion.fetch_open_tasks(client)
+        return await tasks.fetch_open_tasks(client)
 
 
 async def _card(title: str, desc: str) -> dict:
     """Create a card in Proposed. The shared validator runs FIRST (D6/S3), so a card
     that is not cold-pickable is refused with its problems instead of landing on the board."""
-    from daemon import cardcheck, notion
+    import daemon.cardcheck as cardcheck
+    import daemon.github_tasks as tasks
     ok, problems = cardcheck.validate_card({"title": title, "desc": desc})
     if not ok:
         return {"ok": False, "action": "card", "reply": "card not cold-pickable", "problems": problems}
     async with httpx.AsyncClient() as client:
-        page = await notion.create_task(client, title, desc)
+        page = await tasks.create_task(client, title, desc)
     return {"ok": True, "action": "card", "reply": f"created card (Proposed): {page.get('id', '')}"}
 
 
 def start_webui(conn, state) -> None:
     """Start the web UI server using the new FastAPI app."""
-    import asyncio
-    import threading
-    from types import SimpleNamespace
-
     import uvicorn
-
+    from types import SimpleNamespace
     from .state import StateManager
+    import asyncio
     
     def run_server():
         async def init_app():
@@ -677,5 +680,3 @@ def start_webui(conn, state) -> None:
         loop.run_until_complete(server.serve())
 
     thread = threading.Thread(target=run_server, daemon=True)
-    thread.start()
-    log.info("Web UI started on port 8082")

@@ -23,7 +23,7 @@ def _scrubbed_env(cwd: str) -> dict[str, str]:
     for k, v in os.environ.items():
         if k in allow:
             env[k] = v
-        elif k.startswith(("PYTHON", "PY_")):
+        elif k.startswith("PYTHON") or k.startswith("PY_"):
             # Python internals that don't carry secrets
             env[k] = v
     env["PWD"] = cwd
@@ -81,7 +81,7 @@ def ensure_repo(url: str) -> str:
     return str(p)
 
 
-async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: str | None = None) -> str:
+async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: str = None) -> str:
     model = model or cfg.CFG["model_primary"]
     cfg.cost_gate(model)  # fail closed before touching opencode
     cwd = cwd or str(cfg.WORK_DIR)
@@ -92,7 +92,7 @@ async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: s
         stderr=asyncio.subprocess.PIPE, env=env, start_new_session=True)
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except (TimeoutError, FileNotFoundError):
+    except (asyncio.TimeoutError, FileNotFoundError):
         # ponytail: opencode ignores TERM and leaks a bun server child; kill the
         # whole process group or orphaned servers eat the 1GB host alive
         try:
@@ -108,7 +108,7 @@ async def run(prompt: str, model: str | None = None, timeout: int = 1800, cwd: s
 
 # ponytail: laptop-over-tailnet fallback planned for first laptop-off test; local-only
 # until there's evidence the fallback path is reachable (avoid unproven plumbing)
-async def hybrid_run(prompt: str, model: str | None = None, cwd: str | None = None) -> str:
+async def hybrid_run(prompt: str, model: str = None, cwd: str = None) -> str:
     try:
         return await run(prompt, model, cwd=cwd)
     except (RuntimeError, FileNotFoundError) as e:

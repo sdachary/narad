@@ -129,7 +129,7 @@
   }
 }
 
-/* ThreeTower DOM labels - these need to work alongside Tailwind */
+/* ThreeTower DOM labels */
 @layer utilities {
   .voxel-room-label,
   .floor-label-main,
@@ -139,7 +139,6 @@
   }
 }
 
-/* Ensure CSS variables work for components not using Tailwind */
 html {
   color-scheme: light;
 }

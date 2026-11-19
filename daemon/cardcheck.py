@@ -7,16 +7,17 @@ narad_create_card) - both call this same function so the rules cannot drift.
 """
 import re
 
-from daemon import executor
+import daemon.config as cfg
+import daemon.executor as executor
 
 GOAL_MIN = 8
-_LINE = {"verify": re.compile(r"(?m)^\s*(verify|verification|test[s]?)\s*:", re.IGNORECASE),
-         "done": re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:", re.IGNORECASE),
-         "constraints": re.compile(r"(?m)^\s*(constraints?|guardrails?|limits?)\s*:", re.IGNORECASE)}
+_LINE = {"verify": re.compile(r"(?m)^\s*(verify|verification|test[s]?)\s*:", re.I),
+         "done": re.compile(r"(?m)^\s*(done|done[- ]criteria|acceptance)\s*:", re.I),
+         "constraints": re.compile(r"(?m)^\s*(constraints?|guardrails?|limits?)\s*:", re.I)}
 
 
 def validate_card(card: dict) -> tuple[bool, list[str]]:
-    """(ok, problems). `card` is {"title","desc", ...} as notion.fetch_open_tasks builds it."""
+    """(ok, problems). `card` is {"title","desc", ...} as github_tasks.fetch_open_tasks builds it."""
     title = (card.get("title") or "").strip()
     desc = card.get("desc") or ""
     problems: list[str] = []
@@ -51,7 +52,7 @@ def note_blocked(conn, page: dict, problems: list[str]) -> None:
     """One event per card, ever (no nag loop), naming every problem."""
     import sqlite3
 
-    from daemon import db
+    import daemon.db as db
     if already_notified(conn, page["id"]):
         return
     try:

@@ -3,8 +3,9 @@ import json
 import logging
 
 import daemon.config as cfg
+import daemon.db as db
+import daemon.executor as executor
 import daemon.telegram as tg
-from daemon import db, executor
 
 log = logging.getLogger("narad.intent")
 
@@ -94,7 +95,7 @@ async def intent(client, conn, chat: int, text: str, pause: dict | None = None) 
 async def dispatch(parsed: dict, client, conn, chat: int, pause: dict) -> None:
     """Route a classified intent through the one dispatch path (daemon.commands),
     which is also what the slash commands and the HTTP control API use."""
-    from daemon import commands
+    import daemon.commands as commands
     action = parsed["action"] if parsed["action"] in commands.ACTIONS else "status"
     out = await commands.execute(conn, pause, action, parsed.get("id"),
                                  reply=parsed.get("reply") or "", chat=chat, client=client)

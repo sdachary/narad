@@ -50,21 +50,21 @@ async def send_run_status(client: httpx.AsyncClient, run_data: dict, state_data:
     running = [r for r in runs if not r.get("finished", False)]
     
     lines = []
-    lines.append("*narad* status")
-    lines.append("")
+    lines.append(f"*narad* status")
+    lines.append(f"")
     
     if paused:
-        lines.append("*Paused*")
+        lines.append(f"*Paused*")
     elif running:
         r = running[0]
         lines.append(f"*Run {r.get('id', '?')}*")
         lines.append(f"*{r.get('title', 'No title')}*")
         lines.append(f"Status: {r.get('status_in', '?')}")
     else:
-        lines.append("*Idle*")
-        lines.append("Board is quiet")
+        lines.append(f"*Idle*")
+        lines.append(f"Board is quiet")
     
-    lines.append("")
+    lines.append(f"")
     lines.append(f"Cycles: {state_data.get('cycles', 0)}")
     lines.append(f"Poll interval: {state_data.get('poll_seconds', 4)}s")
     

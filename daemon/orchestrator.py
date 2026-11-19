@@ -15,7 +15,7 @@ from daemon import (
     executor,
     gitops,
     merger,
-    notion,
+    github_tasks as tasks,
     selfimprove,
     webui,
 )
@@ -35,7 +35,7 @@ def pick_next(pages, conn, cfg_priority, notify=None):
     import time
     for want in cfg_priority:
         for page in pages:
-            if notion.status_matches([want], page["status"]):
+            if tasks.status_matches([want], page["status"]):
                 if cardcheck.enforced():
                     ok, problems = cardcheck.validate_card(page)
                     if not ok:
@@ -58,7 +58,7 @@ def pick_next(pages, conn, cfg_priority, notify=None):
                     if not (last["outcome"] == "blocked:no-repo"
                             and executor.resolve_repos(page["title"], page.get("desc", ""))):
                         continue
-                if last and last["outcome"].startswith("planned") and notion.status_matches(["to do"], page["status"]):
+                if last and last["outcome"].startswith("planned") and tasks.status_matches(["to do"], page["status"]):
                     continue
                 if last and time.time() - last["started"] <= 1800:
                     continue
@@ -90,7 +90,7 @@ async def act(client, conn, page):
         if status == "Hygiene":
             await hygiene_run(client, conn, page)
             return
-        if notion.status_matches(["to do"], status):
+        if tasks.status_matches(["to do"], status):
             plan = await executor.run(_build_prompt(status, page), model=cfg.CFG["model_scout"])
             await tg.send(client, f"plan for To Do: {page["title"]}\n\n{plan[:3000]}")
             db.finish_run(conn, run_id, "planned", plan[:800])
@@ -392,16 +392,12 @@ def _git_push(repo):
     return ",".join(shas) or "unknown-sha"
 
 async def main_loop(client, conn, pause):
-    # R6: Self-improvement loop state
-    last_improvement_cycle = 0
-    improvement_interval = 3600  # 1 hour default
-    
     while True:
         if pause["paused"]:
             await asyncio.sleep(5)
             continue
         try:
-            pages = await notion.fetch_open_tasks(client)
+            pages = await tasks.fetch_open_tasks(client)
             page = pick_next(pages, conn, cfg.CFG["status_priority"])
             if page:
                 await act(client, conn, page)
@@ -411,23 +407,6 @@ async def main_loop(client, conn, pause):
             import daemon.needsyou as ny
             ny.auto_drop_tier_b()
             await ny.send_daily_ping(client)
-            
-            # R6: Self-improvement loop (runs hourly by default)
-            now = time.time()
-            if now - last_improvement_cycle >= improvement_interval:
-                try:
-                    from daemon.improvement_loop import run_improvement_cycle
-                    result = await run_improvement_cycle(conn, client)
-                    last_improvement_cycle = now
-                    if result.get("generated", 0) > 0:
-                        await tg.send(client, 
-                            f"🔄 Self-improvement cycle complete: "
-                            f"{result['generated']} generated, {result['proposed']} proposed, "
-                            f"{result['executed']} executed, {result['merged']} merged")
-                except Exception as e:
-                    import logging as log
-                    log.exception("improvement loop error")
-                    db.log_event(conn, "improvement_loop_error", str(e))
         except Exception as e:
             import logging as log
             log.exception("main loop error")
@@ -488,22 +467,6 @@ async def telegram_loop(client, conn, pause):
                     await tg.send(client, "\n".join(lines), chat_id=u["chat"])
                 else:
                     await tg.send(client, "needs-you panel empty", chat_id=u["chat"])
-            
-            # R6: Self-Improvement Loop commands
-            elif command == "/improve":
-                from daemon.improvement_loop import handle_improvement_generate
-                await handle_improvement_generate(client, conn, u["chat"])
-            elif command == "/improvements":
-                from daemon.improvement_loop import handle_improvement_list
-                await handle_improvement_list(client, conn, u["chat"])
-            elif command.startswith("/improve-approve "):
-                from daemon.improvement_loop import handle_improvement_approve
-                _, pid = command.split(" ", 1)
-                await handle_improvement_approve(client, conn, pid, u["chat"])
-            elif command.startswith("/improve-reject "):
-                from daemon.improvement_loop import handle_improvement_reject
-                _, pid = command.split(" ", 1)
-                await handle_improvement_reject(client, conn, pid, u["chat"])
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:
@@ -515,7 +478,7 @@ async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None
     db.resolve_approval(conn, row["id"], state)
     if state == "approved":
         async with httpx.AsyncClient() as http:
-            await notion.set_status(http, row["notion_id"], cfg.CFG["status_done"])
+            await tasks.set_status(http, row["notion_id"], cfg.CFG["status_done"])
     await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
 
 

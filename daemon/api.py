@@ -552,6 +552,44 @@ def create_webui_app(narad_app) -> FastAPI:
         except Exception as e:
             raise HTTPException(500, str(e))
 
+    # ============ Project Tasks (for MCP Hub narad_tools) ============
+    
+    from pydantic import BaseModel
+
+    class CardCreate(BaseModel):
+        title: str
+        desc: str = ""
+
+    @app.get("/api/cards")
+    async def get_cards(status: str | None = None, limit: int = 50):
+        """List GitHub Project #4 tasks narad sees, optionally filtered by status."""
+        try:
+            import httpx
+            from daemon import github_tasks as tasks
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                cards = await tasks.fetch_open_tasks(client)
+            if status:
+                cards = [c for c in cards if tasks.status_matches([status], c["status"])]
+            return {"cards": cards[:limit]}
+        except Exception as e:
+            raise HTTPException(500, str(e))
+
+    @app.post("/api/card")
+    async def create_card(card: CardCreate):
+        """Propose a new task (lands as Backlog; narad's validator may refuse it)."""
+        try:
+            import httpx
+            from daemon import github_tasks as tasks
+            ok, problems = __import__('daemon.cardcheck', fromlist=['validate_card']).validate_card(
+                {"title": card.title, "desc": card.desc})
+            if not ok:
+                return {"ok": False, "problems": problems}
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                result = await tasks.create_task(client, card.title, card.desc, "Backlog")
+            return {"ok": True, "id": result.get("id", ""), "title": card.title}
+        except Exception as e:
+            raise HTTPException(500, str(e))
+
     @app.get("/api/freeze")
     async def get_freeze_status():
         """Get current freeze status."""

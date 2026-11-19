@@ -4,10 +4,9 @@ Supports YAML config files with environment variable interpolation.
 """
 import json
 import os
-from pathlib import Path
-from typing import Any
-
 import yaml
+from pathlib import Path
+from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -29,7 +28,7 @@ class AIConfig(BaseModel):
     strategy: str = "hybrid"  # rules, ollama, hybrid
     ollama: OllamaConfig = Field(default_factory=OllamaConfig)
     rules_enabled: bool = True
-    thresholds: dict[str, float] = Field(default_factory=lambda: {
+    thresholds: Dict[str, float] = Field(default_factory=lambda: {
         "cpu_percent": 80,
         "memory_percent": 85,
         "disk_percent": 90,
@@ -51,7 +50,7 @@ class NotificationsConfig(BaseModel):
 class PluginConfig(BaseModel):
     enabled: bool = True
     poll_interval: int = 300
-    config: dict = Field(default_factory=dict)
+    config: Dict = Field(default_factory=dict)
 
 
 class PluginsConfig(BaseModel):
@@ -135,19 +134,24 @@ def _walk_env(node: Any) -> Any:
     return node
 
 
-def get_plugin_config(settings: Settings, plugin_name: str) -> PluginConfig | None:
+def get_plugin_config(settings: Settings, plugin_name: str) -> Optional[PluginConfig]:
     """Get plugin configuration by name."""
     return getattr(settings.plugins, plugin_name, None)
 
 
-# --- v2 agent loop (orchestrator/notion/telegram/db/checkwatch) -----------------
+# --- v2 agent loop (orchestrator/github-tasks/telegram/db/checkwatch) -----------
 # Restored from the skeleton config (2a7995f): the observer loader above and
 # these constants coexist - Settings serves the plugins, CFG the agent loop.
 ROOT = Path(__file__).resolve().parent.parent
 CFG = json.loads((ROOT / "config" / "narad.json").read_text())
 
-NOTION_TOKEN = os.environ.get("NOTION_TOKEN", "")
-NOTION_DS = os.environ.get("NOTION_DATA_SOURCE_ID", "")  # v2 data-source form
+NARAD_HUB_URL = os.environ.get("NARAD_HUB_URL", "http://127.0.0.1:3000/mcp/")
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+GITHUB_DEFAULT_REPO = os.environ.get("GITHUB_DEFAULT_REPO", "acharylab-infrastructure")
+GITHUB_ORG = os.environ.get("GITHUB_ORG", "sdachary")
+GITHUB_PROJECT_NUMBER = int(os.environ.get("GITHUB_PROJECT_NUMBER", "4"))
+GITHUB_PROJECT_ID = os.environ.get("GITHUB_PROJECT_ID", "PVT_kwHOBtKY8s4BsU13")
+GITHUB_STATUS_FIELD_ID = os.environ.get("GITHUB_STATUS_FIELD_ID", "PVTSSF_lAHOBtKY8s4BsU13zhqjgRE")
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_ALLOWED = {int(x) for x in os.environ.get("TELEGRAM_ALLOWED_IDS", "").split(",") if x.strip()}
 WORK_DIR = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
@@ -166,8 +170,7 @@ def cost_gate(model: str) -> None:
 
 
 def check_env() -> list[str]:
-    missing = [k for k, v in [("NOTION_TOKEN", NOTION_TOKEN), ("NOTION_DATA_SOURCE_ID", NOTION_DS),
-                              ("TELEGRAM_BOT_TOKEN", TG_TOKEN)] if not v]
+    missing = [k for k, v in [("GITHUB_TOKEN", GITHUB_TOKEN), ("TELEGRAM_BOT_TOKEN", TG_TOKEN)] if not v]
     if os.environ.get("TELEGRAM_ALLOWED_IDS") and not TG_ALLOWED:
         missing.append("TELEGRAM_ALLOWED_IDS(unparsable)")
     return missing
