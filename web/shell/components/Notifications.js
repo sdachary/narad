@@ -10,6 +10,7 @@ export class Notifications {
     this.notifications = [];
     this.useNative = 'Notification' in window;
     this.initialized = false;
+    this.db = null;
   }
 
   async initialize() {
@@ -17,9 +18,53 @@ export class Notifications {
       await Notification.requestPermission();
       this.useNative = Notification.permission === 'granted';
     }
+    this.db = await this.openDB();
     this.render();
+    await this.restore();
     this.initialized = true;
     return this;
+  }
+
+  // IndexedDB queue survives reloads (narad #19). Degrades to no-op if unavailable.
+  openDB() {
+    return new Promise(resolve => {
+      if (!('indexedDB' in window)) return resolve(null);
+      const req = indexedDB.open('narad-notifications', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('queue', { keyPath: 'id' });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+  }
+
+  async storeNotification(n) {
+    if (!this.db) return;
+    try {
+      const tx = this.db.transaction('queue', 'readwrite');
+      tx.objectStore('queue').put(n);
+    } catch (_) { /* storage is best-effort */ }
+  }
+
+  async removeNotification(id) {
+    if (!this.db) return;
+    try {
+      const tx = this.db.transaction('queue', 'readwrite');
+      tx.objectStore('queue').delete(id);
+    } catch (_) { /* storage is best-effort */ }
+  }
+
+  async restore() {
+    if (!this.db) return;
+    try {
+      const stored = await new Promise(resolve => {
+        const req = this.db.transaction('queue', 'readonly').objectStore('queue').getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+      const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+      this.notifications = stored.filter(n => n.timestamp > weekAgo)
+        .sort((a, b) => b.timestamp - a.timestamp).slice(0, this.maxVisible);
+      this.renderNotifications();
+    } catch (_) { /* storage is best-effort */ }
   }
 
   render() {
@@ -35,7 +80,11 @@ export class Notifications {
     const notif = { id, ...notification, timestamp: Date.now() };
 
     this.notifications.unshift(notif);
-    if (this.notifications.length > this.maxVisible) this.notifications.pop();
+    if (this.notifications.length > this.maxVisible) {
+      const dropped = this.notifications.pop();
+      this.removeNotification(dropped.id);
+    }
+    this.storeNotification(notif);
 
     if (this.useNative && notification.type !== 'info') {
       new Notification(notification.title, {
@@ -57,6 +106,7 @@ export class Notifications {
     const idx = this.notifications.findIndex(n => n.id === id);
     if (idx !== -1) {
       this.notifications.splice(idx, 1);
+      this.removeNotification(id);
       this.renderNotifications();
     }
   }
