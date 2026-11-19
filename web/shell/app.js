@@ -96,6 +96,7 @@ export class ShellApp {
               <button class="status-dot server-light" id="sync-light" type="button"
                       title="Copy link to this view" aria-label="Copy link to this view"></button>
               <span id="sync-text">last sync —</span>
+              <span class="status-dot stream-dot" id="stream-dot" title="Live: reconnecting"></span>
             </div>
           </div>
         </header>
@@ -236,6 +237,7 @@ export class ShellApp {
     document.getElementById('mobile-menu')?.addEventListener('click', () => this.toggleSidebar());
     window.addEventListener('resize', () => this.handleResize());
     document.addEventListener('keydown', (e) => this.handleKeyboardShortcuts(e));
+    document.addEventListener('narad:stream-status', (e) => this.setStreamStatus(e.detail));
     this.on('commandExecuted', () => {});
   }
 
@@ -318,6 +320,14 @@ export class ShellApp {
 
   closeHelp() {
     document.getElementById('shortcut-help')?.remove();
+  }
+
+  setStreamStatus(state) {
+    const dot = document.getElementById('stream-dot');
+    if (!dot) return;
+    dot.classList.toggle('stream-dot--live', state === 'live');
+    dot.classList.toggle('stream-dot--reconnecting', state !== 'live');
+    dot.title = state === 'live' ? 'Live stream connected' : 'Stream reconnecting';
   }
 
   startRenderLoop() {

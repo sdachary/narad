@@ -483,6 +483,9 @@ class LabelManager {
   }
 
   dispose() {
+    this.stream?.close();
+    this.stream = null;
+    clearTimeout(this.streamRetry);
     this.labels.forEach(L => {
       L.sprite.removeFromParent();
       L.texture.dispose();
@@ -738,8 +741,28 @@ export class ThreeTower {
     await this.poll();
     setInterval(() => this.poll(), 15000);
 
+    this.streamBackoff = 1000;
+    this.connectStream();
+  }
+
+  setStreamStatus(state) {
+    document.dispatchEvent(new CustomEvent('narad:stream-status', { detail: state }));
+  }
+
+  connectStream() {
     try {
       const es = new EventSource('/api/stream', { withCredentials: true });
+      this.stream = es;
+      es.onopen = () => { this.streamBackoff = 1000; this.setStreamStatus('live'); };
+      es.onerror = () => {
+        this.setStreamStatus('reconnecting');
+        es.close();
+        this.stream = null;
+        const delay = this.streamBackoff;
+        this.streamBackoff = Math.min(30000, delay * 2);
+        clearTimeout(this.streamRetry);
+        this.streamRetry = setTimeout(() => this.connectStream(), delay);
+      };
       es.addEventListener('state', () => this.poll());
       es.addEventListener('station_counts', (e) => {
         const data = JSON.parse(e.data);
@@ -750,7 +773,9 @@ export class ThreeTower {
         this.frozen = !!data.payload?.frozen;
         this.updatePipelineFrozen();
       });
-    } catch (e) {}
+    } catch (e) {
+      this.setStreamStatus('reconnecting');
+    }
   }
 
   /* ───────────────────────── Renderer & Composer ───────────────────────── */

@@ -2412,3 +2412,9 @@ body {
   scroll-behavior: auto !important;
 }
 .motion-toggle { margin-top: 18px; }
+
+/* Stream connection indicator (narad #17) */
+.stream-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: 4px; }
+.stream-dot--live { background: var(--accent-success); }
+.stream-dot--reconnecting { background: var(--amber); animation: stream-pulse 1.2s ease-in-out infinite; }
+@keyframes stream-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
