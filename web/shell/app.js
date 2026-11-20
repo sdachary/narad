@@ -92,6 +92,7 @@ export class ShellApp {
             <span id="view-subtitle">Live architecture overview</span>
           </div>
           <div class="header-actions">
+            <div id="notif-bell-host"></div>
             <div class="header-status" id="sync-status">
               <button class="status-dot server-light" id="sync-light" type="button"
                       title="Copy link to this view" aria-label="Copy link to this view"></button>
@@ -140,6 +141,7 @@ export class ShellApp {
 
     this.components.set('notifications', new Notifications({
       container: document.getElementById('notifications-container'), maxVisible: 5,
+      bellHost: document.getElementById("notif-bell-host"),
     }));
     await this.components.get('notifications').initialize();
 
