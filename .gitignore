@@ -57,3 +57,6 @@ logs/
 memory/*
 *.pid
 *.sock
+# Runtime-only on oradev (narad canonical)
+data/
+.github/workflows/deploy.yml
