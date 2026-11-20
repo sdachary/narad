@@ -230,6 +230,11 @@ class Narad:
             client = getattr(self, "_agent_client", None)
             if client:
                 await client.aclose()
+            # Wait for agent task to finish its cleanup
+            try:
+                await agent
+            except asyncio.CancelledError:
+                pass
         
         if self.state:
             await self.state.close()
