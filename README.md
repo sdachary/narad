@@ -1,214 +1,73 @@
-# Narad - Security & DevOps Observer
+# Narad
 
-A self-hosted, terminal-first observability platform for monitoring deployments, infrastructure health, security posture, and application logs across multiple repositories and services.
+A self-hosted security and DevOps observer running on **oradev**. It watches CI, services and host health, streams live events over SSE, and gives the owner one browser dashboard for status, a lightweight campus map, and an approval queue. Task tracking lives in GitHub Project #4; Notion is retired.
 
-## Features
+## What it does today
 
-- **Multi-source Monitoring**: GitHub Actions, GitLab CI/CD, Kubernetes, System metrics, Logs, Certificates, Secrets
-- **Real-time Updates**: SSE streaming with automatic fallback polling
-- **Zero-cost AI**: Local Ollama integration for log/failure analysis (no API costs)
-- **Terminal Dashboard**: Full-featured TUI with keyboard navigation
-- **Web Dashboard**: Responsive web UI with dark theme
-- **Alerting**: Deduplicated alerts via Telegram
-- **Self-hosted**: Single binary/container, no external dependencies
-- **Free Forever**: All components use free/open-source tools
+- **Service Status** — the landing tab. Per-service SVG pulses, Gatus-style uptime strips (last 60 checks), 7-day uptime, persisted check history in `localStorage`, live SSE updates with reconnect indicator. Data comes from narad's own health plugin, not a second monitoring stack.
+- **Campus** — lightweight 2D zone map (Compute / Applications / Infrastructure / Edge & Ops) with room pulses driven by live health. No WebGL; the old Three.js tower was removed.
+- **Needs You** — owner approvals for protected actions (revert, freeze, lift-freeze) using single-use nonces plus an explicit `CONFIRM`.
+- **Chat** — streams answers from `/api/ask/stream` with `/api/ask` JSON fallback; mutate intents are refused in chat.
+- **Monitoring plugins** — GitHub/GitLab CI, Kubernetes, system metrics, logs, secrets, certificates and HTTP health checks. Discovered dynamically from `daemon/plugins/`.
+- **Alerts** — deduplicated Telegram notifications; structured JSON logs (optional OTLP signal).
+- **Task plane** — `daemon/github_tasks.py` calls mcp-hub's GitHub tools over HTTP. GitHub Project #4 is the single source of truth for tasks.
 
-## Quick Start
+## Live endpoints
 
-```bash
-# Clone and configure
-git clone https://github.com/sdachary/narad.git
-cd narad
-cp .env.example .env
-# Edit .env with your tokens
+| Surface | URL |
+|---|---|
+| Dashboard | `https://narad.vayalabs.in/shell/` (Cloudflare Access) |
+| Health | `https://narad.vayalabs.in/api/healthz` |
+| State snapshot | `https://narad.vayalabs.in/api/collider/state` |
+| SSE stream | `https://narad.vayalabs.in/api/stream` |
+| Container | `http://127.0.0.1:8082` on oradev |
 
-# Deploy with Docker Compose
-docker compose up -d --build
+The static shell is served by Cloudflare Pages; `functions/` proxies `/api/*` to the origin through a Cloudflare Access service token. The `narad-cloudflared` tunnel container must be running or APIs return 530.
 
-# Access dashboards
-# Web UI: https://narad.yourdomain.com/
-# SSE: https://sse.yourdomain.in/api/stream
-# TUI: python narad_tui.py
-# API: https://narad.yourdomain.com/api/state
-```
+## Deploy
 
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Narad Core                                │
-├─────────────────────────────────────────────────────────────────┤
-│  Scheduler │ State Manager │ API Server │ Plugin Manager        │
-├─────────────────────────────────────────────────────────────────┤
-│                    Plugins (Modular)                             │
-│  ┌─────────┐ ┌─────────┐ ┌──────────┐ ┌─────────┐ ┌─────────┐  │
-│  │ GitHub  │ │ GitLab  │ │   K8s    │ │ Secrets │ │ Certs   │  │
-│  └─────────┘ └─────────┘ └──────────┘ └─────────┘ └─────────┘  │
-│  ┌─────────┐ ┌─────────┐ ┌──────────┐ ┌─────────┐ ┌─────────┐  │
-│  │ System  │ │  Logs   │ │  Health  │ │  Rules  │ │ Ollama  │  │
-│  └─────────┘ └─────────┘ └──────────┘ └─────────┘ └─────────┘  │
-├─────────────────────────────────────────────────────────────────┤
-│  Storage: SQLite (runs, config) + JSONL (events, audit)         │
-│  Queue/Cache: Redis | AI: Ollama (local LLM)                    │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-## Monitoring Capabilities
-
-| Plugin | What it Monitors | Poll Interval |
-|--------|------------------|---------------|
-| **GitHub/GitLab** | CI/CD pipeline status, deployment workflows | 60s |
-| **Kubernetes** | Pods, nodes, certificates, resources | 30s |
-| **Secrets** | SOPS/SealedSecrets drift from GitOps | 1h |
-| **Certificates** | Let's Encrypt, cert-manager, internal TLS | 24h |
-| **System** | Disk, CPU, memory, load, network | 60s |
-| **Logs** | journalctl + log files error patterns | 60s |
-| **Health** | Custom HTTP/HTTPS endpoints | 30s |
-
-## Configuration
-
-All configuration via YAML files in `config/`:
-
-```yaml
-# config/narad.yaml - Global settings
-narad:
-  poll_interval: 300
-  data_dir: "/data"
-
-plugins:
-  github:
-    enabled: true
-    poll_interval: 60
-    config:
-      token: "${GITHUB_TOKEN}"
-      repos:
-        - owner: "myorg"
-          repo: "app1"
-
-  k8s:
-    enabled: true
-    poll_interval: 30
-    config:
-      namespaces: ["production", "staging"]
-      checks: ["pods", "nodes", "certificates", "resources"]
-```
-
-## Access Methods
-
-| Method | URL | Auth | Best For |
-|--------|-----|------|----------|
-| Web UI | `https://narad.yourdomain.com/` | Basic Auth | Browser access |
-| SSE Stream | `https://sse.yourdomain.in/api/stream` | Auto | Real-time updates |
-| Tailnet | `http://100.122.170.36:8082/` | None | Direct access |
-| SSH Tunnel | `ssh -L 8082:127.0.0.1:8082 oradev` | SSH | Local development |
-| TUI | `python narad_tui.py` | None | Terminal dashboard |
-| API | `GET /api/state` | Basic Auth | Automation |
-
-## Deployment
-
-### Docker Compose (Recommended)
-```bash
-docker compose up -d --build
-```
-
-### Manual
-```bash
-pip install -e .
-python -m daemon.main
-```
-
-### TUI Only
-```bash
-python narad_tui.py
-```
-
-## Environment Variables
-
-Copy `.env.example` to `.env` and configure:
+The canonical working copy is **`/opt/narad` on oradev** (see [CANONICAL.md](CANONICAL.md)). There is no local clone.
 
 ```bash
-# Required
-TELEGRAM_BOT_TOKEN=your_bot_token
-TELEGRAM_ALLOWED_IDS=123456789
-GITHUB_TOKEN=ghp_xxx
+# on oradev, as ubuntu with passwordless sudo
+cd /opt/narad
+sudo -n git pull --ff-only origin main
+sudo -n docker compose up -d --build narad
 
-# Optional
-GITLAB_TOKEN=glpat_xxx
-OPENCODE_API_KEY=xxx
-INTERNAL_API_TOKEN=xxx
+# refresh the Cloudflare Pages shell: copy web/. + functions to a writable temp dir
+rm -rf /tmp/narad_pages && mkdir -p /tmp/narad_pages
+cp -a web/. functions /tmp/narad_pages/
+cd /tmp/narad_pages
+set -a; source /tmp/cf.env; set +a            # CF token from SOPS cloudflare.env
+npx wrangler pages deploy . --project-name narad --branch main
 ```
 
-## CLI Commands
+Deploying only `web/` drops the Functions (APIs 404); including `wrangler.toml` makes wrangler deploy an empty `web/web`. Both assets and functions must be at the deploy root.
+
+## Develop and verify on oradev
 
 ```bash
-# List recent runs
-narad runs
-
-# Show run details
-narad run-detail 42
-
-# Show recent events
-narad events
-
-# System status
-narad status
-
-# Test Ollama connection
-narad ollama-test --host http://ollama:11434
-
-# Analyze logs with Ollama
-narad ollama-analyze < logs.txt
-
-# Test plugins
-narad test-plugins
-
-# Test rules engine
-narad test-rules
+cd /opt/narad
+.venv/bin/python -m pytest tests/ -q
+for f in $(find web/shell -name '*.js' -not -path '*/dist/*'); do node --check "$f"; done
+sudo -n git add -A && sudo -n git commit -m "..." && sudo -n git push origin main
 ```
 
-## Security
+Config lives in `config/narad.json` (status priorities, repos, merge tiers, caps) and `config/narad.yaml` (plugin settings). Secrets are in `/opt/narad/.env`; `.env` and `data/` are untracked.
 
-- **Read-only by design**: No write access to infrastructure
-- **No credential storage**: Uses Vault/External Secrets for secrets
-- **mTLS ready**: Can be configured with mutual TLS
-- **Audit logging**: All queries and actions logged to JSONL
-- **Network policies**: Can run in isolated network namespace
+## Docs
 
-## Requirements
+- [DESIGN.md](DESIGN.md) — visual system (Butler warm palette, Sora + JetBrains Mono, terracotta accent)
+- [NARAD-DECISIONS.md](NARAD-DECISIONS.md) — architecture decision records
+- [ARCHITECTURE-NOTES.md](ARCHITECTURE-NOTES.md) — daemon module split
+- [EVENT_SOURCING.md](EVENT_SOURCING.md) — SQLite + JSONL + typed stream events
+- [CONTRIBUTING-SECURITY.md](CONTRIBUTING-SECURITY.md) — Cloudflare token rotation, OIDC status
+- [logs/session.md in the wiki](https://github.com/sdachary/acharylab-knowledge) — session history
 
-- Python 3.12+
-- Docker & Docker Compose (for containerized deployment)
-- Kubernetes cluster (for K8s plugin)
-- Ollama (optional, for AI analysis)
-- Redis (included in docker-compose)
+## Notes
 
-## License
+- Notion was decommissioned in November 2026. Do not add Notion tokens or MCP servers.
+- GitHub Project #4 is the task source of truth: 23 narad tasks migrated and closed.
+- The 3D Three.js campus, design prototypes and temporary debug scripts were removed; see git history if needed.
 
-MIT License - see LICENSE file for details.
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests: `python -m pytest`
-5. Submit a PR
-
-## Architecture Decisions
-
-See [NARAD-DECISIONS.md](NARAD-DECISIONS.md) for detailed architecture decision records.
-
-## Design Samples
-
-See [design-samples/](design-samples/) for interactive dashboard prototypes:
-
-- **Narad Collider** - Three.js particle accelerator visualization (6 stations, 26 runs)
-- **Futuristic Trading Dashboard** - Real-time candlesticks, RSI/MACD, order book
-- **Node Network Particles** - Force-directed graph with particle trails
-- **Futuristic Terminal** - Command input, tabs, positions table, order book
-
-See [design-samples/README.md](design-samples/README.md) for details.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+MIT License.

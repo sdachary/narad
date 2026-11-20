@@ -9,7 +9,6 @@ import { Notifications } from './components/Notifications.js';
 import { Collider } from './components/Collider.js';
 import { NeedsYou } from './components/NeedsYou.js';
 import { StatusPage } from './components/StatusPage.js';
-// import { ThreeTower } from './utils/three-tower.js'; // TEMP: disabled for debugging
 
 // Immediate execution marker - visible in DOM
 console.log('[Main] Module execution START - checking shell-root');
