@@ -51,6 +51,34 @@ export const api = {
     return es;
   },
 
+  /** Stream a chat answer in chunks; falls back to the JSON endpoint on failure. */
+  async ask(text, onChunk) {
+    try {
+      const res = await fetch(`/api/ask/stream?text=${encodeURIComponent(text)}`,
+        { credentials: 'same-origin', headers: { Accept: 'text/event-stream' } });
+      if (!res.ok || !res.body) throw new Error('stream unavailable');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', answer = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop();
+        for (const part of parts) {
+          const line = part.split('\n').find(l => l.startsWith('data: '));
+          if (!line) continue;
+          const data = JSON.parse(line.slice(6));
+          if (data.text) { answer += data.text; onChunk?.(answer); }
+        }
+      }
+      if (answer) return answer;
+    } catch { /* fall back to JSON below */ }
+    const result = await request('POST', '/api/ask', { text, read_only: true });
+    return result.answer || result.error || 'No answer.';
+  },
+
   /** Request a single-use step-up nonce for freeze / liftfreeze / revert. */
   nonce: () => request('GET', '/api/actions/nonce'),
 

@@ -127,7 +127,7 @@ export class ShellApp {
   async initializeComponents() {
     this.components.set('naradChat', new NaradChat({
       container: document.getElementById('narad-chat'),
-      onCommand: (command) => this.handleCommand(command),
+      onCommand: (command) => api.ask(command, (partial) => {}),
     }));
 
     this.components.set('tabs', new Tabs({

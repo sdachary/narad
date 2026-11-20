@@ -517,6 +517,49 @@ def create_webui_app(narad_app) -> FastAPI:
             }
         )
 
+    @app.post("/api/ask")
+    async def api_ask(payload: dict):
+        """Read-only question/command router (backs mcp-hub's narad_ask).
+
+        Mutating intents (freeze/liftfreeze/revert/approve/merge/pause/resume)
+        are refused — owner actions require the step-up path in /api/actions/*.
+        """
+        text = str((payload or {}).get("text", "")).strip()
+        read_only = (payload or {}).get("read_only", True)
+        if not text:
+            return {"ok": False, "error": "empty question"}
+        low = text.lower()
+        if any(w in low for w in ("freeze", "liftfreeze", "revert", "approve",
+                                   "merge", "pause", "resume", "kill", "reject")):
+            return {"ok": False, "error": "mutating intents are refused; use Needs You with a fresh nonce"}
+        verb = low.split()[0]
+        try:
+            if verb in ("status", "fleet"):
+                snap = await narad_app.state.snapshot() if hasattr(narad_app.state, "snapshot") else {}
+                runs = snap.get("runs", [])
+                return {"ok": True, "answer": f"{len(runs)} runs in the current snapshot."}
+            if verb in ("health",):
+                return {"ok": True, "answer": "Health checks are reported in the Service Status tab."}
+            if verb in ("help",):
+                return {"ok": True, "answer": "Ask about status, health, runs, needs-you, or events. Mutating actions need Needs You + CONFIRM."}
+            return {"ok": True, "answer": f"I can report on state, runs and health; I cannot act on {verb!r} directly."}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)[:200]}
+
+    @app.get("/api/ask/stream")
+    async def api_ask_stream(text: str = ""):
+        """SSE stream of progressive answer chunks for the chat panel (narad #9)."""
+        import asyncio as _asyncio
+        async def gen():
+            result = await api_ask({"text": text, "read_only": True})
+            answer = result.get("answer") or result.get("error") or "No answer."
+            for i in range(0, len(answer), 40):
+                yield f"event: chunk\ndata: {json.dumps({'text': answer[i:i+40]})}\n\n"
+                await _asyncio.sleep(0.02)
+            yield "event: done\ndata: {}\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     @app.get("/api/state/snapshot")
     async def get_state_snapshot():
         """Get a full state snapshot (for initial page load)."""
