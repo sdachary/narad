@@ -139,8 +139,8 @@ export class Console {
     this.addChat('you', text);
     const wait = this.addChat('narad', '…');
     try {
-      const answer = await api.ask(text, partial => { wait.textContent = partial; });
-      wait.textContent = answer;
+      const res = await api.post('/api/ask', { text, read_only: true });
+      wait.textContent = res.answer || res.error || 'No answer.';
     } catch (e) {
       wait.textContent = `I could not answer: ${e.message}`;
     }
