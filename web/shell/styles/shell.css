@@ -2538,3 +2538,42 @@ body {
 @keyframes campus-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .campus-zone { animation: none; } }
 .status-badge svg { display: block; }
+
+
+/* ── Narad Console — one page, pale line art ──────────────────────── */
+.console { max-width: 1400px; margin: 0 auto; padding: clamp(1rem, 3vw, 2.5rem); display: grid; gap: clamp(1.25rem, 3vw, 2rem); min-height: 100dvh; }
+.console-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1rem; border-bottom: 1px solid var(--border-primary); padding-bottom: 1rem; }
+.console-head h1 { font: 400 clamp(1.75rem, 4vw, 2.75rem)/1.05 var(--font-display); letter-spacing: -0.035em; color: var(--ink); margin: 0; }
+.console-head p { margin: .35rem 0 0; font: 400 .875rem var(--font-mono); color: var(--ink-muted); }
+.console-meta { display: flex; gap: 1.25rem; flex-wrap: wrap; font: 400 .75rem var(--font-mono); color: var(--ink-muted); }
+.live-dot.is-live { color: var(--green); }
+.map-wrap { position: relative; background: var(--cream); border: 1px solid var(--border-primary); border-radius: 16px; padding: clamp(.75rem, 2vw, 1.5rem); }
+.map { width: 100%; height: auto; display: block; }
+.flows path { fill: none; stroke: var(--terracotta); stroke-width: 1; opacity: .45; stroke-dasharray: 5 9; animation: flow 2.4s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -28; } }
+.zone-label { font: 500 11px var(--font-mono); letter-spacing: .16em; fill: var(--ink-muted); }
+.tile { cursor: pointer; }
+.tile-top { fill: var(--paper); stroke: var(--border-primary); stroke-width: 1; transition: fill .25s ease, stroke .25s ease; }
+.tile-left, .tile-right { fill: var(--cream); stroke: var(--border-primary); stroke-width: 1; transition: fill .25s ease; }
+.tile-pulse { fill: var(--fg-muted); transition: fill .25s ease; }
+.tile-label { font: 400 10px var(--font-body); fill: var(--fg-secondary); }
+.tile[data-status='ok'] .tile-pulse { fill: var(--green); animation: tile-pulse 2.6s ease-out infinite; }
+.tile[data-status='warn'] .tile-pulse { fill: var(--amber); }
+.tile[data-status='bad'] .tile-pulse { fill: var(--danger); }
+.tile:hover .tile-top { fill: var(--hover-tint); stroke: var(--terracotta); }
+@keyframes tile-pulse { 0% { r: 4; opacity: .9; } 70% { r: 11; opacity: 0; } 100% { r: 4; opacity: .9; } }
+.map-legend { display: flex; flex-wrap: wrap; gap: 1.1rem; font: 400 .7rem var(--font-mono); color: var(--ink-muted); margin-top: .75rem; }
+.map-legend span::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: .4rem; background: var(--fg-muted); }
+.map-legend .ok::before { background: var(--green); } .map-legend .warn::before { background: var(--amber); } .map-legend .bad::before { background: var(--danger); }
+.converse { background: var(--paper); border: 1px solid var(--border-primary); border-radius: 16px; padding: 1rem 1.25rem; display: grid; gap: .75rem; }
+.chat-log { max-height: 220px; overflow-y: auto; display: grid; gap: .5rem; align-content: start; }
+.chat-msg { font: 400 .9rem/1.5 var(--font-body); padding: .6rem .8rem; border-radius: 10px; max-width: 75ch; }
+.chat-msg.narad { background: var(--cream); color: var(--ink); }
+.chat-msg.you { background: var(--accent-soft); color: var(--ink); margin-left: auto; }
+.chat-form { display: flex; gap: .6rem; }
+.chat-form input { flex: 1; min-width: 0; padding: .8rem 1rem; border: 1px solid var(--border-primary); border-radius: 10px; background: var(--paper); color: var(--ink); font: 400 .95rem var(--font-body); }
+.chat-form input:focus-visible { outline: 2px solid var(--terracotta); outline-offset: 2px; }
+.chat-form button { padding: .8rem 1.25rem; border: 1px solid var(--terracotta); border-radius: 10px; background: var(--terracotta); color: #fff; cursor: pointer; font: 500 .9rem var(--font-body); }
+.chat-form button:active { transform: translateY(-1px); }
+@media (max-width: 768px) { .console-meta { gap: .6rem; } .chat-msg { max-width: 100%; } .chat-form button { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .flows path, .tile[data-status='ok'] .tile-pulse { animation: none; } }

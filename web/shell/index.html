@@ -3,80 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Narad</title>
+  <title>Narad — infrastructure, alive</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/shell/fonts/fonts.css">
   <link rel="stylesheet" href="/shell/styles/design-tokens.css">
   <link rel="stylesheet" href="/shell/styles/shell.css">
-  <link rel="stylesheet" href="/shell/styles/tailwind.output.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
-    }
-  }
-  </script>
 </head>
 <body>
   <div id="shell-root"></div>
-  <script>
-    // Immediate inline script to verify JS execution
-    document.getElementById('shell-root').setAttribute('data-js-executed', 'true');
-    console.log('[Inline] JavaScript executing');
-    
-    // Global error handler for module scripts
-    window.addEventListener('error', (e) => {
-      console.error('[Global Error]', e.message, e.filename, e.lineno, e.colno, e.error);
-      const root = document.getElementById('shell-root');
-      if (root && !root.hasAttribute('data-initialized')) {
-        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
-          <h2>JavaScript Error</h2>
-          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.message}\n${e.stack || ''}</pre>
-        </div>`;
-      }
-    });
-    
-    window.addEventListener('unhandledrejection', (e) => {
-      console.error('[Unhandled Rejection]', e.reason);
-      const root = document.getElementById('shell-root');
-      if (root && !root.hasAttribute('data-initialized')) {
-        root.innerHTML = `<div style="padding: 24px; color: #ef4444; font-family: monospace; text-align: center;">
-          <h2>JavaScript Error</h2>
-          <pre style="text-align: left; background: #1a1a2e; padding: 16px; border-radius: 8px; overflow: auto;">${e.reason?.stack || e.reason?.message || e.reason}</pre>
-        </div>`;
-      }
-    });
-
-    // Test importmap resolution
-    (async () => {
-      try {
-        const THREE = await import('three');
-        console.log('[ImportMap Test] THREE loaded:', !!THREE.WebGLRenderer);
-      } catch (e) {
-        console.error('[ImportMap Test] THREE import failed:', e);
-      }
-    })();
-  </script>
   <script type="module" src="/shell/main.js"></script>
-  <script>
-    // Immediate check - module scripts are deferred, so this runs before module executes
-    console.log('[Debug] Pre-module check - shell-root exists:', !!document.getElementById('shell-root'));
-    
-    // Check if module executed after a short delay
-    setTimeout(() => {
-      const root = document.getElementById('shell-root');
-      if (root) {
-        const hasModuleStart = root.hasAttribute('data-module-start');
-        const hasModuleEnd = root.hasAttribute('data-module-end');
-        const result = hasModuleStart ? 'start' : (hasModuleEnd ? 'end' : 'none');
-        root.setAttribute('data-module-exec-check', result);
-        document.body.setAttribute('data-module-exec-result', result);
-        console.log('[Debug] Module exec check:', result);
-      } else {
-        document.body.setAttribute('data-module-exec-result', 'no-root');
-      }
-    }, 100);
-  </script>
 </body>
 </html>
