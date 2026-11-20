@@ -218,6 +218,10 @@ class Narad:
     
     async def shutdown(self):
         """Graceful shutdown."""
+        if getattr(self, "_shutting_down", False):
+            logger.info("Shutdown already in progress")
+            return
+        self._shutting_down = True
         logger.info("Shutting down Narad...")
         self.running = False
         
