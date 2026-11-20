@@ -280,6 +280,9 @@ def main():
         pass
     finally:
         loop.run_until_complete(narad.shutdown())
+        # Give background DB operations time to flush
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(asyncio.sleep(0.5))
         loop.close()
 
 
