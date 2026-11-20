@@ -1,16 +1,20 @@
-"""GitHub Projects v2 adapter for narad - raw GraphQL via httpx, no SDK.
+"""GitHub Projects adapter for narad - calls mcp-hub's GitHub tools over HTTP.
 
-GitHub Projects adapter for narad. GitHub Project #4 is the single
-source of truth for tasks. Credentials are the same GitHub token mcp-hub uses
-(GITHUB_TOKEN in .env), so narad and the hub share one project view.
+Keeps the original public API (fetch_open_tasks, create_task, set_status,
+status_matches, canonical_status) but delegates GitHub access to mcp-hub,
+so narad holds no GitHub credential of its own (narad #31).
 
-Public API kept identical so orchestrator/commands/merger/webui/api callers
-need no changes.
+Endpoint: `NARAD_HUB_URL` (default http://172.19.0.1:3000/mcp/ — host gateway
+on narad-network). mcp-hub binds 0.0.0.0:3000; UFW allows only the narad subnet.
 """
 
-import httpx
+import json
+import os
+import urllib.request
 
-import daemon.config as cfg
+from daemon.config import GITHUB_DEFAULT_REPO  # noqa: F401
+
+HUB_URL = os.environ.get("NARAD_HUB_URL", "http://172.19.0.1:3000/mcp/")
 
 CANONICAL_STATUS = {
     "backlog": "Backlog",
@@ -20,17 +24,6 @@ CANONICAL_STATUS = {
     "active": "In Progress",
     "done": "Done",
     "won'tdo": "Won't Do",
-}
-
-GH_OPTION_ID = {
-    "Backlog": "41191ae2",
-    "Todo": "f75ad846",
-    "In Progress": "47fc9ee4",
-    "Done": "98236657",
-}
-STATUS_TO_GH = {
-    "Backlog": "Backlog", "To Do": "Todo", "Todo": "Todo",
-    "In Progress": "In Progress", "Active": "In Progress", "Done": "Done",
 }
 
 
@@ -43,106 +36,67 @@ def canonical_status(raw: str) -> str:
     return CANONICAL_STATUS.get(_squash(name), name)
 
 
-def _headers() -> dict:
-    return {"Authorization": f"Bearer {cfg.GITHUB_TOKEN}",
-            "Content-Type": "application/json",
-            "Accept": "application/vnd.github+json"}
+def _call_hub(tool: str, arguments: dict, timeout: float = 10.0) -> dict:
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": tool, "arguments": arguments}}).encode()
+    req = urllib.request.Request(HUB_URL, data=body, headers={
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode()
+    except Exception as e:
+        raise RuntimeError(f"mcp-hub unreachable ({HUB_URL}): {e}") from e
+    line = next((ln[5:].strip() for ln in text.splitlines() if ln.startswith("data: ")), None)
+    if not line:
+        raise RuntimeError(f"mcp-hub bad response: {text[:200]}")
+    envelope = json.loads(line)
+    if "error" in envelope:
+        raise RuntimeError(f"mcp-hub error: {envelope['error']}")
+    result = envelope["result"]
+    if result.get("isError"):
+        raise RuntimeError(f"mcp-hub tool {tool} failed: {result.get('content')}")
+    payload = result["content"][0]["text"]
+    try:
+        return json.loads(payload)
+    except (ValueError, TypeError):
+        return {"text": payload}
 
 
-async def _gql(client: httpx.AsyncClient, query: str, variables: dict) -> dict:
-    r = await client.post("https://api.github.com/graphql", headers=_headers(),
-                          json={"query": query, "variables": variables})
-    r.raise_for_status()
-    data = r.json()
-    if "errors" in data:
-        raise RuntimeError(f"github graphql: {str(data['errors'])[:300]}")
-    return data["data"]
+async def fetch_open_tasks(client=None) -> list[dict]:
+    data = _call_hub("github_list_tasks", {"limit": 100})
+    if not data.get("ok"):
+        raise RuntimeError(f"github_list_tasks failed: {str(data)[:200]}")
+    repos = {"sampada", "vishwakarma", "vayalabs", "acharylab-infrastructure",
+             "prayog", "chitragupta", "baldie", "sadhan", "bepara", "bepara-api",
+             "darpan", "fno", "karma", "mcp-hub", "narad", "nisha"}
+    tasks = []
+    for item in data.get("results", []):
+        labels = item.get("labels") or []
+        repo = next((l for l in labels if l in repos), labels[0] if labels else "")
+        tasks.append({
+            "id": item["id"],
+            "number": item.get("number"),
+            "title": item.get("title", ""),
+            "status": canonical_status(item.get("status", "Backlog")),
+            "desc": item.get("body") or "",
+            "repo": repo,
+            "labels": ",".join(labels),
+        })
+    return tasks
 
 
-def _to_task(item: dict) -> dict | None:
-    c = item.get("content") or {}
-    if not c.get("number"):
-        return None
-    status = "Backlog"
-    for fv in item.get("fieldValues", {}).get("nodes", []):
-        f = fv.get("field") or {}
-        if f.get("name") == "Status":
-            status = canonical_status(fv.get("name", "Backlog"))
-            break
-    labels = [l["name"] for l in c.get("labels", {}).get("nodes", [])]
-    return {
-        "id": item["id"],                     # project item id PVTI_...
-        "issue_node_id": c.get("id", ""),
-        "number": c["number"],
-        "title": c.get("title", ""),
-        "status": status,
-        "desc": c.get("body") or "",
-        "repo": (c.get("repository") or {}).get("name", ""),
-        "labels": ",".join(labels),
-    }
+async def create_task(client=None, title=None, desc="", status="Backlog", **kwargs) -> dict:
+    title = title or kwargs.get("title", "")
+    result = _call_hub("github_create_task", {
+        "title": title[:200], "description": desc[:2000], "status": "Backlog",
+        "repo": GITHUB_DEFAULT_REPO, "labels": [GITHUB_DEFAULT_REPO, "backlog"]})
+    issue = result.get("issue") or {}
+    return {"id": issue.get("node_id", ""), "number": issue.get("number"), "title": title}
 
 
-async def fetch_open_tasks(client: httpx.AsyncClient) -> list[dict]:
-    query = """
-    query($login: String!, $number: Int!, $limit: Int!) {
-      user(login: $login) { projectV2(number: $number) { items(first: $limit) {
-        nodes {
-          id
-          content { ... on Issue {
-            id number title body state
-            repository { name }
-            labels(first: 10) { nodes { name } }
-          } }
-          fieldValues(first: 20) { nodes {
-            ... on ProjectV2ItemFieldSingleSelectValue {
-              field { ... on ProjectV2SingleSelectField { name } }
-              name
-            }
-          } }
-        }
-      } } }
-    }
-    """
-    data = await _gql(client, query, {"login": cfg.GITHUB_ORG,
-                                      "number": cfg.GITHUB_PROJECT_NUMBER,
-                                      "limit": 100})
-    items = data["user"]["projectV2"]["items"]["nodes"]
-    return [t for t in (_to_task(i) for i in items) if t]
-
-
-async def create_task(client: httpx.AsyncClient, title: str, desc: str = "",
-                      status: str = "Backlog") -> dict:
-    r = await client.post(
-        f"https://api.github.com/repos/{cfg.GITHUB_ORG}/{cfg.GITHUB_DEFAULT_REPO}/issues",
-        headers=_headers(),
-        json={"title": title[:200], "body": desc[:2000],
-              "labels": [cfg.GITHUB_DEFAULT_REPO, "backlog"]})
-    if r.status_code >= 400:
-        raise RuntimeError(f"github create_task: {r.status_code} {r.text[:300]}")
-    issue = r.json()
-    await _gql(client, """
-      mutation($p: ID!, $c: ID!) {
-        addProjectV2ItemById(input: {projectId: $p, contentId: $c}) { item { id } }
-      }
-    """, {"p": cfg.GITHUB_PROJECT_ID, "c": issue["node_id"]})
-    return {"id": issue["node_id"], "number": issue["number"], "title": title}
-
-
-async def set_status(client: httpx.AsyncClient, item_id: str, status: str) -> None:
-    name = canonical_status(status)
-    gh = STATUS_TO_GH.get(name, name)
-    oid = GH_OPTION_ID.get(gh)
-    if not oid:
-        raise RuntimeError(f"github set_status: unknown status {status!r}")
-    await _gql(client, """
-      mutation($p: ID!, $i: ID!, $f: ID!, $o: String!) {
-        updateProjectV2ItemFieldValue(input: {
-          projectId: $p, itemId: $i, fieldId: $f,
-          value: {singleSelectOptionId: $o}
-        }) { projectV2Item { id } }
-      }
-    """, {"p": cfg.GITHUB_PROJECT_ID, "i": item_id,
-          "f": cfg.GITHUB_STATUS_FIELD_ID, "o": oid})
+async def set_status(client=None, item_id=None, status="Backlog", **kwargs) -> None:
+    item_id = item_id or kwargs.get("item_id", "")
+    _call_hub("github_update_task_status", {"item_id": item_id, "status": canonical_status(status)})
 
 
 def status_matches(want: list[str], have: str) -> bool:
