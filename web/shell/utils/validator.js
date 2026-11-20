@@ -86,3 +86,17 @@ export const validator = new CompositionValidator();
 export function validateComposition(manifest) {
   return validator.validate(manifest).valid;
 }
+
+// U-3 fixed primitive set (narad #30). Anything outside this set fails closed.
+export const PRIMITIVES = Object.freeze(['panel', 'chart', 'terminal', 'iframe']);
+
+export function validateComposition(manifest) {
+  const v = new CompositionValidator();
+  const base = v.validate(manifest);
+  const errors = [...(base.errors || [])];
+  const comps = manifest?.components || [];
+  for (const c of comps) {
+    if (!PRIMITIVES.includes(c.type)) errors.push(`unknown primitive: ${String(c.type)}`);
+  }
+  return { valid: errors.length === 0, errors };
+}
