@@ -8,10 +8,10 @@
 import { api } from '../utils/api.js';
 
 const STATUS_COLORS = {
-  ok: { bg: 'var(--success-soft)', fg: 'var(--accent-success)', border: 'var(--success-border)', label: 'Operational', icon: '✓' },
-  warn: { bg: 'var(--warning-soft)', fg: 'var(--accent-secondary)', border: 'var(--warning-border)', label: 'Degraded', icon: '⚠' },
-  bad: { bg: 'var(--danger-soft)', fg: 'var(--accent-danger)', border: 'var(--danger-border)', label: 'Major Outage', icon: '✕' },
-  dark: { bg: 'var(--bg-secondary)', fg: 'var(--fg-muted)', border: 'var(--border-secondary)', label: 'No Data', icon: '?' },
+  ok: { bg: 'var(--success-soft)', fg: 'var(--accent-success)', border: 'var(--success-border)', label: 'Operational', icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3.2 8.4 3.2 3.2 6.4-6.4"/></svg>' },
+  warn: { bg: 'var(--warning-soft)', fg: 'var(--accent-secondary)', border: 'var(--warning-border)', label: 'Degraded', icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 2.5 1.5 13.5h13L8 2.5Z"/><path d="M8 6.5v3.2M8 11.4h.01"/></svg>' },
+  bad: { bg: 'var(--danger-soft)', fg: 'var(--accent-danger)', border: 'var(--danger-border)', label: 'Major Outage', icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8 5.8 10.2"/></svg>' },
+  dark: { bg: 'var(--bg-secondary)', fg: 'var(--fg-muted)', border: 'var(--border-secondary)', label: 'No Data', icon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.9h.01"/></svg>' },
 };
 
 const STATIONS = ['POLL', 'PICK', 'EXECUTE', 'VERIFY', 'APPROVE', 'PUSH'];

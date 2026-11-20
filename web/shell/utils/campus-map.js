@@ -80,7 +80,7 @@ export class CampusMap {
   render() {
     this.container.innerHTML = `<div class="campus-map" role="img" aria-label="AcharyLab campus floor map">
       ${ZONES.map(z => `
-        <section class="campus-zone" style="--zone: ${z.color}">
+        <section class="campus-zone" style="--zone: ${z.color}; --i: ${ZONES.indexOf(z)}">
           <div class="campus-zone-head"><span class="campus-zone-dot"></span>${esc(z.label)}</div>
           <div class="campus-rooms">
             ${z.rooms.map((r, i) => `

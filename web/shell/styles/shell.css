@@ -1733,15 +1733,6 @@ body {
   gap: var(--space-4);
 }
 
-.status-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--status-color);
-}
 
 .status-card:hover {
   border-color: var(--status-border);
@@ -2468,7 +2459,7 @@ body {
 .notification-toast {
   pointer-events: auto; display: flex; gap: 10px; align-items: flex-start;
   padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-primary);
-  border-left: 3px solid var(--accent-primary); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  border: 1px solid var(--border-primary); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
 }
 .notification-toast--error { border-left-color: var(--accent-danger); }
 .notification-toast--success { border-left-color: var(--accent-success); }
@@ -2515,7 +2506,7 @@ body {
 }
 .campus-zone {
   background: var(--bg-card); border: 1px solid var(--border-primary);
-  border-left: 3px solid var(--zone); border-radius: var(--radius-lg);
+  border-radius: var(--radius-lg);
   padding: var(--space-4);
 }
 .campus-zone-head {
@@ -2540,3 +2531,10 @@ body {
   animation: narad-pulse 2.4s ease-out infinite;
 }
 .campus-room[data-status='dark'] .campus-room-pulse { animation: none; opacity: .5; }
+
+
+/* Staggered zone mount (transform/opacity only), reduced-motion aware */
+.campus-zone { animation: campus-enter 380ms cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+@keyframes campus-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .campus-zone { animation: none; } }
+.status-badge svg { display: block; }

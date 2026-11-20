@@ -12,8 +12,8 @@ console.log('[CampusMap] Import resolved:', typeof CampusMap);
 console.log('[StatusPage] Import resolved:', typeof StatusPage);
 
 const TABS = [
-  { id: 'status', label: 'Service Status', icon: 'activity' },
   { id: 'campus', label: 'AcharyLab Campus', icon: 'building' },
+  { id: 'status', label: 'Service Status', icon: 'activity' },
   { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
 ];
 
@@ -23,7 +23,7 @@ export class ShellApp {
     this.components = new Map();
     this.state = {
       sidebarOpen: true,
-      activeTab: 'status',
+      activeTab: 'campus',
       commandHistory: [],
       commandIndex: -1,
       reduceMotion: false,
@@ -103,7 +103,7 @@ export class ShellApp {
         </header>
 
         <main class="shell-main" id="shell-main">
-          <section id="view-floor" class="tab-panel" role="tabpanel">
+          <section id="view-campus" class="tab-panel" role="tabpanel">
             <div class="building-frame-wrap" id="tower-container">
               <div id="tower-canvas-wrapper"></div>
               <div class="tower-controls" id="tower-controls"></div>
