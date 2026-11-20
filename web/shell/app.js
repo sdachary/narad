@@ -6,9 +6,9 @@ import { NaradChat } from './components/NaradChat.js';
 import { Tabs } from './components/Tabs.js';
 import { Notifications } from './components/Notifications.js';
 import { NeedsYou } from './components/NeedsYou.js';
-import { ThreeTower } from './utils/three-tower.js';
+import { CampusMap } from './utils/campus-map.js';
 import { StatusPage } from './components/StatusPage.js';
-console.log('[ThreeTower] Import resolved:', typeof ThreeTower);
+console.log('[CampusMap] Import resolved:', typeof CampusMap);
 console.log('[StatusPage] Import resolved:', typeof StatusPage);
 
 const TABS = [
@@ -160,70 +160,19 @@ export class ShellApp {
     this.startSyncStatusPolling();
   }
 
-  initThreeTower() {
-    console.log('[ThreeTower] initThreeTower() START');
+  initCampusMap() {
     const container = document.getElementById('tower-canvas-wrapper');
-    const controlsContainer = document.getElementById('tower-controls');
-    const readout = document.getElementById('tower-readout');
-    
-    console.log('[ThreeTower] initThreeTower called, container:', container, 'ThreeTower class:', typeof ThreeTower);
-    
-    if (!container) {
-      console.error('[ThreeTower] Container not found!');
-      return;
-    }
-
-    try {
-      console.log('[ThreeTower] Creating new ThreeTower instance...');
-      this.threeTower = new ThreeTower({
-        container,
-        onFloorSelect: (floorKey) => this.onThreeTowerFloorSelect(floorKey),
-        onReadoutUpdate: (text) => {
-          const readout = document.getElementById('tower-readout');
-          if (readout) readout.textContent = text;
-        }
-      });
-      console.log('[ThreeTower] ThreeTower initialized successfully');
-    } catch (e) {
-      console.error('[ThreeTower] Initialization failed:', e, e.stack);
-    }
-
-    // Build floor control buttons
-    console.log('[ThreeTower] Building tower controls...');
-    this.buildTowerControls();
-    console.log('[ThreeTower] initThreeTower() END');
-  }
-
-  buildTowerControls() {
-    const container = document.getElementById('tower-controls');
     if (!container) return;
-
-    container.innerHTML = `
-      <div class="tower-controls-row">
-        <button class="tower-btn" data-mode="orbit" style="background:var(--accent-primary)">Orbit</button>
-        <button class="tower-btn" data-mode="top" style="background:var(--ink-secondary)">Top</button>
-        <button class="tower-btn" data-mode="pipeline" style="background:var(--amber)">Pipeline</button>
-      </div>
-      <div class="tower-controls-row">
-        <button class="tower-btn" id="underground-toggle" style="background:var(--ink-muted)">Underground: off</button>
-        <button class="tower-btn" id="pipeline-toggle" style="background:var(--terracotta)">Pipeline: on</button>
-        <button class="tower-btn" id="flow-toggle" style="background:var(--green)">Flow: off</button>
-      </div>
-      <div class="tower-readout-row" id="tower-readout">ACHARYLAB CAMPUS — Click a room to inspect</div>
-    `;
-
-    container.querySelectorAll('[data-mode]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.mode;
-        this.threeTower?.setMode(mode);
-        container.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    try {
+      this.campusMap = new CampusMap({
+        container,
+        readout: document.getElementById('tower-readout'),
+        onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
       });
-    });
-  }
-
-  onThreeTowerFloorSelect(floorKey) {
-    // Could trigger other UI updates here
-    console.log('[ThreeTower] Floor selected:', floorKey);
+      this.campusMap.initialize();
+    } catch (e) {
+      console.error('[CampusMap] init failed:', e);
+    }
   }
 
   showNotification(title, message, kind = 'info') {
@@ -259,10 +208,7 @@ export class ShellApp {
     localStorage.setItem('narad-reduce-motion', String(this.state.reduceMotion));
     this.applyReduceMotion();
     // live-update the 3D scene without recreating it
-    if (this.threeTower) {
-      this.threeTower.reduce = this.state.reduceMotion;
-      this.threeTower.applyTier(this.threeTower.curTier);
-    }
+    // 2D campus needs no motion tier; CSS respects reduce-motion.
     const label = document.getElementById('reduce-motion-label');
     if (label) label.textContent = this.state.reduceMotion ? 'On' : 'Off';
   }
@@ -433,8 +379,8 @@ export class ShellApp {
   switchTab(tabId) {
     // Dispose ThreeTower when leaving campus tab
     if (this.state.activeTab === 'campus' && tabId !== 'campus') {
-      this.threeTower?.dispose();
-      this.threeTower = null;
+      this.campusMap?.destroy();
+      this.campusMap = null;
     }
 
     this.state.activeTab = tabId;
@@ -453,8 +399,8 @@ export class ShellApp {
     });
 
     // Initialize ThreeTower when entering campus tab
-    if (tabId === 'campus' && !this.threeTower) {
-      this.initThreeTower();
+    if (tabId === 'campus' && !this.campusMap) {
+      this.initCampusMap();
     }
 
     this.emit('tabChanged', tabId);
@@ -538,8 +484,8 @@ export class ShellApp {
   off(event, handler) { this.eventTarget.removeEventListener(event, handler); }
 
   destroy() {
-    this.threeTower?.dispose();
-    this.threeTower = null;
+    this.campusMap?.destroy();
+    this.campusMap = null;
     this.components.forEach((c) => c.destroy?.());
     this.components.clear();
     this.eventBus.removeAllListeners();

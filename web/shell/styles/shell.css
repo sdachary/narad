@@ -2506,3 +2506,37 @@ body {
 .status-page { max-width: 1400px; margin: 0 auto; }
 /* Keep the campus optional: 3D canvas only initialises on its tab */
 #view-campus:not(.hidden) { min-height: 360px; }
+
+
+/* ── 2D campus floor map (replaces WebGL tower) ────────────────────── */
+.campus-map {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4); padding: var(--space-2); height: 100%; overflow-y: auto;
+}
+.campus-zone {
+  background: var(--bg-card); border: 1px solid var(--border-primary);
+  border-left: 3px solid var(--zone); border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+.campus-zone-head {
+  display: flex; align-items: center; gap: 8px; margin-bottom: var(--space-3);
+  font: 500 var(--text-xs)/1.2 var(--font-mono); letter-spacing: .08em; color: var(--fg-muted);
+}
+.campus-zone-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--zone); }
+.campus-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.campus-room {
+  position: relative; display: flex; flex-direction: column; gap: 2px; text-align: left;
+  padding: 10px 12px; min-height: 62px; border-radius: 8px;
+  background: var(--bg-secondary); border: 1px solid var(--border-secondary);
+  color: var(--fg-primary); cursor: default;
+}
+.campus-room:hover { border-color: var(--room-color, var(--border-primary)); }
+.campus-room strong { font: 500 12px/1.3 var(--font-body); }
+.campus-room small { font: 400 10px/1.2 var(--font-mono); color: var(--fg-muted); }
+.campus-room-pulse {
+  position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--room-color, var(--fg-muted));
+  box-shadow: 0 0 0 0 var(--room-color, var(--fg-muted));
+  animation: narad-pulse 2.4s ease-out infinite;
+}
+.campus-room[data-status='dark'] .campus-room-pulse { animation: none; opacity: .5; }
