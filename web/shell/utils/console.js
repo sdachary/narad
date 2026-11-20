@@ -129,6 +129,7 @@ export class Console {
     el.textContent = text;
     log.appendChild(el);
     log.scrollTop = log.scrollHeight;
+    return el;
   }
 
   async send() {
