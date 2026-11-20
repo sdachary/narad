@@ -221,9 +221,7 @@ class Narad:
         logger.info("Shutting down Narad...")
         self.running = False
         
-        if self.scheduler:
-            await self.scheduler.stop()
-
+        # Cancel agent task first
         agent = getattr(self, "_agent_task", None)
         if agent:
             agent.cancel()
@@ -235,6 +233,10 @@ class Narad:
                 await agent
             except asyncio.CancelledError:
                 pass
+        
+        # Then stop scheduler (which may finish current run)
+        if self.scheduler:
+            await self.scheduler.stop()
         
         if self.state:
             await self.state.close()
