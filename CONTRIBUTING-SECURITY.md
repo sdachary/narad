@@ -13,3 +13,14 @@ Compensating controls:
 
 When Cloudflare adds OIDC support for Pages, replace the `apiToken` input in
 `.github/workflows/preview.yml` with an OIDC exchange step.
+
+## Type safety (narad #22)
+
+`mypy` currently reports ~163 pre-existing errors across 35 daemon files, so it
+cannot be a required CI gate yet. Run it non-blocking:
+
+    .venv/bin/python -m mypy -p daemon  # report only, do not block merges
+    for f in $(find web/shell -name '*.js' -not -path '*/dist/*'); do node --check "$f"; done
+
+JS syntax IS checked in CI. Reduce mypy errors file-by-file; when the count hits
+zero, flip the CI job from report-only to required.
