@@ -222,7 +222,6 @@ const M = {
     color: LIN(0xd6b096),
     roughness: 0.85,
     metalness: 0.0,
-    subsurfaceColor: LIN(0xe8c8a0),
   }),
 
   hair: () => new THREE.MeshStandardMaterial({
@@ -1141,7 +1140,7 @@ export class ThreeTower {
           for (let u = 0; u < 12; u++) {
             const light = new THREE.Mesh(
               new THREE.BoxGeometry(2.1, 0.12, 0.06),
-              new THREE.MeshBasicMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 1 })
+              new THREE.MeshBasicMaterial({ color: 0x3b82f6, })
             );
             light.position.set(offsetX, 0.4 + u * 0.5, offsetZ + 1.82);
             light.userData = { blink: true, baseColor: 0x3b82f6, phase: u * 0.25 };
@@ -1159,7 +1158,7 @@ export class ThreeTower {
           // Drive bays
           for (let d = 0; d < 16; d++) {
             const bay = box(0.18, 0.12, 0.06,
-              new THREE.MeshBasicMaterial({ color: PALETTE.terracotta, emissive: PALETTE.terracotta, emissiveIntensity: 1 }),
+              new THREE.MeshBasicMaterial({ color: PALETTE.terracotta, }),
               offsetX - 1.5 + (d % 4) * 1.0, 0.55, offsetZ + 1.5 - Math.floor(d / 4) * 0.45);
             bay.userData = { blink: true, baseColor: PALETTE.terracotta, phase: d * 0.18 };
             g.add(bay);
@@ -1198,7 +1197,7 @@ export class ThreeTower {
           for (let p = 0; p < 48; p++) {
             const light = new THREE.Mesh(
               new THREE.BoxGeometry(0.07, 0.05, 0.03),
-              new THREE.MeshBasicMaterial({ color: 0xf97316, emissive: 0xf97316, emissiveIntensity: 1 })
+              new THREE.MeshBasicMaterial({ color: 0xf97316, })
             );
             light.position.set(offsetX - 2.3 + p * 0.095, 1.42, offsetZ + 1.52);
             light.userData = { blink: true, baseColor: 0xf97316, phase: p * 0.07 };
@@ -1215,7 +1214,7 @@ export class ThreeTower {
         case 'vault':
           box(2.5, 3, 2.5, M.steel(), offsetX, 1.5, offsetZ);
           // Tamper seal
-          box(0.3, 0.3, 0.05, new THREE.MeshBasicMaterial({ color: PALETTE.danger, emissive: PALETTE.danger, emissiveIntensity: 1 }), offsetX, 2.8, offsetZ + 1.28);
+          box(0.3, 0.3, 0.05, new THREE.MeshBasicMaterial({ color: PALETTE.danger, }), offsetX, 2.8, offsetZ + 1.28);
           break;
 
         case 'inference':
@@ -2066,8 +2065,10 @@ export class ThreeTower {
     }
 
     this.scene.traverse(o => {
-      if (o.material) {
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true);
+      if (!o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && typeof m === 'object' && typeof m.needsUpdate !== 'undefined') m.needsUpdate = true;
       }
     });
 
