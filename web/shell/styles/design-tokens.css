@@ -131,3 +131,42 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Dark mode (narad #20) — follows OS preference; warm light stays the default.
+   Only the surface/text/status tokens are remapped; component rules use these. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121713;
+    --cream: #171d18;
+    --ink: #eef2ea;
+    --ink-secondary: #b6c3b0;
+    --ink-muted: #9ca696;
+    --green: #7fb08a;
+    --green-light: #8fc49a;
+    --green-pale: #4c6e56;
+    --terracotta: #e0a17d;
+    --deep: #0b100d;
+    --border-light: #364239;
+    --focus-ring: #7fb08a;
+    --hover-tint: rgba(143, 196, 154, 0.08);
+
+    --amber: #d6a45c;
+    --danger: #e08778;
+    --offline: #8b9488;
+
+    --bg-primary: var(--paper);
+    --bg-secondary: var(--cream);
+    --bg-card: #1b221c;
+    --bg-elevated: #202921;
+    --fg-primary: var(--ink);
+    --fg-secondary: var(--ink-secondary);
+    --fg-muted: var(--ink-muted);
+
+    --border-primary: var(--border-light);
+    --border-secondary: #2b352d;
+    --success-soft: rgba(127, 176, 138, 0.12);
+    --warning-soft: rgba(214, 164, 92, 0.12);
+    --danger-soft: rgba(224, 135, 120, 0.12);
+    --info-soft: var(--hover-tint);
+  }
+}
