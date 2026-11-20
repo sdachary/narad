@@ -71,6 +71,7 @@ def test_check_immutable_core_clean():
         subprocess.run(["git", "init"], cwd=repo, capture_output=True)
         subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, capture_output=True)
         
         # Create a non-immutable file
         (repo / "README.md").write_text("# Test")
@@ -96,6 +97,7 @@ def test_check_immutable_core_violation():
         import subprocess
         subprocess.run(["git", "init"], cwd=repo, capture_output=True)
         subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, capture_output=True)
         subprocess.run(["git", "commit", "--allow-empty", "-m", "init"], cwd=repo, capture_output=True)
         
         # Create an immutable file and modify it
@@ -126,6 +128,7 @@ def test_check_immutable_core_protected_never_auto():
         import subprocess
         subprocess.run(["git", "init"], cwd=repo, capture_output=True)
         subprocess.run(["git", "config", "user.email", "test@test.com"], cwd=repo, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, capture_output=True)
         subprocess.run(["git", "commit", "--allow-empty", "-m", "init"], cwd=repo, capture_output=True)
         
         # Create a new daemon file (protected_never_auto) and commit it
