@@ -722,9 +722,9 @@ export class ThreeTower {
   async init() {
     this.createRenderer();
     if (!this.renderer) return;
-    this.createComposer();
     this.createScene();
     this.createCamera();
+    this.createComposer();
     this.createControls();
     this.createLighting();
     this.buildFloor();
@@ -2055,7 +2055,7 @@ export class ThreeTower {
     const sh = T.shadow > 0;
     this.renderer.shadowMap.enabled = sh;
     this.keyLight.castShadow = sh;
-    this.bloomPass.enabled = sh && !this.reduce;
+    if (this.bloomPass) this.bloomPass.enabled = sh && !this.reduce;
     if (sh) {
       this.keyLight.shadow.mapSize.set(T.shadow, T.shadow);
       if (this.keyLight.shadow.map) {
@@ -2184,9 +2184,9 @@ export class ThreeTower {
     this.labelManager?.update(dt);
 
     // Render
-    if (this.composer && this.bloomPass.enabled) {
+    if (this.composer && this.bloomPass?.enabled && this.camera && this.scene && this.renderer) {
       this.composer.render();
-    } else {
+    } else if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
     }
 
@@ -2228,11 +2228,11 @@ export class ThreeTower {
     this.renderer.dispose();
     this.composer?.dispose();
 
-    this.scene.traverse(obj => {
-      if (obj.geometry) obj.geometry.dispose();
+    this.scene?.traverse(obj => {
+      if (obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
       if (obj.material) {
-        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-        else obj.material.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) if (m && typeof m.dispose === 'function') m.dispose();
       }
     });
   }
