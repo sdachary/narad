@@ -2476,3 +2476,33 @@ body {
 .notif-body strong { font: 500 13px var(--font-body); color: var(--ink); }
 .notif-body span { font: 400 12px var(--font-body); color: var(--fg-secondary); overflow-wrap: anywhere; }
 .notif-x { border: 0; background: transparent; color: var(--fg-muted); cursor: pointer; font-size: 18px; line-height: 1; }
+
+
+/* ── Narad status dashboard: pulses + uptime strips ────────────────── */
+.status-pulse {
+  position: absolute; top: 14px; right: 16px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--pulse); box-shadow: 0 0 0 0 var(--pulse);
+  animation: narad-pulse 2.4s ease-out infinite;
+}
+@keyframes narad-pulse {
+  0% { box-shadow: 0 0 0 0 var(--pulse); opacity: 1; }
+  70% { box-shadow: 0 0 0 10px transparent; opacity: .8; }
+  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+}
+.uptime-bar {
+  display: flex; gap: 2px; margin-top: 14px; height: 14px;
+  border-radius: 4px; overflow: hidden;
+}
+.uptime-bar--empty { background: var(--bg-secondary); border: 1px dashed var(--border-secondary); }
+.uptime-segment {
+  flex: 1 1 0; min-width: 3px; height: 100%; background: var(--seg);
+  border-radius: 1px; opacity: .9; transition: opacity .15s ease;
+}
+.uptime-segment:hover { opacity: 1; transform: scaleY(1.15); }
+.summary-uptime .summary-value { font-size: var(--text-2xl); }
+.status-card { position: relative; }
+.status-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.status-header { position: sticky; top: 0; z-index: 2; background: var(--bg-primary); }
+.status-page { max-width: 1400px; margin: 0 auto; }
+/* Keep the campus optional: 3D canvas only initialises on its tab */
+#view-campus:not(.hidden) { min-height: 360px; }

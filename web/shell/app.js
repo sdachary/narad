@@ -12,8 +12,8 @@ console.log('[ThreeTower] Import resolved:', typeof ThreeTower);
 console.log('[StatusPage] Import resolved:', typeof StatusPage);
 
 const TABS = [
-  { id: 'campus', label: 'AcharyLab Campus', icon: 'building' },
   { id: 'status', label: 'Service Status', icon: 'activity' },
+  { id: 'campus', label: 'AcharyLab Campus', icon: 'building' },
   { id: 'needsyou', label: 'Needs You', icon: 'alert-circle' },
 ];
 
@@ -23,7 +23,7 @@ export class ShellApp {
     this.components = new Map();
     this.state = {
       sidebarOpen: true,
-      activeTab: 'campus',
+      activeTab: 'status',
       commandHistory: [],
       commandIndex: -1,
       reduceMotion: false,
@@ -156,8 +156,6 @@ export class ShellApp {
       onNotice: (title, msg, kind) => this.showNotification(title, msg, kind),
     }));
     await this.components.get('statusPage').initialize();
-
-    this.initThreeTower();
 
     this.startSyncStatusPolling();
   }

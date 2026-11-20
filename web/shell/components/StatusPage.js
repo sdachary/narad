@@ -63,6 +63,21 @@ function computeUptime(history = [], windowMs = 7 * 24 * 60 * 60 * 1000) {
   return { pct: ((ok / recent.length) * 100).toFixed(2), ok, total: recent.length };
 }
 
+// Persist a bounded health history in localStorage so uptime survives reloads.
+const HISTORY_KEY = 'narad-status-history-v1';
+const HISTORY_MAX = 1000; // ~7 days at 10-min cadence per service
+
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '{}'); } catch { return {}; }
+}
+function saveHistory(histories) {
+  try {
+    const out = {};
+    for (const [name, list] of Object.entries(histories)) out[name] = list.slice(-HISTORY_MAX);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(out));
+  } catch { /* storage best-effort */ }
+}
+
 export class StatusPage {
   constructor(options = {}) {
     this.container = options.container;
@@ -85,6 +100,13 @@ export class StatusPage {
   async initialize() {
     if (!this.container) throw new Error('Container element required');
     this.render();
+    const saved = loadHistory();
+    for (const [name, list] of Object.entries(saved)) {
+      this.state.services.set(name, {
+        endpoint: name, status: 'dark', raw: '', latency: null, at: null,
+        url: null, check: '', history: Array.isArray(list) ? list : [],
+      });
+    }
     await this.loadSnapshot();
     this.stream = api.stream({
       types: ['state', 'health', 'check_watch', 'check_watch_update'],
@@ -160,6 +182,7 @@ export class StatusPage {
       if (history.length > 100) history.length = 100;
       this.state.services.set(name, { ...data, history });
     }
+    saveHistory(Object.fromEntries([...this.state.services].map(([n, v]) => [n, v.history])));
 
     // Mark services not in this snapshot as stale (but keep them)
     for (const [name, svc] of this.state.services) {
@@ -189,6 +212,7 @@ export class StatusPage {
     if (data.at) history.unshift({ ...data, at: data.at });
     if (history.length > 100) history.length = 100;
     this.state.services.set(name, { ...data, history });
+    saveHistory(Object.fromEntries([...this.state.services].map(([n, v]) => [n, v.history])));
     this.state.lastSync = new Date();
   }
 
@@ -371,6 +395,8 @@ export class StatusPage {
 
     const total = services.length;
     const healthy = counts.ok;
+    const ups = services.map(svc => computeUptime(svc.history, this.historyWindowMs)).filter(u => u.total > 0);
+    const allUptime = ups.length ? (ups.reduce((a, u) => a + Number(u.pct), 0) / ups.length).toFixed(2) : '—';
     const issues = counts.warn + counts.bad;
 
     this.container.querySelector('#status-summary').innerHTML = `
@@ -393,6 +419,10 @@ export class StatusPage {
       <div class="summary-card summary-dark">
         <span class="summary-value" style="color: var(--fg-muted)">${counts.dark}</span>
         <span class="summary-label">No Data</span>
+      </div>
+      <div class="summary-card summary-uptime">
+        <span class="summary-value" style="color: var(--accent-success)">${allUptime}%</span>
+        <span class="summary-label">Uptime (7d)</span>
       </div>
     `;
   }
@@ -464,6 +494,19 @@ export class StatusPage {
     });
   }
 
+  renderUptimeBar(svc) {
+    // Gatus-style strip: last 60 checks, newest first; narad pulse for current state
+    const recent = svc.history.slice(0, 60).reverse();
+    if (!recent.length) return '<div class="uptime-bar uptime-bar--empty" aria-label="No uptime data yet"></div>';
+    const colors = STATUS_COLORS;
+    const bars = recent.map(h => {
+      const c = colors[h.status] || colors.dark;
+      const when = h.at ? new Date(h.at).toLocaleString() : 'unknown';
+      return `<span class="uptime-segment" style="--seg: ${c.fg}" title="${escapeHtml(h.raw || h.status)} · ${escapeHtml(when)}"></span>`;
+    }).join('');
+    return `<div class="uptime-bar" role="img" aria-label="Uptime history, ${recent.length} checks">${bars}</div>`;
+  }
+
   renderCard(svc) {
     const colors = STATUS_COLORS[svc.status];
     const uptime = computeUptime(svc.history, this.historyWindowMs);
@@ -479,6 +522,7 @@ export class StatusPage {
         style="--status-color: ${colors.fg}; --status-bg: ${colors.bg}; --status-border: ${colors.border}"
       >
         <div class="card-status-indicator" style="background: ${colors.fg}"></div>
+        <span class="status-pulse" style="--pulse: ${colors.fg}" aria-hidden="true"></span>
         <div class="card-header">
           <div class="card-title-row">
             <h4 class="card-name">${escapeHtml(svc.endpoint)}</h4>
@@ -502,6 +546,7 @@ export class StatusPage {
             <span class="metric-value">${escapeHtml(lastCheck)}</span>
           </div>
         </div>
+        ${this.renderUptimeBar(svc)}
         ${svc.url ? `<a class="card-link" href="${escapeHtml(svc.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open endpoint ↗</a>` : ''}
       </article>
     `;
