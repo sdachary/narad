@@ -112,6 +112,10 @@ class Scheduler:
     
     async def stop(self):
         """Stop the scheduler."""
+        if getattr(self, "_stopping", False):
+            logger.info("Scheduler already stopping")
+            return
+        self._stopping = True
         logger.info("Stopping scheduler")
         
         # Cancel all tasks
