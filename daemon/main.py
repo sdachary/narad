@@ -3,6 +3,8 @@ Main entry point for Narad.
 """
 import asyncio
 import logging
+import os
+import json
 import signal
 import sys
 from typing import Optional, Any
@@ -50,10 +52,26 @@ class Narad:
     async def initialize(self):
         """Initialize all components."""
         # Setup logging
+        # Structured logs: JSON by default so Loki/Promtail can parse them.
+        # Set LOG_FORMAT=text for human-readable local dev.
+        _logfmt = os.environ.get("LOG_FORMAT", "json")
+        class _JSONFormatter(logging.Formatter):
+            def format(self, record):
+                payload = {"ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
+                           "level": record.levelname, "logger": record.name,
+                           "msg": record.getMessage()}
+                if record.exc_info:
+                    payload["exc"] = self.formatException(record.exc_info)
+                return json.dumps(payload, default=str)
         logging.basicConfig(
-            level=getattr(logging, self.config.narad.log_level),
-            format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+            level=logging.INFO,
+            format="%(message)s",
+            handlers=[logging.StreamHandler()],
         )
+        if _logfmt == "json":
+            for h in logging.getLogger().handlers:
+                h.setFormatter(_JSONFormatter())
+        # Optional OTLP traces: emit minimal span records to the configured
         
         # Initialize state manager
         self.state = StateManager(self.config.narad.data_dir)
