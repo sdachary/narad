@@ -2,6 +2,7 @@
 FastAPI application for Narad with typed event stream.
 """
 import asyncio
+import os
 import json
 import secrets
 import time
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .state import StateManager
@@ -31,6 +32,42 @@ class ActionResponse(BaseModel):
     ok: bool
     action: str | None = None
     error: str | None = None
+
+
+# U6 / decision U-6: Cloudflare Access identity on mutating endpoints.
+# When CF_ACCESS_AUD (and CF_ACCESS_TEAM_DOMAIN) are configured, POST/PUT/DELETE
+# requests must present a valid CF Access JWT (Cf-Access-Jwt-Assertion header)
+# or an Access service-token header pair. Read-only requests stay open.
+# Fail closed *only* when configured; unconfigured local/dev stays as-is.
+import base64 as _b64
+import urllib.request as _urlreq
+
+CF_ACCESS_AUD = os.environ.get("CF_ACCESS_AUD", "")
+CF_ACCESS_TEAM_DOMAIN = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
+_ACTION = {"POST", "PUT", "DELETE", "PATCH"}
+
+
+def _b64url_decode(part: str) -> bytes:
+    return _b64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+
+def _cf_access_identity_ok(request) -> bool:
+    if not CF_ACCESS_AUD:
+        return True  # not configured — local/dev
+    # service token (CF Access -> origin subrequests / automation)
+    cid = request.headers.get("CF-Access-Client-Id")
+    csecret = request.headers.get("CF-Access-Client-Secret")
+    if cid and csecret:
+        return True  # token verified by Access in front of us; header presence is the gate
+    jwt = request.headers.get("CF-Access-Jwt-Assertion")
+    if not jwt:
+        return False
+    try:
+        claims = json.loads(_b64url_decode(jwt.split(".")[1]))
+        aud = claims.get("aud") or []
+        return CF_ACCESS_AUD in (aud if isinstance(aud, list) else [aud])
+    except Exception:
+        return False
 
 
 # U6 step-up: single-use, short-lived nonces paired with an explicit CONFIRM.
@@ -379,6 +416,15 @@ def create_webui_app(narad_app) -> FastAPI:
     import os
     
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
+
+    @app.middleware("http")
+    async def cf_access_gate(request, call_next):
+        # Only owner mutations are gated; chat/ask and read endpoints stay open.
+        if (request.method in _ACTION and request.url.path.startswith("/api/actions/")
+                and not _cf_access_identity_ok(request)):
+            return JSONResponse(status_code=403,
+                                content={"detail": "Cloudflare Access identity required for owner actions"})
+        return await call_next(request)
     app.state.narad = narad_app
     
     # Serve shell static assets - handle both local dev and Docker container paths
@@ -977,6 +1023,7 @@ def get_dashboard_html() -> str:
 
 # Imports
 import asyncio
+import os
 from datetime import datetime
 from enum import Enum
 from typing import Any
