@@ -11,28 +11,18 @@ Orchestrates the full proposal lifecycle:
 
 import asyncio
 import json
-import os
 import subprocess
-import time
 from pathlib import Path
-from typing import Any
 
 import daemon.config as cfg
 import daemon.telegram as tg
-from daemon import db, gitops, merger, notion
+from daemon import db, notion
 from daemon.proposal_generator import (
     generate_proposals,
     PRIORITY_CRITICAL,
     PRIORITY_HIGH,
     PRIORITY_MEDIUM,
     PRIORITY_LOW,
-    KIND_BUGFIX,
-    KIND_FEATURE,
-    KIND_REFACTOR,
-    KIND_DOCS,
-    KIND_PERF,
-    KIND_SECURITY,
-    KIND_CHORE,
 )
 
 

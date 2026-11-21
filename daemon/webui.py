@@ -6,7 +6,7 @@ import json
 import hashlib
 import logging
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -679,4 +679,4 @@ def start_webui(conn, state) -> None:
         server = uvicorn.Server(config)
         loop.run_until_complete(server.serve())
 
-    thread = threading.Thread(target=run_server, daemon=True)
+    threading.Thread(target=run_server, daemon=True)

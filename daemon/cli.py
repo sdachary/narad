@@ -6,14 +6,10 @@ import click
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
-from rich.text import Text
 
 from daemon.state import StateManager
-from daemon.plugins import plugin_registry
-from daemon.plugins.github import GitHubPlugin, GitLabPlugin
 from daemon.ai.rules import RulesEngine
 from daemon.ai.ollama import OllamaClient
-from daemon.alerts import AlertEngine, TelegramNotifier
 
 
 console = Console()

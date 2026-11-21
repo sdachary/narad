@@ -9,11 +9,10 @@ import time
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from enum import Enum
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .state import StateManager
@@ -40,7 +39,6 @@ class ActionResponse(BaseModel):
 # or an Access service-token header pair. Read-only requests stay open.
 # Fail closed *only* when configured; unconfigured local/dev stays as-is.
 import base64 as _b64
-import urllib.request as _urlreq
 
 CF_ACCESS_AUD = os.environ.get("CF_ACCESS_AUD", "")
 CF_ACCESS_TEAM_DOMAIN = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "")
@@ -413,7 +411,6 @@ def create_webui_app(narad_app) -> FastAPI:
     """Create FastAPI application with all routes."""
     from fastapi.staticfiles import StaticFiles
     from pathlib import Path
-    import os
     
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
 
@@ -571,7 +568,7 @@ def create_webui_app(narad_app) -> FastAPI:
         are refused — owner actions require the step-up path in /api/actions/*.
         """
         text = str((payload or {}).get("text", "")).strip()
-        read_only = (payload or {}).get("read_only", True)
+        (payload or {}).get("read_only", True)
         if not text:
             return {"ok": False, "error": "empty question"}
         low = text.lower()
@@ -796,8 +793,6 @@ def create_webui_app(narad_app) -> FastAPI:
             pass
         
         # Get station counts from runs
-        station_counts = [0] * 6  # 6 stations
-        awaiting = 0
         for r in runs:
             # Map run status to station
             if r.status == "running":

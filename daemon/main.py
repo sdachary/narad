@@ -6,22 +6,13 @@ import logging
 import os
 import json
 import signal
-import sys
 from typing import Optional, Any
 
 from .config import load_config
 from . import config as cfg
 from .state import StateManager
 from .scheduler import Scheduler
-from .api import create_webui_app as create_app
 from .plugins import plugin_registry
-from .plugins.github import GitHubPlugin, GitLabPlugin
-from .plugins.k8s import K8sPlugin
-from .plugins.secrets import SecretsPlugin
-from .plugins.certs import CertsPlugin
-from .plugins.system import SystemPlugin
-from .plugins.logs import LogsPlugin
-from .plugins.health import HealthPlugin
 from .ai import RulesEngine, CloudAIClient, CloudProvider
 from .alerts import AlertEngine, TelegramNotifier
 from .api import create_webui_app
@@ -142,13 +133,6 @@ class Narad:
     
     async def _initialize_plugins(self):
         """Initialize all enabled plugins."""
-        from .plugins.github import GitHubPlugin, GitLabPlugin
-        from .plugins.k8s import K8sPlugin
-        from .plugins.secrets import SecretsPlugin
-        from .plugins.certs import CertsPlugin
-        from .plugins.system import SystemPlugin
-        from .plugins.logs import LogsPlugin
-        from .plugins.health import HealthPlugin
         
         # Plugin classes are discovered automatically by daemon.plugins (narad #12).
         

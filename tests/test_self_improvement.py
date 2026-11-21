@@ -9,7 +9,6 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-import subprocess
 import tempfile
 import sqlite3
 
@@ -314,7 +313,6 @@ def test_opencode_prompt_building():
     """Test that opencode prompt builds correctly."""
     import tempfile
     import os
-    import sys
     
     # Set up a temp database path
     with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:

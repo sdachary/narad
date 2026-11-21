@@ -7,7 +7,6 @@ narad_create_card) - both call this same function so the rules cannot drift.
 """
 import re
 
-import daemon.config as cfg
 import daemon.executor as executor
 
 GOAL_MIN = 8

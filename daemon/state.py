@@ -2,11 +2,10 @@
 State manager for Narad.
 Uses SQLite for structured data (runs, state, config) and JSONL for event logs.
 """
-import asyncio
 import json
 import aiosqlite
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, AsyncGenerator
@@ -334,7 +333,7 @@ class StateManager:
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[aiosqlite.Connection, None]:
         """Context manager for database transactions."""
-        async with self._db.execute("BEGIN") as cursor:
+        async with self._db.execute("BEGIN"):
             try:
                 yield self._db
                 await self._db.commit()
@@ -345,15 +344,14 @@ class StateManager:
 
 # Imports
 import aiosqlite
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, AsyncGenerator
 import logging
 import json
-import asyncio
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, AsyncGenerator
 from datetime import datetime, timedelta
 from pathlib import Path

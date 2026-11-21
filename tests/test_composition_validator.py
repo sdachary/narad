@@ -12,8 +12,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 # We can't easily test the JS validator from Python, so we test the Python equivalent
 # This test validates the validation logic by checking the JS file exists and has expected exports
 
-import subprocess
-import json
 
 def test_validator_file_exists():
     """Test that validator.js exists"""

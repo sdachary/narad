@@ -12,7 +12,6 @@ from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 try:
     from kubernetes import client, config
-    from kubernetes.client.rest import ApiException
     K8S_AVAILABLE = True
 except ImportError:
     K8S_AVAILABLE = False
