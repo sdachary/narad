@@ -731,4 +731,4 @@ export class ShellApp {
     this.components.clear();
     this.initialized = false;
   }
-}
+}// Trigger Cloudflare Pages deployment
