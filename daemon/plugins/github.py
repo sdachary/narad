@@ -1,6 +1,8 @@
 """
 GitHub/GitLab CI/CD Plugin for Narad.
 Monitors deployment status from GitHub Actions and GitLab CI/CD.
+
+Enhanced with AcharyLab Project Tracker (Project #4) support.
 """
 from datetime import datetime, timedelta
 from typing import Any
@@ -22,6 +24,7 @@ class GitHubPlugin(BasePlugin):
         self.token = config.get("token") or config.get("github_token")
         self.repos = config.get("repos", [])
         self.poll_interval = config.get("poll_interval", 60)
+        self.project_number = config.get("project_number", 4)  # AcharyLab Project Tracker
         self._client: httpx.AsyncClient | None = None
     
     async def _get_client(self, token: str | None = None) -> httpx.AsyncClient:
@@ -153,6 +156,48 @@ class GitHubPlugin(BasePlugin):
             "action_required": CheckStatus.ERROR,
         }
         return mapping.get(conclusion, CheckStatus.UNKNOWN)
+    
+    async def check_project_tasks(self, context: RunContext) -> list[CheckResult]:
+        """Check AcharyLab Project Tracker (Project #4) for task updates.
+        
+        This method uses the github_tasks module to fetch tasks from the project.
+        """
+        try:
+            from daemon import github_tasks as tasks
+            
+            project_tasks = await tasks.fetch_project_tasks(self.project_number)
+            
+            results = []
+            for task in project_tasks:
+                # Check for status changes or new tasks
+                status = CheckStatus.OK if task.get("status") == "Done" else CheckStatus.WARNING
+                
+                results.append(CheckResult(
+                    plugin=self.name,
+                    check=f"project:{self.project_number}:task:{task.get('id')}",
+                    status=status,
+                    message=f"Task: {task.get('title')} [{task.get('status')}]",
+                    details={
+                        "project_number": self.project_number,
+                        "task_id": task.get("id"),
+                        "task_number": task.get("number"),
+                        "title": task.get("title"),
+                        "status": task.get("status"),
+                        "repo": task.get("repo"),
+                        "labels": task.get("labels"),
+                    },
+                    run_id=context.run_id,
+                ))
+            
+            return results
+        except Exception as e:
+            return [CheckResult(
+                plugin=self.name,
+                check=f"project:{self.project_number}",
+                status=CheckStatus.ERROR,
+                message=f"Failed to check project tasks: {e!s}",
+                run_id=context.run_id,
+            )]
 
 
 class GitLabPlugin(BasePlugin):
@@ -295,3 +340,4 @@ class GitLabPlugin(BasePlugin):
 
 
 # Import timedelta for GitHubPlugin
+from datetime import timedelta

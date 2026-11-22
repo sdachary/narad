@@ -6,6 +6,7 @@ import os
 import json
 import secrets
 import time
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from enum import Enum
@@ -31,6 +32,24 @@ class ActionResponse(BaseModel):
     ok: bool
     action: str | None = None
     error: str | None = None
+
+
+class StateChange(BaseModel):
+    """State change notification from VM health probes."""
+    source: str = Field(..., description="Source of the state change (e.g., 'vm-probe', 'health-check')")
+    component: str = Field(..., description="Component name (e.g., 'sampada', 'bepara-api')")
+    previous_state: str = Field(..., description="Previous state (e.g., 'healthy', 'unhealthy', 'unknown')")
+    current_state: str = Field(..., description="Current state (e.g., 'healthy', 'unhealthy', 'unknown')")
+    timestamp: str = Field(..., description="ISO 8601 timestamp of the state change")
+    details: dict | None = Field(default=None, description="Additional details about the state change")
+    metadata: dict | None = Field(default=None, description="Optional metadata")
+
+
+class StateChangeResponse(BaseModel):
+    """Response for state change notification."""
+    ok: bool
+    notification_id: str | None = None
+    message: str = "State change recorded"""
 
 
 # U6 / decision U-6: Cloudflare Access identity on mutating endpoints.
@@ -1002,6 +1021,105 @@ def create_webui_app(narad_app) -> FastAPI:
         )
         await event_stream.publish(event)
         return {"ok": True}
+
+    @app.post("/api/v1/notifications/state-change", response_model=StateChangeResponse)
+    async def api_state_change(payload: StateChange):
+        """Receive state change reports from VM health probes.
+        
+        This endpoint receives state change notifications from external health probes
+        running on VMs. It stores the state change in D1 database and creates a
+        notification for the dashboard.
+        """
+        from .db import open_db
+        import uuid
+        import json
+        
+        try:
+            conn = open_db()
+            
+            # Create state_changes table if not exists
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS state_changes (
+                    id TEXT PRIMARY KEY,
+                    source TEXT NOT NULL,
+                    component TEXT NOT NULL,
+                    previous_state TEXT NOT NULL,
+                    current_state TEXT NOT NULL,
+                    timestamp TEXT NOT NULL,
+                    details TEXT,
+                    metadata TEXT,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_state_changes_component ON state_changes(component)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_state_changes_timestamp ON state_changes(timestamp)")
+            
+            # Store state change in database
+            notification_id = str(uuid.uuid4())[:8]
+            conn.execute("""
+                INSERT INTO state_changes (id, source, component, previous_state, current_state, timestamp, details, metadata, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                notification_id,
+                payload.source,
+                payload.component,
+                payload.previous_state,
+                payload.current_state,
+                payload.timestamp,
+                json.dumps(payload.details) if payload.details else None,
+                json.dumps(payload.metadata) if payload.metadata else None,
+                datetime.now(UTC).isoformat()
+            ))
+            conn.commit()
+            
+            # Create notification event for real-time updates
+            event_stream = get_event_stream()
+            if event_stream:
+                event = StreamEvent(
+                    type=EventType.HEALTH,
+                    payload={
+                        "component": payload.component,
+                        "status": payload.current_state,
+                        "details": {
+                            "source": payload.source,
+                            "previous_state": payload.previous_state,
+                            "current_state": payload.current_state,
+                            "timestamp": payload.timestamp,
+                            "details": payload.details,
+                            "metadata": payload.metadata
+                        }
+                    },
+                    sequence=event_stream._next_seq()
+                )
+                await event_stream.publish(event)
+            
+            # Also emit a custom state change event
+            if event_stream:
+                event = StreamEvent(
+                    type=EventType.STATE,
+                    payload={
+                        "state_change": {
+                            "id": notification_id,
+                            "source": payload.source,
+                            "component": payload.component,
+                            "previous_state": payload.previous_state,
+                            "current_state": payload.current_state,
+                            "timestamp": payload.timestamp,
+                            "details": payload.details
+                        }
+                    },
+                    sequence=event_stream._next_seq()
+                )
+                await event_stream.publish(event)
+            
+            return StateChangeResponse(
+                ok=True,
+                notification_id=notification_id,
+                message=f"State change recorded for {payload.component}: {payload.previous_state} -> {payload.current_state}"
+            )
+        except Exception as e:
+            logger.error(f"Failed to record state change: {e}")
+            raise HTTPException(500, f"Failed to record state change: {str(e)}")
 
     from fastapi.responses import RedirectResponse
 

@@ -1,9 +1,11 @@
 import asyncio
+import logging
 import os
 import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Optional, Dict, Any
 
 import daemon.config as cfg
 import daemon.telegram as tg
@@ -22,12 +24,21 @@ from daemon import (
 # Collider event stream
 from daemon.api import get_event_stream, StreamEvent, EventType
 
+# Configure logging
+logger = logging.getLogger("narad.orchestrator")
+
 WORKFLOWS = {
     "In Progress": "resume.md",
     "Active": "execute.md",
     "To Do": "plan.md",
     "Hygiene": "hygiene.md",
 }
+
+# Retry configuration
+MAX_RETRIES = 3
+RETRY_BASE_DELAY = 5  # seconds
+RETRY_MAX_DELAY = 60  # seconds
+
 
 def pick_next(pages, conn, cfg_priority, notify=None):
     """Cold-pickable cards only: a card that fails the shared validator (D6) is
@@ -65,77 +76,115 @@ def pick_next(pages, conn, cfg_priority, notify=None):
                 return page
     return None
 
+
+async def _emit_run_event(event_type: EventType, run_id: int, payload: Dict[str, Any]) -> None:
+    """Emit a Collider event for run state changes."""
+    event_stream = get_event_stream()
+    if event_stream:
+        try:
+            event = StreamEvent(
+                type=event_type,
+                run_id=run_id,
+                payload=payload,
+                sequence=event_stream._next_seq()
+            )
+            await event_stream.publish(event)
+        except Exception as e:
+            logger.warning(f"Failed to emit {event_type} event for run {run_id}: {e}")
+
+
+async def _safe_telegram_send(client, message: str, chat_id: Optional[int] = None) -> bool:
+    """Safely send a Telegram message with error handling."""
+    try:
+        await tg.send(client, message, chat_id=chat_id)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send Telegram message: {e}")
+        return False
+
+
+async def _retry_async(func, *args, max_retries: int = MAX_RETRIES, **kwargs):
+    """Retry an async function with exponential backoff."""
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            return await func(*args, **kwargs)
+        except Exception as e:
+            last_exception = e
+            if attempt < max_retries - 1:
+                delay = min(RETRY_BASE_DELAY * (2 ** attempt), RETRY_MAX_DELAY)
+                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for {func.__name__}: {e}. Retrying in {delay}s...")
+                await asyncio.sleep(delay)
+            else:
+                logger.error(f"All {max_retries} attempts failed for {func.__name__}: {e}")
+    raise last_exception
+
+
 async def act(client, conn, page):
     status = page["status"]
     run_id = db.start_run(conn, page["id"], page["title"], status, repo=None)
     
     # Emit RUN_SPAWNED event for Collider
-    event_stream = get_event_stream()
-    if event_stream:
-        event = StreamEvent(
-            type=EventType.RUN_SPAWNED,
-            run_id=run_id,
-            payload={
-                "card": page["title"],
-                "notion_id": page["id"],
-                "status": status,
-                "repo": None,
-            },
-            sequence=event_stream._next_seq()
-        )
-        await event_stream.publish(event)
+    await _emit_run_event(EventType.RUN_SPAWNED, run_id, {
+        "card": page["title"],
+        "notion_id": page["id"],
+        "status": status,
+        "repo": None,
+    })
     
-    await tg.send(client, f"pick up [{status}]: {page["title"]} (run {run_id})")
+    await _safe_telegram_send(client, f"pick up [{status}]: {page['title']} (run {run_id})")
+    
     try:
         if status == "Hygiene":
             await hygiene_run(client, conn, page)
             return
         if tasks.status_matches(["to do"], status):
-            plan = await executor.run(_build_prompt(status, page), model=cfg.CFG["model_scout"])
-            await tg.send(client, f"plan for To Do: {page["title"]}\n\n{plan[:3000]}")
+            plan = await _retry_async(
+                executor.run, 
+                _build_prompt(status, page), 
+                model=cfg.CFG["model_scout"]
+            )
+            await _safe_telegram_send(client, f"plan for To Do: {page['title']}\n\n{plan[:3000]}")
             db.finish_run(conn, run_id, "planned", plan[:800])
             
             # Emit RUN_COMPLETED event for Collider (planned)
-            event_stream = get_event_stream()
-            if event_stream:
-                event = StreamEvent(
-                    type=EventType.RUN_COMPLETED,
-                    run_id=run_id,
-                    payload={
-                        "outcome": "planned",
-                        "details": plan[:800],
-                    },
-                    sequence=event_stream._next_seq()
-                )
-                await event_stream.publish(event)
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
+                "outcome": "planned",
+                "details": plan[:800],
+            })
             return
+        
         work_areas = executor.resolve_repos(page["title"], page.get("desc", ""))
         if not work_areas:
-            await tg.send(client, f"cannot start {page["title"]}: no repo link")
+            await _safe_telegram_send(client, f"cannot start {page['title']}: no repo link")
             db.finish_run(conn, run_id, "blocked:no-repo", page.get("desc", "")[:300])
             
             # Emit RUN_COMPLETED event for Collider (blocked:no-repo)
-            event_stream = get_event_stream()
-            if event_stream:
-                event = StreamEvent(
-                    type=EventType.RUN_COMPLETED,
-                    run_id=run_id,
-                    payload={
-                        "outcome": "blocked:no-repo",
-                        "details": page.get("desc", "")[:300],
-                    },
-                    sequence=event_stream._next_seq()
-                )
-                await event_stream.publish(event)
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
+                "outcome": "blocked:no-repo",
+                "details": page.get("desc", "")[:300],
+            })
             return
+        
         paths = await asyncio.get_event_loop().run_in_executor(
             None, lambda: [executor.ensure_repo(executor.repo_url(w)) for w in work_areas])
         conn.execute("UPDATE runs SET repo=? WHERE id=?", (",".join(paths), run_id))
         conn.commit()
-        out = await executor.hybrid_run(_build_prompt(status, page), cwd=paths[0])
-        verify = await executor.hybrid_run(
+        
+        out = await _retry_async(
+            executor.hybrid_run, 
+            _build_prompt(status, page), 
+            cwd=paths[0]
+        )
+        
+        verify = await _retry_async(
+            executor.hybrid_run,
             "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
-            "summarize pass/fail tersely.", model=cfg.CFG["model_scout"], cwd=paths[0])
+            "summarize pass/fail tersely.", 
+            model=cfg.CFG["model_scout"], 
+            cwd=paths[0]
+        )
+        
         verdict = merger.verdict(verify)
         info = gitops.stage_and_diff(paths[0])
         db.finish_run(conn, run_id, "ok", out[-800:])
@@ -144,33 +193,28 @@ async def act(client, conn, page):
         conn.commit()
         
         # Emit RUN_COMPLETED event for Collider (success)
-        event_stream = get_event_stream()
-        if event_stream:
-            event = StreamEvent(
-                type=EventType.RUN_COMPLETED,
-                run_id=run_id,
-                payload={
-                    "outcome": "ok",
-                    "details": out[-800:],
-                    "verdict": verdict,
-                },
-                sequence=event_stream._next_seq()
-            )
-            await event_stream.publish(event)
+        await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
+            "outcome": "ok",
+            "details": out[-800:],
+            "verdict": verdict,
+        })
+        
         if verdict != "green":
             # a red verify is never pushed and never queued - it waits for the owner
-            await tg.send(client, f"verify {verdict} for [{page['title']}] - not pushed, not queued")
+            await _safe_telegram_send(client, f"verify {verdict} for [{page['title']}] - not pushed, not queued")
             db.append_lesson(f"verify {verdict} {page['title']}", {"run_id": run_id})
             return
+        
         if info["protected"]:
             # protected path: skip the merge queue, wait for the owner's /approve
             report = selfimprove.make_review_report(run_id, page["title"], verify, paths[0])
             approval_id = db.add_approval(conn, page["id"], "complete_task", report)
-            await tg.send(client, f"protected-path change for [{page['title']}] needs approval: "
-                                  f"/approve {approval_id}")
+            await _safe_telegram_send(client, f"protected-path change for [{page['title']}] needs approval: "
+                                              f"/approve {approval_id}")
             db.append_lesson(f"protected change awaiting approval {page['title']}",
                              {"run_id": run_id})
             return
+        
         # stage M1: push to a branch, open PR. Enabling auto-merge is the
         # check-watcher's job (G4): SHA-pinned, retry-capped, dry-run aware.
         tier = gitops.tier_for(paths[0])
@@ -179,38 +223,34 @@ async def act(client, conn, page):
         done_results = donecheck.evaluate(criteria, paths[0]) if criteria else []
         done_ok = bool(criteria) and all(ok for ok, _ in done_results)
         branch = f"narad/{page['id']}"
+        
         try:
-            sha = gitops.push_branch(paths[0], branch)
-            pr = gitops.create_pr(paths[0], branch, f"narad: {page['title']} ({page['id']})")
+            sha = await _retry_async(gitops.push_branch, paths[0], branch)
+            pr = await _retry_async(gitops.create_pr, paths[0], branch, f"narad: {page['title']} ({page['id']})")
         except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
-            await tg.send(client, f"push/PR failed for {page['title']}: {e}")
+            await _safe_telegram_send(client, f"push/PR failed for {page['title']}: {e}")
             db.log_event(conn, "push_failed", str(e)[:300])
             
             # Emit RUN_COMPLETED event for Collider (push/PR failed)
-            event_stream = get_event_stream()
-            if event_stream:
-                event = StreamEvent(
-                    type=EventType.RUN_COMPLETED,
-                    run_id=run_id,
-                    payload={
-                        "outcome": "push_failed",
-                        "details": str(e)[:300],
-                    },
-                    sequence=event_stream._next_seq()
-                )
-                await event_stream.publish(event)
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
+                "outcome": "push_failed",
+                "details": str(e)[:300],
+            })
             return
+        
         db.record_push(conn, run_id, branch, sha, protected=info["protected"], diff_stats=info["stats"],
                        verify_status=verdict)
         done_str = ("no-done-criteria" if not criteria else
                     "done " + "/".join(("+" if ok else "-") for ok, _ in done_results))
+        
         # Audit trail for the push (G1 §10.9 merges table)
         db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
                               tier=tier, files=files_n, lines=lines_n,
                               done_check=f"{verdict} {done_str}", decision="pushed_pr", executor="daemon")
+        
         if tier == "A" and gitops.caps_ok(info) and done_ok:
-            await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                  f"tier {tier}, {done_str}; check-watcher will auto-merge when CI green")
+            await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
+                                              f"tier {tier}, {done_str}; check-watcher will auto-merge when CI green")
         else:
             if tier != "A":
                 why = f"tier {tier}"
@@ -221,53 +261,42 @@ async def act(client, conn, page):
                 why = "done-criteria red: " + " | ".join(fails)
             else:
                 why = "over blast-radius caps"
-            await tg.send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                  f"{why}, owner merges")
+            await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
+                                              f"{why}, owner merges")
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
+        
     except Exception as e:
+        logger.exception(f"Error in act() for run {run_id}: {e}")
         db.finish_run(conn, run_id, f"error: {e}", notes="")
         
         # Emit RUN_COMPLETED event for Collider (error)
-        event_stream = get_event_stream()
-        if event_stream:
-            event = StreamEvent(
-                type=EventType.RUN_COMPLETED,
-                run_id=run_id,
-                payload={
-                    "outcome": "error",
-                    "details": str(e)[:1500],
-                },
-                sequence=event_stream._next_seq()
-            )
-            await event_stream.publish(event)
+        await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
+            "outcome": "error",
+            "details": str(e)[:1500],
+        })
         
-        await tg.send(client, f"run {run_id} FAILED: {page["title"]}\n{str(e)[:1500]}")
+        await _safe_telegram_send(client, f"run {run_id} FAILED: {page['title']}\n{str(e)[:1500]}")
         db.log_event(conn, "error", str(e))
+
 
 async def hygiene_run(client, conn, page):
     work_dir = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
     if not work_dir.exists():
-        await tg.send(client, "Hygiene: work dir not found")
+        await _safe_telegram_send(client, "Hygiene: work dir not found")
         db.finish_run(conn, 0, "error", "work dir missing")
         
         # Emit RUN_COMPLETED event for Collider (hygiene: work dir missing)
-        event_stream = get_event_stream()
-        if event_stream:
-            event = StreamEvent(
-                type=EventType.RUN_COMPLETED,
-                run_id=0,
-                payload={
-                    "outcome": "error",
-                    "details": "work dir missing",
-                },
-                sequence=event_stream._next_seq()
-            )
-            await event_stream.publish(event)
+        await _emit_run_event(EventType.RUN_COMPLETED, 0, {
+            "outcome": "error",
+            "details": "work dir missing",
+        })
         return
+    
     now = time.time()
     sixty_days = 60 * 86400
     stale = []
     active_projects = ("narad", "sampada", "karma", "fno", "prayog", "vishwakarma", "portfolio")
+    
     for root, dirs, files in os.walk(work_dir):
         rel = str(Path(root).relative_to(work_dir))
         if rel == "." or rel.startswith(".git"):
@@ -287,6 +316,7 @@ async def hygiene_run(client, conn, page):
             if not any(p in rel for p in active_projects):
                 age_days = round((now - min(mtimes if mtimes else [os.path.getmtime(root)])) / 86400)
                 stale.append((rel, age_days))
+    
     cache = []
     for root, dirs, files in os.walk(work_dir):
         rel = str(Path(root).relative_to(work_dir))
@@ -295,6 +325,7 @@ async def hygiene_run(client, conn, page):
             is_active = any(p in rel for p in active_projects)
             if not is_active:
                 cache.append((rel, 0))
+    
     large = []
     for root, dirs, files in os.walk(work_dir):
         rel = str(Path(root).relative_to(work_dir))
@@ -311,6 +342,7 @@ async def hygiene_run(client, conn, page):
                     large.append((rel, age_days, f))
             except OSError:
                 pass
+    
     table_rows = []
     for name, age in stale:
         table_rows.append((name, age, "stale", "remove [ ]"))
@@ -318,6 +350,7 @@ async def hygiene_run(client, conn, page):
         table_rows.append((name, age, "cache", "remove [ ]"))
     for name, age, fname in large:
         table_rows.append((f"{name}/{fname}", age, "large", "remove [ ]"))
+    
     lines = ["# Narad Hygiene Audit", ""]
     lines.append("+-------------------+------------+----------+--------------+-----------+")
     lines.append("| Directory         | Age (days) | Type     | Action       | Select    |")
@@ -330,22 +363,15 @@ async def hygiene_run(client, conn, page):
     lines.append(f"Found {len(table_rows)} candidates. Reply with numbers to select, 'all' to select everything, '0' to cancel.")
     lines.append("Selection -> `narad hygiene clean`")
     summary_text = "\n".join(lines)
-    await tg.send(client, f"```{summary_text}```")
+    await _safe_telegram_send(client, f"```{summary_text}```")
     db.finish_run(conn, 0, "ok", f"hygiene audit complete: {len(table_rows)} candidates reviewed")
     
     # Emit RUN_COMPLETED event for Collider (hygiene success)
-    event_stream = get_event_stream()
-    if event_stream:
-        event = StreamEvent(
-            type=EventType.RUN_COMPLETED,
-            run_id=0,
-            payload={
-                "outcome": "ok",
-                "details": f"hygiene audit complete: {len(table_rows)} candidates reviewed",
-            },
-            sequence=event_stream._next_seq()
-        )
-        await event_stream.publish(event)
+    await _emit_run_event(EventType.RUN_COMPLETED, 0, {
+        "outcome": "ok",
+        "details": f"hygiene audit complete: {len(table_rows)} candidates reviewed",
+    })
+
 
 def _build_prompt(status, page):
     filename = WORKFLOWS.get(status, "execute.md")
@@ -361,6 +387,7 @@ def _build_prompt(status, page):
     except Exception:  # noqa: BLE001 - context is a nicety, never a blocker
         extra = ""
     return prompt + ("\n\n" + extra if extra else "")
+
 
 def _git_push(repo):
     msg = "narad: apply approved run"
@@ -391,26 +418,49 @@ def _git_push(repo):
         shas.append(f"{os.path.basename(path)}@{sha}")
     return ",".join(shas) or "unknown-sha"
 
+
 async def main_loop(client, conn, pause):
+    """Main agent loop with improved error handling and retry logic."""
+    consecutive_errors = 0
+    max_consecutive_errors = 10
+    
     while True:
         if pause["paused"]:
             await asyncio.sleep(5)
             continue
+        
         try:
-            pages = await tasks.fetch_open_tasks(client)
+            pages = await _retry_async(tasks.fetch_open_tasks, client)
             page = pick_next(pages, conn, cfg.CFG["status_priority"])
+            
             if page:
                 await act(client, conn, page)
+            
             # G4: SHA-pinned check-watcher owns auto-merge enabling (paced internally)
-            checkwatch.tick(conn, lambda msg: asyncio.create_task(tg.send(client, msg)))
+            checkwatch.tick(conn, lambda msg: asyncio.create_task(_safe_telegram_send(client, msg)))
+            
             # G6: needs-you auto-drop + daily ping
             import daemon.needsyou as ny
             ny.auto_drop_tier_b()
-            await ny.send_daily_ping(client)
+            await _retry_async(ny.send_daily_ping, client)
+            
+            # Reset consecutive error counter on success
+            consecutive_errors = 0
+            
+        except asyncio.CancelledError:
+            logger.info("Main loop cancelled")
+            raise
         except Exception as e:
-            import logging as log
-            log.exception("main loop error")
+            consecutive_errors += 1
+            logger.exception(f"Main loop error (consecutive: {consecutive_errors}): {e}")
             db.log_event(conn, "loop_error", str(e))
+            
+            if consecutive_errors >= max_consecutive_errors:
+                logger.critical(f"Too many consecutive errors ({consecutive_errors}), pausing agent loop")
+                await _safe_telegram_send(client, f"narad agent loop paused due to {consecutive_errors} consecutive errors")
+                pause["paused"] = True
+                consecutive_errors = 0
+        
         await asyncio.sleep(cfg.POLL_SECONDS)
 
 
@@ -418,68 +468,80 @@ async def telegram_loop(client, conn, pause):
     """Commands: /status /pause /resume /approve <id> /reject <id>."""
     offset = 0
     while True:
-        updates, offset = await tg.poll_updates(client, offset)
-        for u in updates:
-            command = u["text"].strip().lower()
-            if command == "/status":
-                ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
-                await tg.send(client, f"narad alive. paused={pause['paused']}. completed={ours}",
-                              chat_id=u["chat"])
-            elif command == "/pause":
-                pause["paused"] = True
-                await tg.send(client, "paused - no new task pickup", chat_id=u["chat"])
-            elif command == "/resume":
-                pause["paused"] = False
-                await tg.send(client, "resumed", chat_id=u["chat"])
-            elif command.startswith("/approve "):
-                await resolve(client, conn, command.split()[1], u["chat"], "approved")
-            elif command.startswith("/reject "):
-                await resolve(client, conn, command.split()[1], u["chat"], "rejected")
-            elif command.startswith(("/agree ", "/disagree ")):
-                # G5 dry-run qualification mark
-                from daemon import dryrun
-                sha, agree = command.split()[1], command.startswith("/agree")
-                res = dryrun.record_for_sha(conn, sha, agree)
-                if res is None:
-                    await tg.send(client, f"no dry-run merge recorded for {sha}", chat_id=u["chat"])
-                elif res[1] is False:
-                    await tg.send(client, f"{sha} already marked", chat_id=u["chat"])
-                else:
-                    repo = res[0]
-                    agree_n, n = dryrun.agree_count(repo)
-                    await tg.send(client, f"{sha[:8]} {'agree' if agree else 'disagree'} "
-                                          f"recorded ({repo}: {agree_n}/{n} agree, "
-                                          f"live at >=9/10)", chat_id=u["chat"])
-            elif command == "/freeze":
-                import daemon.killswitch as ks
-                await ks.handle_freeze(client, conn, u["chat"])
-            elif command == "/liftfreeze":
-                import daemon.killswitch as ks
-                await ks.handle_liftfreeze(client, conn, u["chat"], command.split()[1:])
-            elif command.startswith("/revert"):
-                import daemon.killswitch as ks
-                await ks.handle_revert(client, conn, u["chat"], command.split()[1:])
-            elif command == "/needsyou":
-                import daemon.needsyou as ny
-                rows = ny.get_waiting()
-                if rows:
-                    lines = ny.format_panel_lines(rows)
-                    await tg.send(client, "\n".join(lines), chat_id=u["chat"])
-                else:
-                    await tg.send(client, "needs-you panel empty", chat_id=u["chat"])
+        try:
+            updates, offset = await _retry_async(tg.poll_updates, client, offset)
+            for u in updates:
+                command = u["text"].strip().lower()
+                chat_id = u["chat"]
+                
+                if command == "/status":
+                    ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
+                    await _safe_telegram_send(client, f"narad alive. paused={pause['paused']}. completed={ours}",
+                                              chat_id=chat_id)
+                elif command == "/pause":
+                    pause["paused"] = True
+                    await _safe_telegram_send(client, "paused - no new task pickup", chat_id=chat_id)
+                elif command == "/resume":
+                    pause["paused"] = False
+                    await _safe_telegram_send(client, "resumed", chat_id=chat_id)
+                elif command.startswith("/approve "):
+                    await resolve(client, conn, command.split()[1], chat_id, "approved")
+                elif command.startswith("/reject "):
+                    await resolve(client, conn, command.split()[1], chat_id, "rejected")
+                elif command.startswith(("/agree ", "/disagree ")):
+                    # G5 dry-run qualification mark
+                    from daemon import dryrun
+                    sha, agree = command.split()[1], command.startswith("/agree")
+                    res = dryrun.record_for_sha(conn, sha, agree)
+                    if res is None:
+                        await _safe_telegram_send(client, f"no dry-run merge recorded for {sha}", chat_id=chat_id)
+                    elif res[1] is False:
+                        await _safe_telegram_send(client, f"{sha} already marked", chat_id=chat_id)
+                    else:
+                        repo = res[0]
+                        agree_n, n = dryrun.agree_count(repo)
+                        await _safe_telegram_send(client, f"{sha[:8]} {'agree' if agree else 'disagree'} "
+                                                          f"recorded ({repo}: {agree_n}/{n} agree, "
+                                                          f"live at >=9/10)", chat_id=chat_id)
+                elif command == "/freeze":
+                    import daemon.killswitch as ks
+                    await ks.handle_freeze(client, conn, chat_id)
+                elif command == "/liftfreeze":
+                    import daemon.killswitch as ks
+                    await ks.handle_liftfreeze(client, conn, chat_id, command.split()[1:])
+                elif command.startswith("/revert"):
+                    import daemon.killswitch as ks
+                    await ks.handle_revert(client, conn, chat_id, command.split()[1:])
+                elif command == "/needsyou":
+                    import daemon.needsyou as ny
+                    rows = ny.get_waiting()
+                    if rows:
+                        lines = ny.format_panel_lines(rows)
+                        await _safe_telegram_send(client, "\n".join(lines), chat_id=chat_id)
+                    else:
+                        await _safe_telegram_send(client, "needs-you panel empty", chat_id=chat_id)
+                        
+        except asyncio.CancelledError:
+            logger.info("Telegram loop cancelled")
+            raise
+        except Exception as e:
+            logger.exception(f"Telegram loop error: {e}")
+            db.log_event(conn, "telegram_loop_error", str(e))
+        
+        await asyncio.sleep(5)  # Poll Telegram more frequently
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:
     pending = db.pending_approvals(conn)
     row = next((r for r in pending if str(r["id"]) == approval_id), None)
     if row is None:
-        await tg.send(client, f"no pending approval {approval_id}", chat_id=chat)
+        await _safe_telegram_send(client, f"no pending approval {approval_id}", chat_id=chat)
         return
     db.resolve_approval(conn, row["id"], state)
     if state == "approved":
         async with httpx.AsyncClient() as http:
-            await tasks.set_status(http, row["notion_id"], cfg.CFG["status_done"])
-    await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
+            await _retry_async(tasks.set_status, http, row["notion_id"], cfg.CFG["status_done"])
+    await _safe_telegram_send(client, f"approval {approval_id} {state}", chat_id=chat)
 
 
 async def agent_run(client, conn, pause):
@@ -497,13 +559,15 @@ async def agent_run(client, conn, pause):
         conn.execute("UPDATE runs SET finished=?, outcome='error: interrupted (daemon restart)' "
                      "WHERE finished IS NULL", (time.time(),))
         conn.commit()
-        await tg.send(client, "narad agent loop up")
+        await _safe_telegram_send(client, "narad agent loop up")
         await asyncio.gather(main_loop(client, conn, pause), telegram_loop(client, conn, pause))
+    except asyncio.CancelledError:
+        logger.info("Agent run cancelled")
+        raise
     except Exception:
-        import logging as log
-        log.exception("agent loop died")
+        logger.exception("agent loop died")
         try:
-            await tg.send(client, "narad agent loop DIED - check container logs")
+            await _safe_telegram_send(client, "narad agent loop DIED - check container logs")
         except Exception:  # noqa: BLE001
             pass
         raise

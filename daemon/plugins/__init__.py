@@ -27,6 +27,7 @@ for _mod in _pkgutil.iter_modules(__path__):
             plugin_registry.register_class(_obj)
 
 __all__ = [
+    "NishaPlugin",
     "BasePlugin",
     "CertsPlugin",
     "CheckResult",
@@ -43,3 +44,9 @@ __all__ = [
     "SystemPlugin",
     "plugin_registry",
 ]
+# Explicit registration for nisha plugin (auto-discovery has issues with module __name__)
+try:
+    from .nisha import NishaPlugin
+    plugin_registry.register_class(NishaPlugin)
+except ImportError:
+    pass

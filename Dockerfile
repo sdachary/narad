@@ -14,9 +14,26 @@ RUN curl -fsSL https://github.com/getsops/sops/releases/download/v3.8.1/sops-v3.
 
 WORKDIR /app
 
-# Install Python dependencies
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e .
+# Install Python dependencies directly
+RUN pip install --no-cache-dir \
+    fastapi>=0.109 \
+    uvicorn[standard]>=0.27 \
+    httpx>=0.27 \
+    pydantic>=2.6 \
+    pydantic-settings>=2.1 \
+    pyyaml>=6.0 \
+    sqlalchemy>=2.0 \
+    aiosqlite>=0.19 \
+    redis>=5.0 \
+    python-telegram-bot>=20.7 \
+    kubernetes>=29.0 \
+    rich>=13.7 \
+    textual>=0.52 \
+    ollama>=0.3 \
+    croniter>=2.0 \
+    python-dateutil>=2.8 \
+    psutil>=5.9 \
+    click>=8.1
 
 WORKDIR /app
 

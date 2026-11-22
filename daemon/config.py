@@ -62,6 +62,7 @@ class PluginsConfig(BaseModel):
     system: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     logs: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     health: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=30))
+    nisha: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
 
 
 class NaradConfig(BaseModel):

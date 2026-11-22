@@ -1,0 +1,3 @@
+#!/bin/bash
+# Oracle Cloud CLI wrapper
+exec oci "$@"

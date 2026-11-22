@@ -1,0 +1,734 @@
+/**
+ * Narad — Reimagined Command Center
+ * Single unified canvas, WebSocket-first, density-adaptive, keyboard-driven
+ */
+import { api } from './utils/api.js';
+import { CommandPalette } from './components/CommandPalette.js';
+import { Notifications } from './components/Notifications.js';
+import { Header } from './components/Header.js';
+import { SystemPulse } from './components/SystemPulse.js';
+import { ServiceTopology } from './components/ServiceTopology.js';
+import { ColliderPipeline } from './components/ColliderPipeline.js';
+import { ServiceGrid } from './components/ServiceGrid.js';
+import { RightDrawer } from './components/RightDrawer.js';
+import { IncidentView } from './components/IncidentView.js';
+import { NeedsYouPanel } from './components/NeedsYouPanel.js';
+import { DensitySelector } from './components/DensitySelector.js';
+
+export class ShellApp {
+  constructor() {
+    console.log('[ShellApp] Constructor called');
+    this.components = new Map();
+    this.state = {
+      sidebarOpen: true,
+      sidebarCollapsed: false,
+      drawerOpen: false,
+      drawerService: null,
+      incidentViewOpen: false,
+      incidentId: null,
+      commandPaletteOpen: false,
+      density: 'comfortable',
+      connectionState: 'connecting',
+      reduceMotion: false,
+      activeView: 'topology', // topology, list, grid
+      filters: {
+        search: '',
+        status: [],
+        team: [],
+        environment: [],
+        timeRange: '24h',
+        layout: 'force-directed'
+      }
+    };
+    this.eventTarget = new EventTarget();
+    this.initialized = false;
+    this.wsReconnectAttempts = 0;
+    this.maxReconnectAttempts = 10;
+  }
+
+  async initialize() {
+    if (this.initialized) return;
+    console.log('[Shell] initialize() called');
+    
+    this.initializeReduceMotion();
+    this.loadDensityPreference();
+    this.applyDensity();
+    this.renderShellLayout();
+    console.log('[Shell] renderShellLayout done');
+    
+    try {
+      await this.initializeComponents();
+      console.log('[Shell] initializeComponents done');
+    } catch (err) {
+      console.error('[Shell] Component initialization failed:', err);
+      this.showErrorState(err);
+      return;
+    }
+    
+    this.setupEventListeners();
+    this.startRenderLoop();
+    this.initializeWebSocket();
+    this.startSyncStatusPolling();
+    this.initialized = true;
+    this.emit('initialized');
+    console.log('[Shell] Initialized');
+    
+    const root = document.getElementById('shell-root');
+    if (root) {
+      root.setAttribute('data-initialized', 'true');
+    }
+  }
+
+  renderShellLayout() {
+    const root = document.getElementById('shell-root');
+    if (!root) return;
+    root.innerHTML = `
+      <div class="shell-layout" data-density="${this.state.density}">
+        <!-- Header / Command Bar -->
+        <header class="shell-header" id="shell-header" role="banner">
+          <div id="header-left" class="header-cluster"></div>
+          <div id="header-center" class="header-cluster"></div>
+          <div id="header-right" class="header-cluster"></div>
+        </header>
+
+        <!-- Main Layout -->
+        <div class="shell-main-wrapper">
+          <!-- Side Navigation -->
+          <aside class="shell-sidenav" id="shell-sidenav" role="navigation" aria-label="Main navigation">
+            <div class="sidenav-content" id="sidenav-content">
+              <nav class="sidenav-nav" id="sidenav-nav"></nav>
+            </div>
+            <button class="sidenav-toggle" id="sidenav-toggle" aria-label="Collapse navigation" title="Toggle navigation">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+          </aside>
+
+          <!-- Main Canvas -->
+          <main class="shell-main" id="shell-main" role="main">
+            <!-- System Pulse (Hero Metrics) -->
+            <section class="system-pulse" id="system-pulse" aria-label="System health overview"></section>
+
+            <!-- Service Topology Workspace -->
+            <section class="topology-workspace" id="topology-workspace" aria-label="Service topology">
+              <div class="topology-toolbar" id="topology-toolbar"></div>
+              <div class="topology-canvas-wrapper">
+                <div class="topology-canvas" id="topology-canvas" role="application" aria-label="Service dependency graph"></div>
+                <div class="topology-minimap" id="topology-minimap" aria-hidden="true"></div>
+              </div>
+            </section>
+
+            <!-- Collider Pipeline -->
+            <section class="collider-pipeline" id="collider-pipeline" aria-label="Collider pipeline stations"></section>
+
+            <!-- Service Grid -->
+            <section class="service-grid-section" id="service-grid-section" aria-label="Services">
+              <div class="service-grid-header" id="service-grid-header"></div>
+              <div class="service-grid" id="service-grid" role="list" aria-label="Service cards"></div>
+            </section>
+          </main>
+
+          <!-- Right Drawer (Context Panel) -->
+          <aside class="shell-drawer" id="shell-drawer" role="complementary" aria-label="Service details">
+            <div class="drawer-header" id="drawer-header">
+              <h2 class="drawer-title" id="drawer-title">Service Details</h2>
+              <button class="drawer-close" id="drawer-close" aria-label="Close drawer">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+            <div class="drawer-tabs" id="drawer-tabs" role="tablist"></div>
+            <div class="drawer-content" id="drawer-content"></div>
+          </aside>
+        </div>
+
+        <!-- Command Palette (⌘K) -->
+        <div class="command-palette-overlay hidden" id="command-palette-overlay" role="dialog" aria-modal="true" aria-label="Command palette">
+          <div class="command-palette" id="command-palette" role="searchbox">
+            <div class="command-palette-header">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text" class="command-palette-input" id="command-palette-input" placeholder="Search services, commands, incidents..." autocomplete="off" spellcheck="false" aria-label="Command palette search">
+              <kbd class="command-palette-hint">⌘K</kbd>
+            </div>
+            <div class="command-palette-sections" id="command-palette-sections" role="listbox"></div>
+            <div class="command-palette-footer">
+              <kbd>↑↓</kbd> Navigate • <kbd>Enter</kbd> Execute • <kbd>Esc</kbd> Close • <kbd>Tab</kbd> Sections
+            </div>
+          </div>
+        </div>
+
+        <!-- Incident View (War Room) -->
+        <div class="incident-view-overlay hidden" id="incident-view-overlay" role="dialog" aria-modal="true" aria-label="Incident war room">
+          <div class="incident-view" id="incident-view">
+            <header class="incident-view-header" id="incident-view-header"></header>
+            <div class="incident-view-body" id="incident-view-body">
+              <section class="incident-timeline" id="incident-timeline" role="log" aria-live="polite" aria-label="Incident timeline"></section>
+              <aside class="incident-context" id="incident-context" aria-label="Incident context"></aside>
+            </div>
+            <footer class="incident-view-footer" id="incident-view-footer"></footer>
+          </div>
+        </div>
+
+        <!-- Notifications Container -->
+        <div id="notifications-container"></div>
+
+        <!-- Error Banner -->
+        <div id="error-banner" class="error-banner hidden" role="alert" aria-live="assertive">
+          <div class="error-banner-content">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <span id="error-banner-message"></span>
+            <button id="error-banner-retry" class="btn btn-sm btn-secondary">Retry</button>
+            <button id="error-banner-dismiss" class="btn btn-sm btn-ghost" aria-label="Dismiss">×</button>
+          </div>
+        </div>
+      </div>`;
+
+    // Apply density
+    document.documentElement.setAttribute('data-density', this.state.density);
+    
+    // Apply reduce motion
+    this.applyReduceMotion();
+    
+    // Bind error banner
+    this.bindErrorBanner();
+  }
+
+  bindErrorBanner() {
+    const retryBtn = document.getElementById('error-banner-retry');
+    const dismissBtn = document.getElementById('error-banner-dismiss');
+    
+    if (retryBtn) retryBtn.addEventListener('click', () => this.retryInitialization());
+    if (dismissBtn) dismissBtn.addEventListener('click', () => this.hideErrorBanner());
+  }
+
+  showErrorState(error) {
+    const banner = document.getElementById('error-banner');
+    const message = document.getElementById('error-banner-message');
+    if (banner && message) {
+      message.textContent = error.message || 'Failed to initialize dashboard';
+      banner.classList.remove('hidden');
+    }
+  }
+
+  hideErrorBanner() {
+    const banner = document.getElementById('error-banner');
+    if (banner) banner.classList.add('hidden');
+  }
+
+  async retryInitialization() {
+    this.hideErrorBanner();
+    try {
+      await this.initializeComponents();
+    } catch (err) {
+      console.error('[Shell] Retry failed:', err);
+      this.showErrorState(err);
+    }
+  }
+
+  async initializeComponents() {
+    // Header / Command Bar
+    this.components.set('header', new Header({
+      leftContainer: document.getElementById('header-left'),
+      centerContainer: document.getElementById('header-center'),
+      rightContainer: document.getElementById('header-right'),
+      onCommandPalette: () => this.openCommandPalette(),
+      onDensityChange: (density) => this.setDensity(density),
+      onSidebarToggle: () => this.toggleSidebar(),
+      getConnectionState: () => this.state.connectionState,
+      getNotifications: () => this.components.get('notifications')
+    }));
+    await this.components.get('header').initialize();
+
+    // Notifications
+    this.components.set('notifications', new Notifications({
+      container: document.getElementById('notifications-container'),
+      bellHost: null // Header handles its own bell
+    }));
+    await this.components.get('notifications').initialize();
+
+    // Density Selector
+    this.components.set('densitySelector', new DensitySelector({
+      onChange: (density) => this.setDensity(density),
+      current: this.state.density
+    }));
+    await this.components.get('densitySelector').initialize();
+
+    // System Pulse
+    this.components.set('systemPulse', new SystemPulse({
+      container: document.getElementById('system-pulse')
+    }));
+    await this.components.get('systemPulse').initialize();
+
+    // Service Topology
+    this.components.set('serviceTopology', new ServiceTopology({
+      canvasContainer: document.getElementById('topology-canvas'),
+      minimapContainer: document.getElementById('topology-minimap'),
+      toolbarContainer: document.getElementById('topology-toolbar'),
+      onServiceSelect: (service) => this.openDrawer(service),
+      onViewChange: (view) => this.setActiveView(view),
+      onFilterChange: (filters) => this.setFilters(filters),
+      getFilters: () => this.state.filters,
+      getActiveView: () => this.state.activeView
+    }));
+    await this.components.get('serviceTopology').initialize();
+
+    // Collider Pipeline
+    this.components.set('colliderPipeline', new ColliderPipeline({
+      container: document.getElementById('collider-pipeline')
+    }));
+    await this.components.get('colliderPipeline').initialize();
+
+    // Service Grid
+    this.components.set('serviceGrid', new ServiceGrid({
+      headerContainer: document.getElementById('service-grid-header'),
+      gridContainer: document.getElementById('service-grid'),
+      onServiceClick: (service) => this.openDrawer(service),
+      onNeedsYouAction: (action, item) => this.handleNeedsYouAction(action, item)
+    }));
+    await this.components.get('serviceGrid').initialize();
+
+    // Right Drawer
+    this.components.set('rightDrawer', new RightDrawer({
+      headerContainer: document.getElementById('drawer-header'),
+      tabsContainer: document.getElementById('drawer-tabs'),
+      contentContainer: document.getElementById('drawer-content'),
+      closeButton: document.getElementById('drawer-close'),
+      onClose: () => this.closeDrawer()
+    }));
+    await this.components.get('rightDrawer').initialize();
+
+    // Incident View
+    this.components.set('incidentView', new IncidentView({
+      overlay: document.getElementById('incident-view-overlay'),
+      container: document.getElementById('incident-view'),
+      headerContainer: document.getElementById('incident-view-header'),
+      timelineContainer: document.getElementById('incident-timeline'),
+      contextContainer: document.getElementById('incident-context'),
+      footerContainer: document.getElementById('incident-view-footer'),
+      onClose: () => this.closeIncidentView()
+    }));
+    await this.components.get('incidentView').initialize();
+
+    // Command Palette
+    this.components.set('commandPalette', new CommandPalette({
+      overlay: document.getElementById('command-palette-overlay'),
+      container: document.getElementById('command-palette'),
+      input: document.getElementById('command-palette-input'),
+      sectionsContainer: document.getElementById('command-palette-sections'),
+      onClose: () => this.closeCommandPalette(),
+      onAction: (action) => this.executeCommand(action)
+    }));
+    await this.components.get('commandPalette').initialize();
+
+    // Needs You Panel (integrated into Service Grid)
+    this.components.set('needsYouPanel', new NeedsYouPanel({
+      container: null, // Integrated into service grid header
+      onAction: (action, item) => this.handleNeedsYouAction(action, item)
+    }));
+    await this.components.get('needsYouPanel').initialize();
+
+    // Sidenav
+    this.initializeSidenav();
+  }
+
+  initializeSidenav() {
+    const nav = document.getElementById('sidenav-nav');
+    if (!nav) return;
+    
+    const items = [
+      { id: 'topology', label: 'Topology', icon: 'git-branch', shortcut: '1' },
+      { id: 'list', label: 'List View', icon: 'list', shortcut: '2' },
+      { id: 'grid', label: 'Grid View', icon: 'grid', shortcut: '3' },
+      { id: 'pipeline', label: 'Pipeline', icon: 'git-commit', shortcut: '4' },
+      { id: 'incidents', label: 'Incidents', icon: 'alert-triangle', shortcut: '5' },
+      { id: 'deployments', label: 'Deployments', icon: 'package', shortcut: '6' },
+      { id: 'capacity', label: 'Capacity', icon: 'database', shortcut: '7' },
+      { id: 'settings', label: 'Settings', icon: 'settings', shortcut: '8' }
+    ];
+
+    nav.innerHTML = items.map(item => `
+      <button class="sidenav-item ${item.id === this.state.activeView ? 'active' : ''}" 
+              data-view="${item.id}"
+              aria-label="${item.label}"
+              title="${item.label} (${item.shortcut})">
+        <svg class="sidenav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          ${this.getIconSvg(item.icon)}
+        </svg>
+        <span class="sidenav-label">${item.label}</span>
+        <kbd class="sidenav-shortcut">${item.shortcut}</kbd>
+      </button>
+    `).join('');
+
+    // Bind click handlers
+    nav.querySelectorAll('.sidenav-item').forEach(btn => {
+      btn.addEventListener('click', () => this.setActiveView(btn.dataset.view));
+    });
+
+    // Toggle button
+    const toggle = document.getElementById('sidenav-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', () => this.toggleSidebarCollapse());
+    }
+  }
+
+  getIconSvg(name) {
+    const icons = {
+      'git-branch': '<path d="M6 3v12"/><path d="M18 3v12"/><path d="M6 15a6 6 0 0 0 12 0h0"/><path d="M6 9a6 6 0 0 1 12 0h0"/>',
+      'list': '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+      'grid': '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+      'git-commit': '<circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/>',
+      'alert-triangle': '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L22.15 6a2 2 0 0 0-1.71-3H5.82a2 2 0 0 1-1.71-3z"/><line x1="12" y1="9" x2="12" y2="12"/><line x1="12" y1="15" x2="12.01" y2="15"/>',
+      'package': '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+      'database': '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>',
+      'settings': '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V15a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 14.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0 1.51-1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0 2.83l.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0-1.51-1 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0 1.82.33H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
+    };
+    return icons[name] || icons['git-branch'];
+  }
+
+  setupEventListeners() {
+    // Global keyboard shortcuts
+    document.addEventListener('keydown', (e) => this.handleGlobalShortcuts(e));
+    
+    // Window resize
+    window.addEventListener('resize', () => this.handleResize());
+    
+    // Sidenav toggle
+    document.addEventListener('sidenav:toggle', () => this.toggleSidebar());
+    
+    // WebSocket status
+    document.addEventListener('narad:ws-status', (e) => this.onWsStatus(e.detail));
+    
+    // Service selection from any component
+    document.addEventListener('narad:service-select', (e) => this.openDrawer(e.detail));
+    
+    // Incident open
+    document.addEventListener('narad:incident-open', (e) => this.openIncidentView(e.detail));
+    
+    // Needs You action
+    document.addEventListener('narad:needsyou-action', (e) => this.handleNeedsYouAction(e.detail.action, e.detail.item));
+    
+    // Command palette action
+    document.addEventListener('narad:command-action', (e) => this.executeCommand(e.detail));
+    
+    // Drawer close
+    document.addEventListener('narad:drawer-close', () => this.closeDrawer());
+    
+    // Incident view close
+    document.addEventListener('narad:incident-close', () => this.closeIncidentView());
+    
+    // Command palette close
+    document.addEventListener('narad:palette-close', () => this.closeCommandPalette());
+  }
+
+  handleGlobalShortcuts(e) {
+    // ⌘K - Command Palette
+    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      e.preventDefault();
+      this.openCommandPalette();
+      return;
+    }
+    
+    // ⌘Shift+K - Toggle Sidebar
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'k') {
+      e.preventDefault();
+      this.toggleSidebar();
+      return;
+    }
+    
+    // Escape - Close modals/drawers
+    if (e.key === 'Escape') {
+      if (this.state.incidentViewOpen) {
+        this.closeIncidentView();
+      } else if (this.state.drawerOpen) {
+        this.closeDrawer();
+      } else if (this.state.commandPaletteOpen) {
+        this.closeCommandPalette();
+      }
+      return;
+    }
+    
+    // Number keys 1-8 for sidenav
+    if (e.key >= '1' && e.key <= '8' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const views = ['topology', 'list', 'grid', 'pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
+      const idx = parseInt(e.key) - 1;
+      if (views[idx]) {
+        e.preventDefault();
+        this.setActiveView(views[idx]);
+      }
+      return;
+    }
+    
+    // ⌘B - Toggle sidebar collapse
+    if ((e.metaKey || e.ctrlKey) && e.key === 'b') {
+      e.preventDefault();
+      this.toggleSidebarCollapse();
+      return;
+    }
+  }
+
+  handleResize() {
+    const mobile = window.innerWidth < 768;
+    if (mobile) {
+      this.state.sidebarOpen = false;
+      document.body.classList.remove('sidenav-pinned');
+    }
+    this.components.forEach((c) => c.handleResize?.());
+  }
+
+  initializeReduceMotion() {
+    const saved = localStorage.getItem('narad-reduce-motion');
+    this.state.reduceMotion = saved === null
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : saved === 'true';
+    this.applyReduceMotion();
+  }
+
+  applyReduceMotion() {
+    document.body.classList.toggle('reduce-motion', this.state.reduceMotion);
+    document.documentElement.classList.toggle('reduce-motion', this.state.reduceMotion);
+  }
+
+  loadDensityPreference() {
+    const saved = localStorage.getItem('narad-density');
+    if (saved) this.state.density = saved;
+  }
+
+  applyDensity() {
+    document.documentElement.setAttribute('data-density', this.state.density);
+    document.body.style.setProperty('--density-mult', this.getDensityMultiplier());
+  }
+
+  getDensityMultiplier() {
+    const mult = { compact: 0.75, comfortable: 1, spacious: 1.35 };
+    return mult[this.state.density] || 1;
+  }
+
+  setDensity(density) {
+    this.state.density = density;
+    localStorage.setItem('narad-density', density);
+    this.applyDensity();
+    this.components.forEach((c) => c.onDensityChange?.(density));
+  }
+
+  toggleSidebar() {
+    if (window.innerWidth < 768) {
+      this.state.sidebarOpen = !this.state.sidebarOpen;
+      document.body.classList.toggle('sidenav-open', this.state.sidebarOpen);
+    } else {
+      document.body.classList.toggle('sidenav-pinned');
+    }
+  }
+
+  toggleSidebarCollapse() {
+    this.state.sidebarCollapsed = !this.state.sidebarCollapsed;
+    document.body.classList.toggle('sidenav-collapsed', this.state.sidebarCollapsed);
+    const toggle = document.getElementById('sidenav-toggle');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', this.state.sidebarCollapsed);
+      toggle.querySelector('svg').style.transform = this.state.sidebarCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+  }
+
+  setActiveView(view) {
+    this.state.activeView = view;
+    
+    // Update sidenav
+    document.querySelectorAll('.sidenav-item').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.view === view);
+    });
+    
+    // Notify components
+    this.components.forEach((c) => c.onViewChange?.(view));
+    this.emit('viewChanged', view);
+  }
+
+  setFilters(filters) {
+    this.state.filters = { ...this.state.filters, ...filters };
+    this.components.forEach((c) => c.onFilterChange?.(this.state.filters));
+  }
+
+  openDrawer(service) {
+    this.state.drawerOpen = true;
+    this.state.drawerService = service;
+    document.body.classList.add('drawer-open');
+    this.components.get('rightDrawer')?.open(service);
+    this.emit('drawerOpened', service);
+  }
+
+  closeDrawer() {
+    this.state.drawerOpen = false;
+    this.state.drawerService = null;
+    document.body.classList.remove('drawer-open');
+    this.components.get('rightDrawer')?.close();
+    this.emit('drawerClosed');
+  }
+
+  openIncidentView(incidentId) {
+    this.state.incidentViewOpen = true;
+    this.state.incidentId = incidentId;
+    document.body.classList.add('incident-view-open');
+    this.components.get('incidentView')?.open(incidentId);
+    this.emit('incidentOpened', incidentId);
+  }
+
+  closeIncidentView() {
+    this.state.incidentViewOpen = false;
+    this.state.incidentId = null;
+    document.body.classList.remove('incident-view-open');
+    this.components.get('incidentView')?.close();
+    this.emit('incidentClosed');
+  }
+
+  openCommandPalette() {
+    this.state.commandPaletteOpen = true;
+    document.body.classList.add('palette-open');
+    this.components.get('commandPalette')?.open();
+    this.emit('paletteOpened');
+  }
+
+  closeCommandPalette() {
+    this.state.commandPaletteOpen = false;
+    document.body.classList.remove('palette-open');
+    this.components.get('commandPalette')?.close();
+    this.emit('paletteClosed');
+  }
+
+  executeCommand(action) {
+    console.log('[Shell] Execute command:', action);
+    // Route to appropriate handler
+    this.emit('commandExecuted', action);
+  }
+
+  handleNeedsYouAction(action, item) {
+    console.log('[Shell] Needs You action:', action, item);
+    this.emit('needsYouAction', { action, item });
+  }
+
+  initializeWebSocket() {
+    this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/stream`);
+    
+    this.ws.onopen = () => {
+      console.log('[WS] Connected');
+      this.wsReconnectAttempts = 0;
+      this.setConnectionState('connected');
+      // Subscribe to channels
+      this.ws.send(JSON.stringify({ type: 'subscribe', channels: ['health', 'pipeline', 'incidents', 'services'] }));
+    };
+    
+    this.ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        this.handleWsMessage(msg);
+      } catch (e) {
+        console.warn('[WS] Parse error:', e);
+      }
+    };
+    
+    this.ws.onclose = () => {
+      console.log('[WS] Disconnected');
+      this.setConnectionState('disconnected');
+      this.scheduleReconnect();
+    };
+    
+    this.ws.onerror = (err) => {
+      console.error('[WS] Error:', err);
+    };
+  }
+
+  handleWsMessage(msg) {
+    switch (msg.type) {
+      case 'health':
+        this.components.forEach(c => c.onHealthUpdate?.(msg.payload));
+        break;
+      case 'pipeline':
+        this.components.forEach(c => c.onPipelineUpdate?.(msg.payload));
+        break;
+      case 'incident':
+        this.components.forEach(c => c.onIncidentUpdate?.(msg.payload));
+        break;
+      case 'service':
+        this.components.forEach(c => c.onServiceUpdate?.(msg.payload));
+        break;
+      case 'state':
+        this.components.forEach(c => c.onStateUpdate?.(msg.payload));
+        break;
+    }
+  }
+
+  setConnectionState(state) {
+    this.state.connectionState = state;
+    this.components.forEach(c => c.onConnectionStateChange?.(state));
+    this.emit('connectionStateChanged', state);
+  }
+
+  scheduleReconnect() {
+    if (this.wsReconnectAttempts >= this.maxReconnectAttempts) {
+      console.error('[WS] Max reconnect attempts reached');
+      this.setConnectionState('failed');
+      return;
+    }
+    
+    const delay = Math.min(1000 * Math.pow(2, this.wsReconnectAttempts), 30000);
+    this.wsReconnectAttempts++;
+    console.log(`[WS] Reconnecting in ${delay}ms (attempt ${this.wsReconnectAttempts})`);
+    
+    setTimeout(() => {
+      if (this.ws?.readyState === WebSocket.CLOSED) {
+        this.initializeWebSocket();
+      }
+    }, delay);
+  }
+
+  onWsStatus(detail) {
+    this.setConnectionState(detail.state);
+  }
+
+  startSyncStatusPolling() {
+    // Fallback polling for connection health
+    setInterval(() => {
+      if (this.ws?.readyState !== WebSocket.OPEN) {
+        this.setConnectionState('disconnected');
+      }
+    }, 15000);
+  }
+
+  startRenderLoop() {
+    let last = 0;
+    const animate = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      this.components.forEach((c) => c.update?.(dt));
+      requestAnimationFrame(animate);
+    };
+    requestAnimationFrame(animate);
+  }
+
+  emit(event, data) {
+    this.eventTarget.dispatchEvent(new CustomEvent(event, { detail: data }));
+  }
+
+  on(event, handler) {
+    this.eventTarget.addEventListener(event, (e) => handler(e.detail));
+  }
+
+  off(event, handler) {
+    this.eventTarget.removeEventListener(event, handler);
+  }
+
+  destroy() {
+    this.ws?.close();
+    this.components.forEach((c) => c.destroy?.());
+    this.components.clear();
+    this.initialized = false;
+  }
+}

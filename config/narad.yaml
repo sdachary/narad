@@ -92,6 +92,15 @@ plugins:
           repo: "vayalabs"
           token: "${GITHUB_TOKEN_SAMPADA}"
   
+
+  nisha:
+    enabled: true
+    poll_interval: 60
+    config:
+      token: "${GITHUB_TOKEN_SAMPADA}"
+      repo: "sdachary/nisha"
+      poll_interval: 60
+
   gitlab:
     enabled: false
     poll_interval: 60
