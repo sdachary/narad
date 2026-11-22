@@ -438,6 +438,12 @@ async def main_loop(client, conn, pause):
             
             # G4: SHA-pinned check-watcher owns auto-merge enabling (paced internally)
             checkwatch.tick(conn, lambda msg: asyncio.create_task(_safe_telegram_send(client, msg)))
+
+            # Stage M: auto-merge window loop + daily digest (both self-gated:
+            # merge_tick no-ops unless NARAD_AUTOMERGE=1 and not frozen;
+            # maybe_digest sends once per local day at digest_hour).
+            await merger.merge_tick(conn, client)
+            await merger.maybe_digest(conn, client)
             
             # G6: needs-you auto-drop + daily ping
             import daemon.needsyou as ny
