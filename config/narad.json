@@ -1,5 +1,9 @@
 {
-  "status_priority": ["In Progress", "Active", "To Do"],
+  "status_priority": [
+    "In Progress",
+    "Active",
+    "To Do"
+  ],
   "status_running": "In Progress",
   "status_done": "Done",
   "model_primary": "opencode/glm-5.3-flash-free",
@@ -49,12 +53,32 @@
     "*deploy*"
   ],
   "merge_tiers": {
-    "A": ["karma", "sampada"],
-    "B": ["fno", "portfolio", "vishwakarma", "udhyam"],
-    "C": ["prayog"],
-    "never-auto": ["narad"]
+    "A": [
+      "sampada"
+    ],
+    "B": [
+      "fno",
+      "portfolio",
+      "vishwakarma",
+      "chitragupta",
+      "sadhan",
+      "darpan",
+      "mcp-hub"
+    ],
+    "C": [
+      "prayog",
+      "acharylab-infrastructure",
+      "acharylab-knowledge",
+      "vayalabs"
+    ],
+    "never-auto": [
+      "narad"
+    ]
   },
-  "caps": {"max_files": 10, "max_lines": 500},
+  "caps": {
+    "max_files": 10,
+    "max_lines": 500
+  },
   "ci_cost_class": {
     "sampada": "public-unmetered",
     "prayog": "public-unmetered",
@@ -66,13 +90,18 @@
     "narad": "private-metered"
   },
   "repos": {
-    "karma": "git@github.com:sdachary/karma.git",
-    "fno": "git@github.com:sdachary/fno.git",
-    "prayog": "git@github.com:sdachary/prayog.git",
-    "vishwakarma": "git@github.com:sdachary/vishwakarma.git",
-    "narad": "git@github.com:sdachary/narad.git",
     "sampada": "git@github.com:sdachary/sampada.git",
-    "udhyam": "git@github.com:sdachary/udhyam.git",
-    "portfolio": "git@github.com:sdachary/portfolio.git"
+    "sadhan": "git@github.com:sdachary/sadhan.git",
+    "chitragupta": "git@github.com:sdachary/chitragupta.git",
+    "darpan": "git@github.com:sdachary/darpan.git",
+    "fno": "git@github.com:sdachary/fno.git",
+    "vishwakarma": "git@github.com:sdachary/vishwakarma.git",
+    "prayog": "git@github.com:sdachary/prayog.git",
+    "portfolio": "git@github.com:sdachary/portfolio.git",
+    "mcp-hub": "git@github.com:sdachary/mcp-hub.git",
+    "narad": "git@github.com:sdachary/narad.git",
+    "acharylab-infrastructure": "git@github.com:sdachary/acharylab-infrastructure.git",
+    "acharylab-knowledge": "git@github.com:sdachary/acharylab-knowledge.git",
+    "vayalabs": "git@github.com:sdachary/vayalabs.git"
   }
 }

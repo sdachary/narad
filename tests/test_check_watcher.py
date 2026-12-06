@@ -161,12 +161,12 @@ def test_tick_paces_and_skips_non_a():
     conn = make_conn()
     checkwatch._last_tick = 0.0
     with patch.object(checkwatch, "open_prs", return_value=[]) as prs, \
-         patch.dict("os.environ", {"GITHUB_TOKEN_KARMA": "t", "GITHUB_TOKEN_SAMPADA": "t"}):
+         patch.dict("os.environ", {"GITHUB_TOKEN_SAMPADA": "t"}):
         seen = checkwatch.tick(conn, print)
         assert seen == 0
-        assert prs.call_count == 2          # karma + sampada (tier A only)
+        assert prs.call_count == 1          # sampada only (tier A only; karma retired)
         # paced: an immediate second tick is a no-op
-        assert checkwatch.tick(conn, print) == 0 and prs.call_count == 2
+        assert checkwatch.tick(conn, print) == 0 and prs.call_count == 1
 
 
 def test_tick_no_token_fail_closed():
@@ -180,7 +180,6 @@ def test_tick_no_token_fail_closed():
                 __import__("os").environ.pop(k)
         seen = checkwatch.tick(conn, print)
         assert seen == 0 and prs.call_count == 0  # blind, not merged
-
 
 if __name__ == "__main__":
     for fn in [test_check_state_parse, test_sha_pin_recorded, test_live_after_qualification,
