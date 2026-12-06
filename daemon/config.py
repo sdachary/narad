@@ -147,12 +147,12 @@ ROOT = Path(__file__).resolve().parent.parent
 CFG = json.loads((ROOT / "config" / "narad.json").read_text())
 
 NARAD_HUB_URL = os.environ.get("NARAD_HUB_URL", "http://127.0.0.1:3000/mcp/")
-GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
-GITHUB_DEFAULT_REPO = os.environ.get("GITHUB_DEFAULT_REPO", "acharylab-infrastructure")
-GITHUB_ORG = os.environ.get("GITHUB_ORG", "sdachary")
-GITHUB_PROJECT_NUMBER = int(os.environ.get("GITHUB_PROJECT_NUMBER", "4"))
-GITHUB_PROJECT_ID = os.environ.get("GITHUB_PROJECT_ID", "PVT_kwHOBtKY8s4BsU13")
-GITHUB_STATUS_FIELD_ID = os.environ.get("GITHUB_STATUS_FIELD_ID", "PVTSSF_lAHOBtKY8s4BsU13zhqjgRE")
+
+# Jira Cloud config (replaces GitHub Project #4, closed 2026-12-01)
+JIRA_BASE_URL = os.environ.get("JIRA_BASE_URL", "https://vayalabs.atlassian.net/rest/api/3")
+JIRA_PROJECT_KEY = os.environ.get("JIRA_PROJECT_KEY", "KAN")
+JIRA_PROJECT_TITLE = os.environ.get("JIRA_PROJECT_TITLE", "VayaLabs (KAN)")
+JIRA_CLOUD_ID = os.environ.get("JIRA_CLOUD_ID", "d09733fc-219b-40b5-8576-eae135028a34")
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_ALLOWED = {int(x) for x in os.environ.get("TELEGRAM_ALLOWED_IDS", "").split(",") if x.strip()}
 WORK_DIR = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
@@ -171,7 +171,29 @@ def cost_gate(model: str) -> None:
 
 
 def check_env() -> list[str]:
-    missing = [k for k, v in [("GITHUB_TOKEN", GITHUB_TOKEN), ("TELEGRAM_BOT_TOKEN", TG_TOKEN)] if not v]
+    missing = [k for k, v in [("TELEGRAM_BOT_TOKEN", TG_TOKEN)] if not v]
+    missing += [k for k in ("ATLASSIAN_EMAIL", "ATLASSIAN_API_TOKEN") if not os.environ.get(k)]
     if os.environ.get("TELEGRAM_ALLOWED_IDS") and not TG_ALLOWED:
         missing.append("TELEGRAM_ALLOWED_IDS(unparsable)")
     return missing
+
+async def fetch_jira_components() -> list[str]:
+    """Fetch valid repo components from Jira project metadata (dynamic, no hardcoded list)."""
+    try:
+        import urllib.request
+        import urllib.error
+        import base64
+        import json
+        EMAIL = os.environ.get("ATLASSIAN_EMAIL", "")
+        TOKEN = os.environ.get("ATLASSIAN_API_TOKEN", "")
+        if not EMAIL or not TOKEN:
+            return []
+        raw = base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode()
+        headers = {"Authorization": f"Basic {raw}", "Accept": "application/json"}
+        url = f"https://{JIRA_CLOUD_ID}.atlassian.net/rest/api/3/project/{JIRA_PROJECT_KEY}/components"
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode())
+        return [c["name"] for c in data if c.get("name")]
+    except Exception:
+        return list(CFG.get("repos", {}).keys())
