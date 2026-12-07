@@ -16,7 +16,9 @@ import { test } from "node:test";
 
 import { Miniflare } from "miniflare";
 
-import { createApp, signToken, verifyToken, sha256, makeKey } from "../src/worker.js";
+import {
+  issue, validate, revoke, health, signToken, verifyToken, sha256, makeKey,
+} from "../../functions/_lib/license.js";
 
 // Worker modules cannot export constants, so the tier list is restated here.
 const TIERS = ["starter", "pro", "enterprise"];
@@ -26,6 +28,19 @@ const schemaSql = readFileSync(join(HERE, "..", "migrations", "0001_licenses.sql
 const schema = schemaSql
   .split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n")
   .split(";").map((s) => s.trim()).filter(Boolean);
+
+test("the inlined schema still matches the migration file", async () => {
+  // The routes cannot read files at runtime, so the statements are inlined; this
+  // is the check that the copy has not drifted from migrations/0001_licenses.sql.
+  const { SCHEMA } = await import("../../functions/_lib/license.js");
+  const norm = (text) => text.replace(/\s+/g, " ").trim();
+  const fromFile = schemaSql
+    .split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n")
+    .split(";").map(norm).filter(Boolean);
+  const fromCode = SCHEMA.map(norm);
+  assert.equal(fromCode.length, fromFile.length, "statement count changed");
+  for (const statement of fromFile) assert.ok(fromCode.includes(statement), `missing from code: ${statement}`);
+});
 
 const SECRET = "test-secret-not-a-real-one";
 const ADMIN = "admin-token-for-tests";
@@ -40,14 +55,20 @@ async function harness() {
   const db = await mf.getD1Database("DB");
   // D1's exec() splits on newlines, so each statement goes through prepare().
   for (const statement of schema) await db.prepare(statement).run();
-  const app = createApp({ DB: db, LICENSE_SECRET: SECRET, ADMIN_TOKEN: ADMIN });
-  const call = (path, body, headers = {}) =>
-    app(new Request(`https://license.test${path}`, {
+  // The Pages Functions are thin wrappers, so the tests call the shared core
+  // directly with the same env shape a Pages Function receives.
+  const env = { DB: db, LICENSE_SECRET: SECRET, ADMIN_TOKEN: ADMIN };
+  const handlers = { issue, validate, revoke };
+  const call = (path, body, headers = {}) => {
+    const name = path.replace(/^\//, "");
+    const request = new Request(`https://license.test${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { "content-type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }));
-  return { mf, db, app, call };
+    });
+    return name === "health" ? health(env) : handlers[name](request, env);
+  };
+  return { mf, db, call };
 }
 
 test("issue returns a key, a signed token and an expiry", async () => {
@@ -224,7 +245,6 @@ test("/health answers and every tier signs", async () => {
       const token = await signToken({ key: makeKey(), tier, expiresAt: Date.now() + 1000 }, SECRET);
       assert.equal((await verifyToken(token, SECRET)).tier, tier);
     }
-    assert.equal((await call("/nope", {})).status, 404);
   } finally {
     await mf.dispose();
   }

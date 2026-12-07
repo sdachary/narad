@@ -3,6 +3,13 @@ pages_build_output_dir = "web"
 compatibility_date = "2024-01-01"
 compatibility_flags = ["nodejs_compat"]
 
+# D1 for licence keys (functions/api/license/*). Same database the standalone
+# worker used; the binding is all the routes need.
+[[d1_databases]]
+binding = "DB"
+database_name = "narad-license"
+database_id = "e971744c-c7ac-4d9c-9488-2d928bed6968"
+
 [vars]
 # Origin = old daemon via cloudflared tunnel. Must NOT be the Pages custom domain
 # (narad.vayalabs.in) or the proxy functions fetch themselves -> CF error 1019.

@@ -1,22 +1,13 @@
 {
-  "name": "narad-license",
+  "name": "narad-license-tests",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Licence key issuing and validation for narad tiers",
+  "description": "Offline tests for the licence routes in functions/api/license",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "migrate:local": "wrangler d1 migrations apply narad-license --local",
-    "migrate": "wrangler d1 migrations apply narad-license --remote",
     "test": "node --test tests/*.test.js"
   },
   "devDependencies": {
-    "miniflare": "^3.20250718.3",
-    "wrangler": "^4.42.0"
-  },
-  "allowScripts": {
-    "workerd@1.20261203.1": true,
-    "workerd@1.20250718.0": true
+    "miniflare": "^3.20250718.3"
   }
 }
