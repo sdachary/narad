@@ -28,3 +28,17 @@ jobs:
       - name: Check shell JS parses
         run: |
           for f in $(find web/shell -name '*.js' -not -path '*/dist/*'); do node --check "$f"; done
+
+  license:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        working-directory: license
+        run: npm ci --no-audit --no-fund
+      - name: Test licence worker (miniflare, offline)
+        working-directory: license
+        run: npm test
