@@ -30,12 +30,18 @@ Failure reasons: `missing_key`, `missing_install_id`, `unknown_key`, `revoked`,
 
 ## Schema
 
-`migrations/0001_licenses.sql` is the source of truth. The routes cannot read
-files at runtime and the deploy token cannot call the D1 query API
-(`wrangler d1 migrations apply --remote` fails `7403`), so `functions/_lib/license.js`
-carries the same statements and applies them itself, idempotently, once per
-isolate. `tests/license.test.js` asserts the inlined copy still matches the
-migration file, so they cannot drift silently.
+`migrations/0001_licenses.sql` is the source of truth and `wrangler.toml` points
+`migrations_dir` at it:
+
+```bash
+npx wrangler d1 migrations apply narad-license --remote
+```
+
+`functions/_lib/license.js` also carries the same statements and applies them
+idempotently once per isolate. That is a safety net, not the normal path: it
+means a fresh database still works if the migration was never run, and
+`tests/license.test.js` asserts the inlined copy still matches the migration file
+so the two cannot drift silently.
 
 ## Test
 

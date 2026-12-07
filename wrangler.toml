@@ -9,6 +9,7 @@ compatibility_flags = ["nodejs_compat"]
 binding = "DB"
 database_name = "narad-license"
 database_id = "e971744c-c7ac-4d9c-9488-2d928bed6968"
+migrations_dir = "license/migrations"
 
 [vars]
 # Origin = old daemon via cloudflared tunnel. Must NOT be the Pages custom domain
