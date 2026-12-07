@@ -39,6 +39,7 @@ class Narad:
         
         # Plugin registry
         self.plugins = {}
+        self.pause = {"paused": False}
     
     async def initialize(self):
         """Initialize all components."""

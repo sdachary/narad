@@ -36,6 +36,18 @@ CREATE TABLE IF NOT EXISTS merges(
 );
 CREATE TABLE IF NOT EXISTS watch_retries(
   ref TEXT PRIMARY KEY, count INTEGER DEFAULT 0, updated REAL);
+CREATE TABLE IF NOT EXISTS executor_claims(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  executor_id TEXT NOT NULL,
+  run_id INTEGER NOT NULL,
+  claimed_at REAL NOT NULL,
+  reported_at REAL,
+  outcome TEXT,
+  report TEXT,
+  FOREIGN KEY(run_id) REFERENCES runs(id)
+);
+CREATE INDEX IF NOT EXISTS idx_executor_claims_executor ON executor_claims(executor_id);
+CREATE INDEX IF NOT EXISTS idx_executor_claims_run ON executor_claims(run_id);
 """
 
 # additive-only migrations for DBs created before the column existed
@@ -208,6 +220,77 @@ def append_lesson(summary: str, meta: dict | None = None) -> None:
     rec = {"seq": _next_seq(path), "ts": time.time(), "lesson": summary, **(meta or {})}
     with path.open("a") as f:
         f.write(json.dumps(rec) + "\n")
+
+
+
+
+def claim_task(conn, executor_id: str, run_id: int) -> dict:
+    """Claim a task for an executor. Returns the claim record or error."""
+    # Check if run exists and is claimable
+    run = conn.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    if not run:
+        return {"ok": False, "error": f"run {run_id} not found"}
+    
+    # Check if already claimed
+    existing = conn.execute(
+        "SELECT * FROM executor_claims WHERE run_id=? AND reported_at IS NULL",
+        (run_id,)
+    ).fetchone()
+    if existing:
+        return {"ok": False, "error": f"run {run_id} already claimed by {existing['executor_id']}"}
+    
+    # Create claim
+    now = time.time()
+    conn.execute(
+        "INSERT INTO executor_claims (executor_id, run_id, claimed_at) VALUES (?,?,?)",
+        (executor_id, run_id, now)
+    )
+    conn.commit()
+    
+    claim_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    return {"ok": True, "claim_id": claim_id, "executor_id": executor_id, "run_id": run_id, "claimed_at": now}
+
+
+def report_task(conn, executor_id: str, run_id: int, outcome: str, report: str = "") -> dict:
+    """Report the result of a claimed task."""
+    claim = conn.execute(
+        "SELECT * FROM executor_claims WHERE executor_id=? AND run_id=? AND reported_at IS NULL",
+        (executor_id, run_id)
+    ).fetchone()
+    if not claim:
+        return {"ok": False, "error": f"no active claim for executor {executor_id} on run {run_id}"}
+    
+    now = time.time()
+    conn.execute(
+        "UPDATE executor_claims SET reported_at=?, outcome=?, report=? WHERE id=?",
+        (now, outcome, report[:5000], claim["id"])
+    )
+    
+    # Also update the run
+    conn.execute(
+        "UPDATE runs SET finished=?, outcome=?, notes=? WHERE id=?",
+        (now, outcome, report[:1000], run_id)
+    )
+    conn.commit()
+    
+    return {"ok": True, "claim_id": claim["id"], "reported_at": now}
+
+
+def get_executor_claims(conn, executor_id: str) -> list:
+    """Get all claims for an executor."""
+    return conn.execute(
+        "SELECT * FROM executor_claims WHERE executor_id=? ORDER BY claimed_at DESC",
+        (executor_id,)
+    ).fetchall()
+
+
+def get_pending_claims(conn) -> list:
+    """Get all pending (unreported) claims."""
+    return conn.execute(
+        "SELECT ec.*, r.title, r.repo FROM executor_claims ec "
+        "JOIN runs r ON r.id = ec.run_id "
+        "WHERE ec.reported_at IS NULL ORDER BY ec.claimed_at"
+    ).fetchall()
 
 
 def read_lessons(after: int = 0) -> list[dict]:

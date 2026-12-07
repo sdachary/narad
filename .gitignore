@@ -60,3 +60,7 @@ memory/*
 # Runtime-only on oradev (narad canonical)
 data/
 .github/workflows/deploy.yml
+
+# Rust build artifacts
+observer_rs/target/
+observer_rs/*.so

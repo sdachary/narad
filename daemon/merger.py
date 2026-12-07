@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import daemon.config as cfg
 import daemon.db as db
 import daemon.gitops as gitops
-import daemon.github_tasks as tasks
+import daemon.jira_tasks as tasks
 import daemon.telegram as tg
 
 IST = timezone(timedelta(hours=5, minutes=30))

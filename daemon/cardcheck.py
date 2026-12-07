@@ -16,7 +16,7 @@ _LINE = {"verify": re.compile(r"(?m)^\s*(verify|verification|test[s]?)\s*:", re.
 
 
 def validate_card(card: dict) -> tuple[bool, list[str]]:
-    """(ok, problems). `card` is {"title","desc", ...} as github_tasks.fetch_open_tasks builds it."""
+    """(ok, problems). `card` is {"title","desc", ...} as jira_tasks.fetch_open_tasks builds it."""
     title = (card.get("title") or "").strip()
     desc = card.get("desc") or ""
     problems: list[str] = []

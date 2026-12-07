@@ -17,7 +17,7 @@ from daemon import (
     executor,
     gitops,
     merger,
-    github_tasks as tasks,
+    jira_tasks as tasks,
     selfimprove,
     webui,
 )

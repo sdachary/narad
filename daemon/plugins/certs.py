@@ -4,7 +4,7 @@ Monitors Let's Encrypt, cert-manager, and internal certificates.
 """
 import asyncio
 import ssl
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -117,7 +117,7 @@ class CertsPlugin(BasePlugin):
                 date_str = line.split(":", 1)[1].strip()
                 try:
                     expiry = datetime.strptime(date_str, "%b %d, %Y")
-                    days = (expiry - datetime.utcnow()).days
+                    days = (expiry - datetime.now(timezone.utc)).days
                     if days < 0:
                         status = CheckStatus.ERROR
                         f"Certificate EXPIRED ({abs(days)} days ago)"
@@ -188,7 +188,7 @@ class CertsPlugin(BasePlugin):
                 expiry_str = x509.get("notAfter", "")
                 if expiry_str:
                     expiry = datetime.strptime(expiry_str, "%b %d %H:%M:%S %Y %Z")
-                    days = (expiry - datetime.utcnow()).days
+                    days = (expiry - datetime.now(timezone.utc)).days
                     
                     if days < 0:
                         status = CheckStatus.ERROR
@@ -242,7 +242,7 @@ class CertsPlugin(BasePlugin):
                 if "notAfter" in status:
                     try:
                         expiry = datetime.fromisoformat(status["notAfter"])
-                        days = (expiry - datetime.utcnow()).days
+                        days = (expiry - datetime.now(timezone.utc)).days
                         
                         if days < 0:
                             status_level = CheckStatus.ERROR

@@ -177,23 +177,11 @@ def check_env() -> list[str]:
         missing.append("TELEGRAM_ALLOWED_IDS(unparsable)")
     return missing
 
-async def fetch_jira_components() -> list[str]:
-    """Fetch valid repo components from Jira project metadata (dynamic, no hardcoded list)."""
-    try:
-        import urllib.request
-        import urllib.error
-        import base64
-        import json
-        EMAIL = os.environ.get("ATLASSIAN_EMAIL", "")
-        TOKEN = os.environ.get("ATLASSIAN_API_TOKEN", "")
-        if not EMAIL or not TOKEN:
-            return []
-        raw = base64.b64encode(f"{EMAIL}:{TOKEN}".encode()).decode()
-        headers = {"Authorization": f"Basic {raw}", "Accept": "application/json"}
-        url = f"https://{JIRA_CLOUD_ID}.atlassian.net/rest/api/3/project/{JIRA_PROJECT_KEY}/components"
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode())
-        return [c["name"] for c in data if c.get("name")]
-    except Exception:
-        return list(CFG.get("repos", {}).keys())
+def fetch_jira_components() -> list[str]:
+    """Return canonical repo list from config/narad.json (single source of truth).
+
+    Jira project components are managed separately in Jira UI for issue tagging.
+    This function returns the authoritative list of active repos from narad's config.
+    Retired/merged repos (karma->vishwakarma, udhyam/bepara->chitragupta) are excluded.
+    """
+    return list(CFG.get("repos", {}).keys())

@@ -4,7 +4,7 @@ Monitors system logs, application logs for error patterns.
 """
 import asyncio
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from .base import BasePlugin, CheckResult, CheckStatus, RunContext
@@ -90,7 +90,7 @@ class LogsPlugin(BasePlugin):
     async def _check_journal(self, source: dict, context: RunContext) -> list[CheckResult]:
         """Check systemd journal for errors."""
         units = source.get("units", ["docker", "kubelet", "nginx"])
-        since = self._last_check.get("journal", datetime.utcnow() - timedelta(minutes=1))
+        since = self._last_check.get("journal", datetime.now(timezone.utc) - timedelta(minutes=1))
         
         for unit in units:
             try:
@@ -135,7 +135,7 @@ class LogsPlugin(BasePlugin):
                             run_id=context.run_id,
                         )]
                 
-                self._last_check["journal"] = datetime.utcnow()
+                self._last_check["journal"] = datetime.now(timezone.utc)
                 
             except TimeoutError:
                 print(f"Timeout checking journal for {unit}")

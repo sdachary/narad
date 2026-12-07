@@ -2,7 +2,7 @@
 Kubernetes Health Plugin for Narad.
 Monitors pods, nodes, certificates, and resources.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from .base import BasePlugin, CheckResult, CheckStatus, RunContext
@@ -161,7 +161,7 @@ class K8sPlugin(BasePlugin):
                 
                 # Check node age for potential issues
                 if node.metadata.creation_timestamp:
-                    age = datetime.utcnow() - node.metadata.creation_timestamp.replace(tzinfo=None)
+                    age = datetime.now(timezone.utc) - node.metadata.creation_timestamp.replace(tzinfo=None)
                     if age > timedelta(days=365):
                         results.append(CheckResult(
                             plugin=self.name,
@@ -192,7 +192,7 @@ class K8sPlugin(BasePlugin):
                 if "notAfter" in status:
                     try:
                         expiry = datetime.fromisoformat(status["notAfter"])
-                        days_remaining = (expiry - datetime.utcnow()).days
+                        days_remaining = (expiry - datetime.now(timezone.utc)).days
                         
                         if days_remaining < 0:
                             status_level = CheckStatus.ERROR

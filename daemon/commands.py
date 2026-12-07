@@ -12,16 +12,16 @@ import daemon.config as cfg
 import daemon.db as db
 import daemon.gitops as gitops
 import daemon.merger as merger
-import daemon.github_tasks as tasks
+import daemon.jira_tasks as tasks
 import daemon.telegram as tg
 
 log = logging.getLogger("narad.commands")
 
 # registry of every owner action
-ACTIONS = ("approve", "reject", "status", "pause", "resume", "pick", "help",
+ACTIONS = ("approve", "reject", "status", "pause", "resume", "pick", "help", "claim", "report",
            "freeze", "unfreeze", "veto", "merge", "revert", "digest")
 
-HELP_TEXT = ("narad commands: /status /pause /resume /approve <id> /reject <id> "
+HELP_TEXT = ("narad commands: /status /pause /resume /approve <id> /reject <id> /claim <executor> <run> /report <executor> <run> <outcome> "
              "/freeze /unfreeze /veto <run> /merge <run> /revert <run> /digest "
              "- or just talk: 'what's pending', 'approve the karma one'")
 
@@ -82,6 +82,35 @@ async def _run(conn, pause, action, arg, reply, chat, client) -> dict:
         # the gate reminder is unconditional: "pick" is a nudge, never an approval
         return {"ok": True, "action": action,
                 "reply": f"{reply or 'noted'} - approval still required (/approve <id>)"}
+    if action == "claim":
+        # claim <executor_id> <run_id>
+        parts = (arg or "").split()
+        if len(parts) != 2:
+            return {"ok": False, "action": action, "reply": "usage: /claim <executor_id> <run_id>"}
+        executor_id, run_id_str = parts
+        try:
+            run_id = int(run_id_str)
+        except ValueError:
+            return {"ok": False, "action": action, "reply": f"invalid run_id: {run_id_str}"}
+        import daemon.db as agent_db
+        result = agent_db.claim_task(conn, executor_id, run_id)
+        return {"ok": result.get("ok", False), "action": action,
+                "reply": result.get("error") or f"claimed run {run_id} for executor {executor_id}"}
+    if action == "report":
+        # report <executor_id> <run_id> <outcome> [report_text]
+        parts = (arg or "").split(maxsplit=3)
+        if len(parts) < 3:
+            return {"ok": False, "action": action, "reply": "usage: /report <executor_id> <run_id> <outcome> [report]"}
+        executor_id, run_id_str, outcome = parts[0], parts[1], parts[2]
+        report_text = parts[3] if len(parts) > 3 else ""
+        try:
+            run_id = int(run_id_str)
+        except ValueError:
+            return {"ok": False, "action": action, "reply": f"invalid run_id: {run_id_str}"}
+        import daemon.db as agent_db
+        result = agent_db.report_task(conn, executor_id, run_id, outcome, report_text)
+        return {"ok": result.get("ok", False), "action": action,
+                "reply": result.get("error") or f"reported {outcome} for run {run_id} by executor {executor_id}"}
     if action == "help":
         return {"ok": True, "action": action, "reply": reply or HELP_TEXT}
     if action == "veto":

@@ -623,7 +623,7 @@ async def _ask(conn, pause, text: str, read_only: bool = False) -> dict:
 
 async def _cards() -> list[dict]:
     """Notion cards, read through narad's adapter (the hub never talks to Notion)."""
-    import daemon.github_tasks as tasks
+    import daemon.jira_tasks as tasks
     async with httpx.AsyncClient(timeout=10) as client:
         return await tasks.fetch_open_tasks(client)
 
@@ -632,7 +632,7 @@ async def _card(title: str, desc: str) -> dict:
     """Create a card in Proposed. The shared validator runs FIRST (D6/S3), so a card
     that is not cold-pickable is refused with its problems instead of landing on the board."""
     import daemon.cardcheck as cardcheck
-    import daemon.github_tasks as tasks
+    import daemon.jira_tasks as tasks
     ok, problems = cardcheck.validate_card({"title": title, "desc": desc})
     if not ok:
         return {"ok": False, "action": "card", "reply": "card not cold-pickable", "problems": problems}

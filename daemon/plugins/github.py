@@ -4,7 +4,7 @@ Monitors deployment status from GitHub Actions and GitLab CI/CD.
 
 Enhanced with AcharyLab Project Tracker (Project #4) support.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 import httpx
@@ -105,7 +105,7 @@ class GitHubPlugin(BasePlugin):
             params={
                 "per_page": 20,
                 "status": "completed",
-                "created": f">{datetime.utcnow() - timedelta(hours=24):%Y-%m-%d}",
+                "created": f">{datetime.now(timezone.utc) - timedelta(hours=24):%Y-%m-%d}",
             }
         )
         
@@ -158,12 +158,12 @@ class GitHubPlugin(BasePlugin):
         return mapping.get(conclusion, CheckStatus.UNKNOWN)
     
     async def check_project_tasks(self, context: RunContext) -> list[CheckResult]:
-        """Check AcharyLab Project Tracker (Project #4) for task updates.
+        """Check Jira KAN for task updates.
         
-        This method uses the github_tasks module to fetch tasks from the project.
+        This method uses the jira_tasks module to fetch tasks from the project.
         """
         try:
-            from daemon import github_tasks as tasks
+            from daemon import jira_tasks as tasks
             
             project_tasks = await tasks.fetch_project_tasks(self.project_number)
             
@@ -280,7 +280,7 @@ class GitLabPlugin(BasePlugin):
         results = []
         
         # Get recent pipelines
-        since = (datetime.utcnow() - timedelta(hours=24)).isoformat()
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         resp = await client.get(
             f"/projects/{project_id}/pipelines",
             params={

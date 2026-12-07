@@ -1,6 +1,6 @@
 """Scheduler lifecycle events reach the live Collider stream."""
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -56,7 +56,7 @@ def test_plugin_check_emits_run_advanced():
     state.update_run = AsyncMock()
 
     sched = scheduler.Scheduler(state, {"health": plugin})
-    sched._current_run = SimpleNamespace(id=99, started_at=datetime.utcnow())
+    sched._current_run = SimpleNamespace(id=99, started_at=datetime.now(timezone.utc))
 
     async def run():
         with patch.object(scheduler, "get_event_stream", return_value=stream):

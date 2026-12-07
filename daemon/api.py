@@ -51,6 +51,17 @@ class StateChangeResponse(BaseModel):
     notification_id: str | None = None
     message: str = "State change recorded"""
 
+class CommandRequest(BaseModel):
+    action: str
+    arg: str | None = None
+    reply: str | None = None
+
+class CommandResponse(BaseModel):
+    ok: bool
+    action: str
+    reply: str
+
+
 
 # U6 / decision U-6: Cloudflare Access identity on mutating endpoints.
 # When CF_ACCESS_AUD (and CF_ACCESS_TEAM_DOMAIN) are configured, POST/PUT/DELETE
@@ -580,33 +591,78 @@ def create_webui_app(narad_app) -> FastAPI:
         )
 
     @app.post("/api/ask")
-    async def api_ask(payload: dict):
-        """Read-only question/command router (backs mcp-hub's narad_ask).
-
-        Mutating intents (freeze/liftfreeze/revert/approve/merge/pause/resume)
-        are refused — owner actions require the step-up path in /api/actions/*.
-        """
-        text = str((payload or {}).get("text", "")).strip()
-        (payload or {}).get("read_only", True)
-        if not text:
-            return {"ok": False, "error": "empty question"}
-        low = text.lower()
-        if any(w in low for w in ("freeze", "liftfreeze", "revert", "approve",
-                                   "merge", "pause", "resume", "kill", "reject")):
-            return {"ok": False, "error": "mutating intents are refused; use Needs You with a fresh nonce"}
-        verb = low.split()[0]
+    @app.post("/api/cmd")
+    async def api_cmd(payload: CommandRequest):
+        """Execute a command via the unified dispatch path (backs dashboard console & MCP Hub)."""
+        import sqlite3
+        # Create synchronous connection for commands.execute (which uses sync sqlite3)
+        conn = sqlite3.connect("/data/narad.db")
+        conn.row_factory = sqlite3.Row
         try:
-            if verb in ("status", "fleet"):
-                snap = await narad_app.state.snapshot() if hasattr(narad_app.state, "snapshot") else {}
-                runs = snap.get("runs", [])
-                return {"ok": True, "answer": f"{len(runs)} runs in the current snapshot."}
-            if verb in ("health",):
-                return {"ok": True, "answer": "Health checks are reported in the Service Status tab."}
-            if verb in ("help",):
-                return {"ok": True, "answer": "Ask about status, health, runs, needs-you, or events. Mutating actions need Needs You + CONFIRM."}
-            return {"ok": True, "answer": f"I can report on state, runs and health; I cannot act on {verb!r} directly."}
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": str(e)[:200]}
+            import httpx
+            from . import commands
+            async with httpx.AsyncClient() as client:
+                out = await commands.execute(
+                    conn=conn,
+                    pause=narad_app.pause,
+                    action=payload.action,
+                    arg=payload.arg,
+                    reply=payload.reply or "",
+                    client=client
+                )
+            return out
+        except Exception as e:
+            return {"ok": False, "action": payload.action, "reply": str(e)[:300]}
+        finally:
+            conn.close()
+
+    @app.post("/api/approve/{approval_id}")
+    async def api_approve(approval_id: str):
+        """Approve a pending approval via the unified dispatch path."""
+        import sqlite3
+        conn = sqlite3.connect("/data/narad.db")
+        conn.row_factory = sqlite3.Row
+        try:
+            import httpx
+            from . import commands
+            async with httpx.AsyncClient() as client:
+                out = await commands.execute(
+                    conn=conn,
+                    pause=narad_app.pause,
+                    action="approve",
+                    arg=approval_id,
+                    client=client
+                )
+            return out
+        except Exception as e:
+            return {"ok": False, "action": "approve", "reply": str(e)[:300]}
+        finally:
+            conn.close()
+
+    @app.post("/api/reject/{approval_id}")
+    async def api_reject(approval_id: str):
+        """Reject a pending approval via the unified dispatch path."""
+        import sqlite3
+        conn = sqlite3.connect("/data/narad.db")
+        conn.row_factory = sqlite3.Row
+        try:
+            import httpx
+            from . import commands
+            async with httpx.AsyncClient() as client:
+                out = await commands.execute(
+                    conn=conn,
+                    pause=narad_app.pause,
+                    action="reject",
+                    arg=approval_id,
+                    client=client
+                )
+            return out
+        except Exception as e:
+            return {"ok": False, "action": "reject", "reply": str(e)[:300]}
+        finally:
+            conn.close()
+
+
 
     @app.get("/api/ask/stream")
     async def api_ask_stream(text: str = ""):
@@ -648,6 +704,14 @@ def create_webui_app(narad_app) -> FastAPI:
             raise HTTPException(status_code=404, detail="Run not found")
         return {"id": run.id, "app_name": run.app_name, "environment": run.environment, "status": run.status, "outcome": run.outcome, "started_at": run.started_at.isoformat() if run.started_at else None, "finished_at": run.finished_at.isoformat() if run.finished_at else None, "details": run.details, "plugin_results": run.plugin_results}
 
+    @app.get("/api/lessons")
+    async def get_lessons(after: int = Query(0, description="Only return lessons with seq > after"), limit: int = Query(200, description="Max lessons to return")):
+        """Return lessons for hub ingestion (Mem2/Mem3 sync)."""
+        from .db import read_lessons
+        rows = read_lessons(after=after)
+        hi = max([int(r.get("seq") or 0) for r in rows], default=after)
+        return {"count": len(rows), "high_water": hi, "lessons": rows[-limit:] if limit > 0 else rows}
+
     @app.get("/api/events")
     async def get_events(level: str | None = None, source: str | None = None, limit: int = 100):
         state = narad_app.state
@@ -687,10 +751,10 @@ def create_webui_app(narad_app) -> FastAPI:
 
     @app.get("/api/cards")
     async def get_cards(status: str | None = None, limit: int = 50):
-        """List GitHub Project #4 tasks narad sees, optionally filtered by status."""
+        """List Jira KAN tasks narad sees, optionally filtered by status."""
         try:
             import httpx
-            from daemon import github_tasks as tasks
+            from daemon import jira_tasks as tasks
             async with httpx.AsyncClient(timeout=10.0) as client:
                 cards = await tasks.fetch_open_tasks(client)
             if status:
@@ -704,7 +768,7 @@ def create_webui_app(narad_app) -> FastAPI:
         """Propose a new task (lands as Backlog; narad's validator may refuse it)."""
         try:
             import httpx
-            from daemon import github_tasks as tasks
+            from daemon import jira_tasks as tasks
             ok, problems = __import__('daemon.cardcheck', fromlist=['validate_card']).validate_card(
                 {"title": card.title, "desc": card.desc})
             if not ok:
@@ -1126,6 +1190,103 @@ def create_webui_app(narad_app) -> FastAPI:
     @app.get("/")
     async def root():
         return RedirectResponse(url="/shell/")
+
+
+    # ============ Roving Executor endpoints (KAN-52) ============
+
+    class ClaimRequest(BaseModel):
+        executor_id: str
+        run_id: int
+
+    class ClaimResponse(BaseModel):
+        ok: bool
+        claim_id: int | None = None
+        executor_id: str | None = None
+        run_id: int | None = None
+        claimed_at: float | None = None
+        error: str | None = None
+
+    @app.post("/api/claim", response_model=ClaimResponse)
+    async def api_claim(payload: ClaimRequest):
+        """Claim a task for a roving executor.
+        
+        An executor (e.g., vishwakarma, darpan) claims a run/task to work on.
+        Returns the claim record or an error if already claimed.
+        """
+        from .db import open_db, claim_task
+        
+        conn = open_db()
+        result = claim_task(conn, payload.executor_id, payload.run_id)
+        return ClaimResponse(**result)
+
+    class ReportRequest(BaseModel):
+        executor_id: str
+        run_id: int
+        outcome: str  # ok, failed, error
+        report: str = ""
+
+    class ReportResponse(BaseModel):
+        ok: bool
+        claim_id: int | None = None
+        reported_at: float | None = None
+        error: str | None = None
+
+    @app.post("/api/report", response_model=ReportResponse)
+    async def api_report(payload: ReportRequest):
+        """Report the result of a claimed task.
+        
+        An executor reports the outcome of a task it claimed.
+        Updates both the claim record and the run record.
+        """
+        from .db import open_db, report_task
+        
+        conn = open_db()
+        result = report_task(conn, payload.executor_id, payload.run_id, payload.outcome, payload.report)
+        return ReportResponse(**result)
+
+    @app.get("/api/claims/pending")
+    async def api_pending_claims():
+        """Get all pending (unreported) claims."""
+        from .db import open_db, get_pending_claims
+        
+        conn = open_db()
+        claims = get_pending_claims(conn)
+        return {
+            "claims": [
+                {
+                    "claim_id": c["id"],
+                    "executor_id": c["executor_id"],
+                    "run_id": c["run_id"],
+                    "title": c["title"],
+                    "repo": c["repo"],
+                    "claimed_at": c["claimed_at"]
+                }
+                for c in claims
+            ]
+        }
+
+    @app.get("/api/claims/executor/{executor_id}")
+    async def api_executor_claims(executor_id: str):
+        """Get all claims for a specific executor."""
+        from .db import open_db, get_executor_claims
+        
+        conn = open_db()
+        claims = get_executor_claims(conn, executor_id)
+        return {
+            "claims": [
+                {
+                    "claim_id": c["id"],
+                    "executor_id": c["executor_id"],
+                    "run_id": c["run_id"],
+                    "claimed_at": c["claimed_at"],
+                    "reported_at": c["reported_at"],
+                    "outcome": c["outcome"],
+                    "report": c["report"]
+                }
+                for c in claims
+            ]
+        }
+
 
     return app
 

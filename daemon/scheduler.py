@@ -5,7 +5,7 @@ Manages periodic plugin checks and run lifecycle with per-plugin poll intervals.
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from .api import EventType, StreamEvent, get_event_stream
@@ -143,7 +143,7 @@ class Scheduler:
                 await asyncio.sleep(10)  # Check every 10 seconds
                 
                 # Runs span one global cycle, then close and reopen
-                if self._current_run and (datetime.utcnow() - self._current_run.started_at).total_seconds() >= self.global_poll_interval:
+                if self._current_run and (datetime.now(timezone.utc) - self._current_run.started_at).total_seconds() >= self.global_poll_interval:
                     finished_id = self._current_run.id
                     await self.state.finish_run(
                         finished_id,
@@ -155,12 +155,12 @@ class Scheduler:
                 
                 # Check each plugin if it's due to run
                 for plugin_name, schedule in self.plugin_schedules.items():
-                    if schedule.should_run(datetime.utcnow()):
+                    if schedule.should_run(datetime.now(timezone.utc)):
                         plugin = self.plugins.get(plugin_name)
                         if plugin:
                             logger.debug(f"Running scheduled check for {plugin_name}")
                             await self._run_plugin_check(plugin, plugin_name)
-                            schedule.mark_run(datetime.utcnow())
+                            schedule.mark_run(datetime.now(timezone.utc))
                 
                 # Also run a full cycle periodically for any plugins not in schedule
                 # or for global checks
@@ -320,7 +320,7 @@ class Scheduler:
                 
                 # Check if current run has been running too long
                 if self._current_run:
-                    elapsed = (datetime.utcnow() - self._current_run.started_at).total_seconds()
+                    elapsed = (datetime.now(timezone.utc) - self._current_run.started_at).total_seconds()
                     if elapsed > 3600:  # 1 hour max
                         logger.info("Run exceeded max duration, creating new run")
                         await self.state.finish_run(

@@ -10,7 +10,7 @@ A self-hosted security and DevOps observer running on **oradev**. It watches CI,
 - **Chat** — streams answers from `/api/ask/stream` with `/api/ask` JSON fallback; mutate intents are refused in chat.
 - **Monitoring plugins** — GitHub/GitLab CI, Kubernetes, system metrics, logs, secrets, certificates and HTTP health checks. Discovered dynamically from `daemon/plugins/`.
 - **Alerts** — deduplicated Telegram notifications; structured JSON logs (optional OTLP signal).
-- **Task plane** — `daemon/github_tasks.py` calls mcp-hub's GitHub tools over HTTP. GitHub Project #4 is the single source of truth for tasks.
+- **Task plane** — `daemon/jira_tasks.py` calls Jira Cloud REST (KAN project) with ATLASSIAN_EMAIL + ATLASSIAN_API_TOKEN. GitHub Project #4 is closed history; Jira KAN is the single source of truth for tasks.
 
 ## Live endpoints
 
