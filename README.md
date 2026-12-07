@@ -62,6 +62,7 @@ Config lives in `config/narad.json` (status priorities, repos, merge tiers, caps
 - [ARCHITECTURE-NOTES.md](ARCHITECTURE-NOTES.md) — daemon module split
 - [EVENT_SOURCING.md](EVENT_SOURCING.md) — SQLite + JSONL + typed stream events
 - [CONTRIBUTING-SECURITY.md](CONTRIBUTING-SECURITY.md) — Cloudflare token rotation, OIDC status
+- [license/README.md](license/README.md) — licence-key Worker (issue/validate, D1, offline grace)
 - [logs/session.md in the wiki](https://github.com/sdachary/acharylab-knowledge) — session history
 
 ## Notes
