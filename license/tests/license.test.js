@@ -159,6 +159,30 @@ test("revoked=1 fails validation immediately", async () => {
   }
 });
 
+test("/revoke is admin-only and cuts the key off", async () => {
+  const { mf, call } = await harness();
+  try {
+    const issued = await (await call("/issue", { tier: "pro", customer_email: "a@b.c" },
+      { "X-Admin-Token": ADMIN })).json();
+    assert.equal((await call("/validate", { key: issued.key, install_id: "i" })).status, 200);
+
+    assert.equal((await call("/revoke", { key: issued.key })).status, 401);
+    assert.equal((await call("/revoke", { key: issued.key },
+      { "X-Admin-Token": ADMIN })).status, 200);
+    // revoking twice is harmless and reports success: D1 counts the matched row
+    assert.equal((await call("/revoke", { key: issued.key },
+      { "X-Admin-Token": ADMIN })).status, 200);
+    assert.equal((await call("/revoke", { key: makeKey() },
+      { "X-Admin-Token": ADMIN })).status, 404, "unknown key");
+
+    const refused = await call("/validate", { key: issued.key, install_id: "i" });
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).reason, "revoked");
+  } finally {
+    await mf.dispose();
+  }
+});
+
 test("a second install on one key is refused", async () => {
   const { mf, call } = await harness();
   try {

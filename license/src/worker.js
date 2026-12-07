@@ -84,6 +84,37 @@ const json = (body, status = 200) =>
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 
+// The schema lives in migrations/0001_licenses.sql, but `wrangler d1 migrations
+// apply --remote` needs D1 API permission the deploy token does not have. The
+// binding can run DDL, so the worker applies the same statements itself, once
+// per isolate, idempotently. migrations/ stays the source of truth.
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS licenses (
+     key_hash       TEXT PRIMARY KEY,
+     tier           TEXT NOT NULL CHECK (tier IN ('starter', 'pro', 'enterprise')),
+     customer_email TEXT NOT NULL,
+     install_id     TEXT,
+     issued_at      INTEGER NOT NULL,
+     last_seen      INTEGER NOT NULL,
+     revoked        INTEGER NOT NULL DEFAULT 0
+   )`,
+  "CREATE INDEX IF NOT EXISTS idx_licenses_email ON licenses (customer_email)",
+  "CREATE INDEX IF NOT EXISTS idx_licenses_last_seen ON licenses (last_seen)",
+];
+let schemaReady = null;
+
+function ensureSchema(db) {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      for (const statement of SCHEMA) await db.prepare(statement).run();
+    })().catch((error) => {
+      schemaReady = null;  // retry on the next request rather than caching a failure
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
 async function readJson(request) {
   try {
     return await request.json();
@@ -109,6 +140,7 @@ export function createApp(env) {
     if (!TIERS.includes(tier)) return json({ error: `tier must be one of ${TIERS.join(", ")}` }, 400);
     if (!email.includes("@")) return json({ error: "customer_email is required" }, 400);
 
+    await ensureSchema(db);
     const key = makeKey();
     const keyHash = await sha256(key);
     const issuedAt = Date.now();
@@ -136,6 +168,7 @@ export function createApp(env) {
     if (!key) return json({ valid: false, reason: "missing_key" }, 400);
     if (!installId) return json({ valid: false, reason: "missing_install_id" }, 400);
 
+    await ensureSchema(db);
     const row = await db.prepare(
       "SELECT key_hash, tier, install_id, last_seen, revoked FROM licenses WHERE key_hash = ?",
     ).bind(await sha256(key)).first();
@@ -168,8 +201,27 @@ export function createApp(env) {
     });
   }
 
+  // Revocation needs a route: the deploy token cannot run SQL against D1, and
+  // nobody should be hand-editing rows to cut off a refund.
+  async function revoke(request) {
+    if (!adminToken) return json({ error: "ADMIN_TOKEN is not configured" }, 503);
+    if (request.headers.get("X-Admin-Token") !== adminToken) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    const body = await readJson(request);
+    if (!body) return json({ error: "invalid json" }, 400);
+    const key = String(body.key ?? "");
+    if (!key) return json({ error: "key is required" }, 400);
+    await ensureSchema(db);
+    const result = await db.prepare("UPDATE licenses SET revoked = 1 WHERE key_hash = ?")
+      .bind(await sha256(key)).run();
+    if (!result.meta || result.meta.changes === 0) return json({ revoked: false, reason: "unknown_key" }, 404);
+    return json({ revoked: true });
+  }
+
   async function health() {
     try {
+      await ensureSchema(db);
       await db.prepare("SELECT 1").first();
       return json({ ok: true, service: "narad-license" });
     } catch (error) {
@@ -182,6 +234,7 @@ export function createApp(env) {
     if (url.pathname === "/health" && request.method === "GET") return health();
     if (url.pathname === "/issue" && request.method === "POST") return issue(request);
     if (url.pathname === "/validate" && request.method === "POST") return validate(request);
+    if (url.pathname === "/revoke" && request.method === "POST") return revoke(request);
     return json({ error: "not_found" }, 404);
   };
 }

@@ -20,6 +20,7 @@ sits in the daemon's config.
 |---|---|---|
 | `POST /issue` | `{tier, customer_email, install_id?}` | Needs `X-Admin-Token`. Returns `{key, tier, signed_token, expires_at}`. The key is shown **once**. |
 | `POST /validate` | `{key, install_id, token?}` | Returns `{valid, tier, signed_token, expires_at, grace_until}`. Records `last_seen`, claims the install on first call. |
+| `POST /revoke` | `{key}` | Needs `X-Admin-Token`. Sets `revoked=1`; validation fails with `403` from the next call. |
 | `GET /health` | — | `{ok, service}`, `503` if D1 is unreachable. |
 
 Failure reasons: `missing_key`, `missing_install_id`, `unknown_key`, `revoked`,

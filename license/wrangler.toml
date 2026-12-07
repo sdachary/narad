@@ -10,7 +10,7 @@ compatibility_date = "2026-01-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "narad-license"
-database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+database_id = "e971744c-c7ac-4d9c-9488-2d928bed6968"
 migrations_dir = "migrations"
 
 [vars]
