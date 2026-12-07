@@ -134,11 +134,17 @@ def _issue_repo(fields: dict) -> str:
 
 
 async def fetch_open_tasks(client=None, project_key: str = None) -> list[dict]:
-    """Fetch open issues from Jira KAN, paginated, in narad's card shape."""
+    """Fetch open issues from Jira KAN, paginated, in narad's card shape.
+
+    Only **pickable** work units are returned: Features and Tasks. Epics are
+    containers (they close when their children are Done) and Subtasks are phases
+    executed *within* a Feature's session - neither is a cold-pickable unit for
+    the autonomous loop.
+    """
     project = project_key or JIRA_PROJECT
     base = {
         "jql": f"project = {project} AND status != Done ORDER BY updated DESC",
-        "fields": "summary,status,description,labels,components,updated",
+        "fields": "summary,status,description,labels,components,updated,issuetype",
         "maxResults": 100,
     }
     tasks = []
@@ -150,6 +156,9 @@ async def fetch_open_tasks(client=None, project_key: str = None) -> list[dict]:
         data = _request("GET", "/search/jql", params=params)
         for item in data.get("issues", []):
             f = item.get("fields") or {}
+            itype = ((f.get("issuetype") or {}).get("name", "") or "").lower()
+            if itype in ("epic", "subtask", "sub-task"):
+                continue  # containers / phases, not pickable units
             labels = [str(x) for x in (f.get("labels") or [])]
             status = (f.get("status") or {}).get("name", "")
             key = item.get("key", "")
