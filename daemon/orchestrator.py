@@ -280,7 +280,7 @@ async def act(client, conn, page):
 
 
 async def hygiene_run(client, conn, page):
-    work_dir = Path(os.environ.get("NARAD_WORK_DIR", str(Path.home() / "Work")))
+    work_dir = cfg.WORK_DIR
     if not work_dir.exists():
         await _safe_telegram_send(client, "Hygiene: work dir not found")
         db.finish_run(conn, 0, "error", "work dir missing")
