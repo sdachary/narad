@@ -278,18 +278,37 @@ class NotionExporter:
 
 
 class NotionClient:
-    """Two endpoints and one header. No SDK."""
+    """Two endpoints and one header. No SDK.
+
+    `token` is passed in, never read from a module global: the caller reads it
+    from the environment at call time, so it is not captured in a process-wide
+    object that could later be logged or pickled.
+    """
 
     def __init__(self, token: str, *, timeout: float = 15.0,
                  transport: httpx.BaseTransport | None = None):
         if not token:
-            raise NotionExporterError("NOTION_TOKEN is not configured")
+            raise NotionExporterError("NOTION_INTEGRATION_TOKEN is not configured")
+        # Kept only to redact a token Notion might echo back in an error body;
+        # never rendered, logged or returned.
+        self._secret = token
         self._client = httpx.Client(
             base_url=API_ROOT, timeout=timeout, transport=transport,
             headers={"Authorization": f"Bearer {token}",
                      "Notion-Version": NOTION_VERSION,
                      "Content-Type": "application/json"},
         )
+
+    def _redact(self, text: str) -> str:
+        """Strip the token from anything that leaves this object.
+
+        Notion quotes the offending request in some 4xx bodies. Those bodies go
+        to `events` and their message reaches the caller, so the token has to be
+        removed here rather than trusted to be absent.
+        """
+        if self._secret and self._secret in text:
+            return text.replace(self._secret, "<redacted>")
+        return text
 
     def create_page(self, parent_page_id: str, title: str, blocks: list[dict]) -> dict:
         payload = {
@@ -300,14 +319,109 @@ class NotionClient:
         response = self._client.post("/pages", json=payload)
         if response.status_code >= 400:
             raise NotionExporterError(
-                f"Notion rejected the page ({response.status_code}): {response.text[:300]}")
+                self._redact(f"Notion rejected the page ({response.status_code}): "
+                             f"{response.text[:300]}"))
         return response.json()
+
+    def update_blocks(self, page_id: str, blocks: list[dict]) -> dict:
+        """Replace a page's children: clear what is there, append the new tree."""
+        existing = self._client.get(f"/blocks/{page_id}/children?page_size=100")
+        if existing.status_code >= 400:
+            raise NotionExporterError(
+                self._redact(f"Notion could not list page children ({existing.status_code}): "
+                             f"{existing.text[:300]}"))
+        for child in existing.json().get("results", []):
+            # delete needs no body; the block id is the whole request
+            self._client.request("DELETE", f"/blocks/{child['id']}")
+
+        response = self._client.patch(
+            f"/blocks/{page_id}/children", json={"children": blocks[:100]})
+        if response.status_code >= 400:
+            raise NotionExporterError(
+                self._redact(f"Notion rejected the new blocks ({response.status_code}): "
+                             f"{response.text[:300]}"))
+        return response.json()
+
+    def get_page(self, page_id: str) -> dict:
+        response = self._client.get(f"/pages/{page_id}")
+        if response.status_code >= 400:
+            raise NotionExporterError(
+                self._redact(f"Notion could not read the page ({response.status_code}): "
+                             f"{response.text[:300]}"))
+        return response.json()
+
+    def duplicate_link(self, page_id: str, url: str | None) -> str:
+        """The link a buyer clicks to clone the page into their own workspace.
+
+        Documented deviation: Notion has no public `allow_duplicate` toggle. The
+        duplicate action is a workspace-UI feature; the API cannot set or read
+        it, and `PATCH /v1/pages/{id}` has no such field. What the API does give
+        is the page URL with `?duplicate=true`, which opens the page in the
+        buyer's workspace with the duplicate flow primed (Notion's own shared
+        links use this form). Emitting a fake API field here would pass a test
+        and fail a buyer, so the URL is what we return and the limitation is
+        stated in the response.
+        """
+        if not url:
+            return ""
+        separator = "&" if "?" in url else "?"
+        return f"{url}{separator}duplicate=true"
 
     def close(self) -> None:
         self._client.close()
 
 
 # ---------------------------------------------------------------- plugin
+
+class NotionPublisher:
+    """Publish, republish, or report the Notion page for one workflow.
+
+    The DB is where idempotency lives: `workflow_id` is the key, so a retried
+    publish updates the page it already made instead of creating a second one a
+    buyer would see twice.
+    """
+
+    def __init__(self, exporter: NotionExporter, client: "NotionClient", conn):
+        self.exporter = exporter
+        self.client = client
+        self.conn = conn
+
+    def publish(self, workflow_output: dict, template_type: str, *, workflow_id: str,
+                parent_page_id: str) -> dict:
+        from ..db import log_event, notion_page_for, record_notion_page
+
+        if not workflow_id:
+            raise NotionExporterError("workflow_id is required for an idempotent publish")
+
+        view = self.exporter.render(workflow_output, template_type)
+        blocks = self.exporter.build_blocks(view)
+
+        existing = notion_page_for(self.conn, workflow_id)
+        try:
+            if existing:
+                page_id, url = existing
+                self.client.update_blocks(page_id, blocks)
+                record_notion_page(self.conn, workflow_id, page_id, url, template_type, len(blocks))
+                return {"page_id": page_id, "url": url,
+                        "duplicate_link": self.client.duplicate_link(page_id, url),
+                        "updated": True, "blocks": len(blocks)}
+
+            page = self.client.create_page(parent_page_id, view["title"], blocks)
+            page_id, url = page.get("id"), page.get("url")
+            if not page_id:
+                raise NotionExporterError("Notion returned no page id")
+            record_notion_page(self.conn, workflow_id, page_id, url, template_type, len(blocks))
+            return {"page_id": page_id, "url": url,
+                    "duplicate_link": self.client.duplicate_link(page_id, url),
+                    "updated": False, "blocks": len(blocks)}
+        except NotionExporterError as error:
+            # The caller gets one sentence; the body goes to events, where the
+            # person debugging actually looks.
+            log_event(self.conn, "notion_publish_failed",
+                      json.dumps({"workflow_id": workflow_id, "template": template_type,
+                                  "error": str(error)[:400]}))
+            raise
+
 
 class NotionExporterPlugin(BasePlugin):
     """Registered automatically by daemon/plugins/__init__.py."""

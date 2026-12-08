@@ -802,6 +802,66 @@ def create_webui_app(narad_app) -> FastAPI:
         except Exception as e:
             raise HTTPException(500, str(e))
 
+    class NotionPublishRequest(BaseModel):
+        workflow_id: str
+        workflow_output: dict
+        template_type: str = "finance_dashboard"
+
+    @app.post("/api/notion/publish")
+    async def api_notion_publish(payload: NotionPublishRequest):
+        """Publish a workflow output as a Notion page in the seller workspace.
+
+        Same contract as any other plugin call: the token comes from the
+        environment at call time, the caller sees one clean sentence on failure,
+        and a republish of the same workflow_id updates instead of duplicating.
+        """
+        from .db import log_event, open_db
+        from .plugins.notion_exporter import (NotionClient, NotionExporter,
+                                              NotionExporterError, NotionPublisher)
+
+        token = os.environ.get("NOTION_INTEGRATION_TOKEN", "")
+        parent = os.environ.get("NOTION_TEMPLATE_PARENT_PAGE_ID", "")
+        if not token or not parent:
+            raise HTTPException(
+                503, "Notion publishing is not configured (NOTION_INTEGRATION_TOKEN "
+                     "and NOTION_TEMPLATE_PARENT_PAGE_ID are required)")
+
+        conn = open_db()
+        client = NotionClient(token)
+        try:
+            result = NotionPublisher(NotionExporter(), client, conn).publish(
+                payload.workflow_output, payload.template_type,
+                workflow_id=payload.workflow_id, parent_page_id=parent)
+        except NotionExporterError as error:
+            # Already logged to events by the publisher; the caller gets the
+            # message, never a stack trace and never the token.
+            raise HTTPException(502, str(error)) from None
+        finally:
+            client.close()
+        log_event(conn, "notion_publish_ok",
+                  json.dumps({"workflow_id": payload.workflow_id,
+                              "page_id": result["page_id"]}))
+        return result
+
+    @app.get("/api/notion/status/{page_id}")
+    async def api_notion_status(page_id: str):
+        """What Notion currently says about a page we published."""
+        from .plugins.notion_exporter import NotionClient, NotionExporterError
+
+        token = os.environ.get("NOTION_INTEGRATION_TOKEN", "")
+        if not token:
+            raise HTTPException(503, "Notion publishing is not configured")
+        client = NotionClient(token)
+        try:
+            page = client.get_page(page_id)
+        except NotionExporterError as error:
+            raise HTTPException(502, str(error)) from None
+        finally:
+            client.close()
+        return {"page_id": page.get("id"), "url": page.get("url"),
+                "archived": page.get("archived", False),
+                "last_edited": page.get("last_edited_time")}
+
     @app.post("/api/card")
     async def create_card(card: CardCreate):
         """Propose a new task (lands as Backlog; narad's validator may refuse it)."""

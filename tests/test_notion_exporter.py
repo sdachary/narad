@@ -210,7 +210,7 @@ class LivePathTest(unittest.TestCase):
     def test_no_token_is_an_error_not_a_silent_skip(self):
         with self.assertRaises(ne.NotionExporterError) as caught:
             ne.NotionClient("")
-        self.assertIn("NOTION_TOKEN", str(caught.exception))
+        self.assertIn("NOTION_INTEGRATION_TOKEN", str(caught.exception))
 
     def test_live_mode_requires_a_client_and_a_parent(self):
         with self.assertRaises(ne.NotionExporterError) as caught:

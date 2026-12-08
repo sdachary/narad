@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS approvals(
   detail TEXT, state TEXT DEFAULT 'pending', created REAL);
 CREATE TABLE IF NOT EXISTS events(
   ts REAL, kind TEXT, text TEXT);
+-- One row per workflow_id, so republishing updates the page it already made
+-- instead of creating a second one (KAN-272).
+CREATE TABLE IF NOT EXISTS notion_pages(
+  workflow_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, url TEXT,
+  template TEXT, blocks INTEGER, published REAL NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS flags(
   k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS merges(
@@ -109,6 +114,28 @@ def stats(conn: sqlite3.Connection) -> dict:
                              "(vetoed=1 OR (reverted_sha IS NOT NULL AND reverted_sha<>''))"),
         "touched_protected": one("SELECT COUNT(*) c FROM runs WHERE touched_protected=1"),
     }
+
+
+def notion_page_for(conn: sqlite3.Connection, workflow_id: str):
+    """The page this workflow already published, or None."""
+    return conn.execute(
+        "SELECT page_id, url FROM notion_pages WHERE workflow_id = ?", (workflow_id,)
+    ).fetchone()
+
+
+def record_notion_page(conn: sqlite3.Connection, workflow_id: str, page_id: str,
+                       url: str, template: str, blocks: int) -> None:
+    """Remember the page for a workflow, replacing any earlier row."""
+    now = time.time()
+    conn.execute(
+        """INSERT INTO notion_pages (workflow_id, page_id, url, template, blocks, published, updated)
+           VALUES (?,?,?,?,?,?,?)
+           ON CONFLICT(workflow_id) DO UPDATE SET
+             page_id = excluded.page_id, url = excluded.url, template = excluded.template,
+             blocks = excluded.blocks, updated = excluded.updated""",
+        (workflow_id, page_id, url, template, blocks, now, now),
+    )
+    conn.commit()
 
 
 def log_event(conn: sqlite3.Connection, kind: str, text: str) -> None:
