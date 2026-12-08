@@ -20,6 +20,24 @@ from .api import create_webui_app
 logger = logging.getLogger("narad")
 
 
+def _build_license_manager(config, data_dir):
+    """A LicenseManager, or a disabled one when no public key is compiled in."""
+    from .license import LicenseManager
+
+    pubkey_hex = (os.environ.get("NARAD_LICENSE_PUBKEY")
+                  or getattr(getattr(config, "narad", None), "license_pubkey", "")
+                  or "")
+    if not pubkey_hex:
+        logger.info("no NARAD_LICENSE_PUBKEY configured; licence checks disabled (free tier)")
+        return LicenseManager(b"")
+    try:
+        pubkey = bytes.fromhex(pubkey_hex)
+    except ValueError:
+        logger.error("NARAD_LICENSE_PUBKEY is not hex; licence checks disabled")
+        return LicenseManager(b"")
+    return LicenseManager(pubkey, state_path=os.path.join(str(data_dir), "license.json"))
+
+
 class Narad:
     """Main Narad application."""
     
@@ -67,6 +85,12 @@ class Narad:
         
         # Initialize state manager
         self.state = StateManager(self.config.narad.data_dir)
+
+        # Licence: verified offline from a public key compiled in, so startup
+        # never waits on the network. The phone-home runs in the background and
+        # only refreshes last_seen/revocation; a failure there is a warning, not
+        # an error. See daemon/license.py for the fail-open/fail-closed split.
+        self.license = _build_license_manager(self.config, self.data_dir)
         await self.state.initialize()
         
         # Initialize AI components - Multi-provider with fallback
@@ -160,6 +184,11 @@ class Narad:
     async def start(self):
         """Start the application."""
         self.running = True
+
+        # Licence refresh off the critical path: a slow or dead licence server
+        # must never delay the dashboard. The offline check already ran during
+        # initialize(), so this only refreshes last_seen and learns revocations.
+        asyncio.create_task(self._refresh_license())
         
         # Start scheduler
         await self.scheduler.start()
@@ -235,6 +264,22 @@ class Narad:
             await self.cloud_ai_client.close()
         
         logger.info("Narad shutdown complete")
+
+
+    async def _refresh_license(self):
+        """Phone home without blocking or raising. Log the outcome, move on."""
+        try:
+            status = await asyncio.to_thread(self.license.phone_home)
+            if status.licensed:
+                logger.info("licence ok: tier=%s state=%s", status.tier, status.state)
+            else:
+                logger.warning("licence %s: %s", status.state, status.message)
+        except Exception as error:  # noqa: BLE001 - a licence check never breaks the daemon
+            logger.warning("licence refresh failed (ignored): %s", error)
+
+    def license_status(self) -> dict:
+        """Current licence view, for /api/license and the 402 guard."""
+        return self.license.status().to_dict()
 
 
 def main():

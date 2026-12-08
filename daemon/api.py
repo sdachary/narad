@@ -484,6 +484,45 @@ def create_webui_app(narad_app) -> FastAPI:
     async def health():
         return {"status": "healthy", "timestamp": datetime.now(UTC).isoformat()}
 
+    def _license():
+        """The daemon's licence view, or a disabled one if main did not build it."""
+        try:
+            return narad_app.license
+        except AttributeError:
+            from .license import LicenseManager
+            return LicenseManager(b"")
+
+    def premium_gate(feature: str):
+        """402 when a premium feature is asked for on a tier that lacks it.
+
+        402, not 403: the request is well-formed and the user is who they say
+        they are, they just have not paid for this. Offline and no-server states
+        are already resolved inside LicenseStatus.licensed, so an unreachable
+        licence server never blocks a paying install here.
+        """
+        def dependency():
+            status = _license().status()
+            if not status.allows(feature):
+                raise HTTPException(status_code=402, detail=status.message)
+            return status
+        return dependency
+
+    @app.get("/api/license")
+    async def api_license():
+        """What this install is licensed for. Always 200: it is a status report."""
+        status = _license().status()
+        return {
+            "state": status.state,
+            "tier": status.tier,
+            "licensed": status.licensed,
+            "expires_at": status.expires_at,
+            "grace_until": status.grace_until,
+            "last_seen": status.last_seen,
+            "message": status.message,
+            "features": {name: status.allows(name)
+                         for name in ("dashboard", "notion_publish", "embed")},
+        }
+
     @app.get("/api/healthz", response_model=HealthzResponse)
     async def healthz():
         return {"ok": True}
