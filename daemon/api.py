@@ -819,7 +819,10 @@ def create_webui_app(narad_app) -> FastAPI:
         from .plugins.notion_exporter import (NotionClient, NotionExporter,
                                               NotionExporterError, NotionPublisher)
 
-        token = os.environ.get("NOTION_INTEGRATION_TOKEN", "")
+        # NOTION_TOKEN is the name oradev already carries; accept it so an
+        # existing install keeps working without duplicating the secret.
+        token = (os.environ.get("NOTION_INTEGRATION_TOKEN")
+                 or os.environ.get("NOTION_TOKEN", ""))
         parent = os.environ.get("NOTION_TEMPLATE_PARENT_PAGE_ID", "")
         if not token or not parent:
             raise HTTPException(
@@ -848,7 +851,8 @@ def create_webui_app(narad_app) -> FastAPI:
         """What Notion currently says about a page we published."""
         from .plugins.notion_exporter import NotionClient, NotionExporterError
 
-        token = os.environ.get("NOTION_INTEGRATION_TOKEN", "")
+        token = (os.environ.get("NOTION_INTEGRATION_TOKEN")
+                 or os.environ.get("NOTION_TOKEN", ""))
         if not token:
             raise HTTPException(503, "Notion publishing is not configured")
         client = NotionClient(token)
