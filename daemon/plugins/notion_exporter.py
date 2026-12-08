@@ -224,33 +224,37 @@ class NotionExporter:
             raise NotionExporterError(f"{template_type}.j2 did not render valid JSON: {error}") from error
 
     def build_blocks(self, view: dict) -> list[dict]:
-        """The template's view -> a Notion block tree."""
-        blocks: list[dict] = [heading_1(view["title"]),
-                              paragraph(f"As of {view['as_of']} · {view['currency']}")]
-        blocks.append(callout(view["rollup"], emoji="💰"))
+        """The template's view -> a Notion block tree.
 
-        blocks.append(heading_2("Accounts"))
-        if view["accounts"]:
-            blocks.append(database(
-                "Accounts",
-                ["Account", "Kind", "Balance"],
-                [[a["name"], a["kind"], a["balance"]] for a in view["accounts"]],
-            ))
-        else:
-            blocks.append(paragraph("No accounts recorded."))
+        One renderer for every template: a template emits a title, a subtitle and
+        a list of sections, and this turns each section into a table or a bullet
+        list. Three templates that each built their own blocks would be three
+        places for a block shape to drift.
+        """
+        blocks: list[dict] = [heading_1(view["title"])]
+        if view.get("subtitle"):
+            blocks.append(paragraph(view["subtitle"]))
+        for callout_text in view.get("callouts", []):
+            blocks.append(callout(callout_text, emoji=view.get("callout_emoji", "ℹ️")))
 
-        blocks.append(heading_2("Upcoming obligations"))
-        if view["obligations"]:
-            for obligation in view["obligations"]:
-                blocks.append(bulleted_list_item(
-                    f"{obligation['name']} · due {obligation['due']} · {obligation['amount']}"))
-        else:
-            blocks.append(paragraph("Nothing due."))
+        for section in view.get("sections", []):
+            table = section.get("table") or {}
+            bullets = section.get("bullets") or []
+            # An empty list is empty: the dict is still truthy, so test the rows.
+            if table.get("rows"):
+                blocks.append(heading_2(section["heading"]))
+                blocks.append(database(section["heading"], table["columns"], table["rows"]))
+            elif bullets:
+                blocks.append(heading_2(section["heading"]))
+                blocks.extend(bulleted_list_item(item) for item in bullets)
+            elif section.get("empty"):
+                blocks.append(heading_2(section["heading"]))
+                blocks.append(paragraph(section["empty"]))
+            # no rows, no bullets and no empty text means the section is optional:
+            # emit nothing, not a heading over a blank paragraph.
 
-        if view["notes"]:
-            blocks.append(heading_2("Notes"))
-            blocks.extend(bulleted_list_item(note) for note in view["notes"])
-
+        if len(blocks) < 2:
+            raise NotionExporterError("template produced no content")
         validate_blocks(blocks)
         return blocks
 

@@ -1,15 +1,34 @@
 {
-  "title": "{{ title }}",
-  "as_of": "{{ as_of }}",
-  "currency": "{{ currency }}",
-  "rollup": "Net worth {{ summary.net_worth }} · income {{ summary.month_income }} · spend {{ summary.month_expense }}",
-  "accounts": [{% for a in accounts %}
-    { "name": "{{ a.name }}", "kind": "{{ a.kind }}", "balance": "{{ a.balance }}" }{% if not loop.last %},{% endif %}{% endfor %}
+  "title": {{ title|tojson }},
+  "subtitle": {{ ("As of " ~ as_of ~ " · " ~ currency)|tojson }},
+  "callout_emoji": "💰",
+  "callouts": [
+    {{ ("Net worth " ~ summary.net_worth ~ " · income " ~ summary.month_income ~ " · spend " ~ summary.month_expense)|tojson }}
   ],
-  "obligations": [{% for o in obligations %}
-    { "name": "{{ o.name }}", "due": "{{ o.due }}", "amount": "{{ o.amount }}" }{% if not loop.last %},{% endif %}{% endfor %}
-  ],
-  "notes": [{% for n in notes %}
-    "{{ n }}"{% if not loop.last %},{% endif %}{% endfor %}
+  "sections": [
+    {
+      "heading": "Accounts",
+      "table": {
+        "columns": ["Account", "Kind", "Balance"],
+        "rows": [
+          {% for a in accounts %}{{ [a.name, a.kind, a.balance]|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+        ]
+      },
+      "empty": "No accounts recorded."
+    },
+    {
+      "heading": "Upcoming obligations",
+      "bullets": [
+        {% for o in obligations %}{{ (o.name ~ " · due " ~ o.due ~ " · " ~ o.amount)|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+      ],
+      "empty": "Nothing due."
+    },
+    {
+      "heading": "Notes",
+      "bullets": [
+        {% for n in notes %}{{ n|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+      ],
+      "empty": ""
+    }
   ]
 }
