@@ -113,6 +113,23 @@ class RenderTest(unittest.TestCase):
         second = pdfmod.render_pdf(blocks, title="Career tracker", subtitle="sample")
         self.assertEqual(first, second, "the preview changed between identical renders")
 
+    def test_a_preview_image_is_produced(self):
+        """A marketing image, from the same document as the PDF so they cannot drift."""
+        blocks = blocks_for("gst_compliance")
+        png = pdfmod.render_png(blocks, title="Sample GST", subtitle="period 2026-11")
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        self.assertGreater(len(png), 5000)
+        # PNG IHDR carries width and height as big-endian ints at bytes 16..24
+        width = int.from_bytes(png[16:20], "big")
+        height = int.from_bytes(png[20:24], "big")
+        self.assertEqual((width, height), pdfmod.COVER_SIZE)
+
+    def test_the_image_is_deterministic_too(self):
+        blocks = blocks_for("career_tracker")
+        first = pdfmod.render_png(blocks, title="Career tracker", subtitle="sample")
+        second = pdfmod.render_png(blocks, title="Career tracker", subtitle="sample")
+        self.assertEqual(first, second)
+
     def test_write_preview_creates_the_artifacts(self):
         blocks = blocks_for("finance_dashboard")
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,6 +138,8 @@ class RenderTest(unittest.TestCase):
             self.assertGreater(result["bytes"], 1000)
             self.assertGreaterEqual(result["pages"], 3)
             self.assertTrue(os.path.exists(Path(tmp) / "preview.html"))
+            self.assertTrue(os.path.exists(result["cover"]))
+            self.assertGreater(result["cover_bytes"], 5000)
 
 
 class NoNotionCallTest(unittest.TestCase):

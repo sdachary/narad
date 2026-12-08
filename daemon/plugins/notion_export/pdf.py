@@ -56,6 +56,17 @@ th { background: #f0f2f5; font-weight: 600; }
 .toc ol { padding-left: 8mm; }
 .toc li { margin-bottom: 2.5mm; font-size: 11pt; }
 .muted { color: #777; }
+/* Screen only: a storefront preview image is a card, not a printed page. */
+@media screen {
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  .cover-card { box-sizing: border-box; width: 100vw; height: 100vh;
+                padding: 16mm 14mm; display: flex; flex-direction: column;
+                justify-content: center; border-top: 6mm solid #7a8ca6; }
+  .cover-card h1 { font-size: 46pt; margin: 0 0 6mm 0; }
+  .cover-card p.subtitle { font-size: 16pt; }
+  .cover-card .sections { margin-top: 12mm; color: #444; font-size: 13pt; }
+  .cover-card .sections li { margin-bottom: 3mm; }
+}
 """
 
 
@@ -95,8 +106,12 @@ def _table_html(payload: dict) -> str:
 
 
 def blocks_to_html(blocks: list[dict], *, title: str = "Preview",
-                   subtitle: str = "") -> str:
-    """Block tree -> printable HTML: a cover, a contents page, then the sections."""
+                   subtitle: str = "", cover_only: bool = False) -> str:
+    """Block tree -> printable HTML: a cover, a contents page, then the sections.
+
+    cover_only=True emits just the cover card. That is what a marketing image
+    wants: a hero for the listing, not a photograph of the whole document.
+    """
     headings: list[str] = []
     body: list[str] = []
     pending_bullets: list[str] = []
@@ -133,6 +148,21 @@ def blocks_to_html(blocks: list[dict], *, title: str = "Preview",
     flush_bullets()
 
     contents = "".join(f"<li>{h}</li>" for h in headings) or "<li class='muted'>No sections</li>"
+
+    if cover_only:
+        listing = "".join(f"<li>{h}</li>" for h in headings)
+        return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
+<style>{PRINT_CSS}</style></head>
+<body>
+<div class="cover-card">
+  <h1>{html.escape(title)}</h1>
+  <p class="subtitle">{html.escape(subtitle)}</p>
+  <ul class="sections">{listing}</ul>
+</div>
+</body></html>
+"""
+
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)}</title>
 <style>{PRINT_CSS}</style></head>
@@ -253,6 +283,54 @@ def page_count(pdf_bytes: bytes) -> int:
     return max(counts)
 
 
+# Image geometry: a store-front preview is roughly a 3:4 card. 1200x1600 at
+# deviceScaleFactor 1 is sharp enough for Gumroad/LemonSqueezy without a huge file.
+COVER_SIZE = (1200, 1600)
+
+
+def render_png(blocks: list[dict], *, title: str = "Preview", subtitle: str = "",
+               size: tuple[int, int] = COVER_SIZE, timeout: float = 60.0) -> bytes:
+    """Block tree -> PNG bytes, via the same Chrome and the same CSS as the PDF.
+
+    A second rendering path (ImageMagick on the finished PDF) would be one more
+    thing to keep in step; this uses the same document, so a preview image can
+    never show something the PDF does not.
+    """
+    if not blocks:
+        raise RenderError("no blocks to render")
+    document = blocks_to_html(blocks, title=title, subtitle=subtitle, cover_only=True)
+    binary = chrome_binary()
+    width, height = size
+
+    with tempfile.TemporaryDirectory(prefix="narad-png-") as tmp:
+        source = Path(tmp) / "preview.html"
+        target = Path(tmp) / "cover.png"
+        source.write_text(document, encoding="utf-8")
+        command = [
+            binary,
+            "--headless",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+            "--hide-scrollbars",
+            "--force-device-scale-factor=1",
+            "--virtual-time-budget=2000",
+            "--run-all-compositor-stages-before-draw",
+            f"--window-size={width},{height}",
+            f"--screenshot={target}",
+            source.as_uri(),
+        ]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            raise RenderError(f"Chrome timed out after {timeout}s") from error
+        if not target.exists() or target.stat().st_size == 0:
+            raise RenderError(
+                f"Chrome produced no PNG (rc={result.returncode}): "
+                f"{(result.stderr or result.stdout)[-400:]}")
+        return target.read_bytes()
+
+
 def write_preview(blocks: list[dict], out_dir: str | Path, *, title: str = "Preview",
                   subtitle: str = "") -> dict[str, Any]:
     """Write `exports/<template>/<version>/preview.pdf` plus the HTML for inspection."""
@@ -262,5 +340,8 @@ def write_preview(blocks: list[dict], out_dir: str | Path, *, title: str = "Prev
     (out / "preview.pdf").write_bytes(pdf)
     (out / "preview.html").write_text(blocks_to_html(blocks, title=title, subtitle=subtitle),
                                       encoding="utf-8")
+    cover = render_png(blocks, title=title, subtitle=subtitle)
+    (out / "cover.png").write_bytes(cover)
     return {"pdf": str(out / "preview.pdf"), "bytes": len(pdf),
-            "pages": page_count(pdf), "html": str(out / "preview.html")}
+            "pages": page_count(pdf), "html": str(out / "preview.html"),
+            "cover": str(out / "cover.png"), "cover_bytes": len(cover)}
