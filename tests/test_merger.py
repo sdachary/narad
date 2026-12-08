@@ -4,11 +4,19 @@ merge_tick ship as dead code (2026-11-22)."""
 import asyncio
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# The merger appends to the lessons log, whose path is read from the environment
+# when daemon.config is imported. Without this the test writes into the real
+# /data/memory - it mutated production state, and failed with a PermissionError
+# wherever that directory is not writable. Point it at a throwaway dir first.
+_TMP = tempfile.mkdtemp(prefix="narad-test-")
+os.environ["NARAD_MEMORY_DIR"] = _TMP
 
 import daemon.db as db
 import daemon.merger as merger
