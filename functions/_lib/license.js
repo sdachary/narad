@@ -5,9 +5,15 @@
  * a separate Worker, so `wrangler pages deploy web` is the only deployment. The
  * D1 binding `DB` comes from the root wrangler.toml.
  *
- * Keys are stored as sha256 hashes only. narad holds the same LICENSE_SECRET and
- * verifies the signed token locally, so a running install needs no network per
- * request; it phones home monthly and survives 35 days offline.
+ * Keys are stored as sha256 hashes only. The signed token is **Ed25519**
+ * (RFC 8032), so narad verifies it locally with the **public** half alone: a
+ * running install needs no network per request, and the customer — who holds
+ * the daemon — cannot mint their own licence.
+ *
+ * Token layout: `v2.<b64url(payload_json)>.<b64url(signature)>`, payload
+ * `{key_hash, tier, exp}`. `daemon/license.py` verifies exactly this, and the
+ * licence test suite checks that cross-language rather than each side against
+ * itself.
  */
 
 // The monthly phone-home is 30 days; 5 days of slack on top means an install
@@ -16,6 +22,7 @@ const PHONE_HOME_DAYS = 30;
 const GRACE_DAYS = 5;
 const TOKEN_TTL_DAYS = PHONE_HOME_DAYS + GRACE_DAYS; // 35 days offline
 const TIERS = ["starter", "pro", "enterprise"];
+const PREFIX = "v2.";
 
 /** sha256 hex, using WebCrypto (workerd and Node 18+). */
 export async function sha256(text) {
@@ -36,33 +43,86 @@ const b64urlDecode = (text) => {
   return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
 };
 
-async function hmacKey(secret) {
-  return crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"],
-  );
+const b64ToBytes = (text) => {
+  const raw = atob(String(text).trim());
+  return Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+};
+
+const hexToBytes = (hex) => {
+  const clean = String(hex).trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(clean)) throw new Error("public key must be 64 hex chars");
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+
+// ---------------------------------------------------------------- Ed25519
+
+// Workers supports Ed25519 in WebCrypto (sign/verify/generateKey/exportKey/
+// importKey are all implemented). The private key is a base64 PKCS8 blob and
+// the public key is 32 bytes of hex; both live in Pages secrets.
+async function importPrivateKey(secret) {
+  return crypto.subtle.importKey("pkcs8", b64ToBytes(secret), "Ed25519", false, ["sign"]);
 }
 
-/** Sign {key_hash, tier, exp} — the payload narad verifies without the server. */
-export async function signToken({ key, tier, expiresAt }, secret) {
+async function importPublicKey(pubkey) {
+  return crypto.subtle.importKey("raw", hexToBytes(pubkey), "Ed25519", false, ["verify"]);
+}
+
+/** Raw Ed25519 signature over `message` (bytes). RFC 8032 section 5.1.6. */
+export async function ed25519Sign(message, secret) {
+  const key = await importPrivateKey(secret);
+  return new Uint8Array(await crypto.subtle.sign("Ed25519", key, message));
+}
+
+/** Verify a raw Ed25519 signature. Throws only on a malformed key. */
+export async function ed25519Verify(message, signature, pubkey) {
+  const key = await importPublicKey(pubkey);
+  return crypto.subtle.verify("Ed25519", key, signature, message);
+}
+
+/**
+ * Sign {key_hash, tier, exp} — the payload narad verifies without the server.
+ * `keyHash` is the sha256 of the licence key, which is what the D1 row is
+ * keyed by, so a rotated token points at the same row.
+ */
+export async function signToken({ keyHash, tier, expiresAt }, secret) {
   if (!secret) throw new Error("LICENSE_SECRET is not configured");
-  const payload = b64url(new TextEncoder().encode(JSON.stringify({
-    key_hash: await sha256(key), tier, exp: Math.floor(expiresAt / 1000),
-  })));
-  const signature = b64url(await crypto.subtle.sign("HMAC", await hmacKey(secret),
-    new TextEncoder().encode(payload)));
-  return `${payload}.${signature}`;
+  const payload = new TextEncoder().encode(JSON.stringify({
+    key_hash: keyHash, tier, exp: Math.floor(expiresAt / 1000),
+  }));
+  const signature = await ed25519Sign(payload, secret);
+  return `${PREFIX}${b64url(payload)}.${b64url(signature)}`;
 }
 
 /** Verify a token. Returns {ok, tier, exp} — ok=false with a reason, never throws. */
-export async function verifyToken(token, secret) {
-  if (typeof token !== "string" || !token.includes(".")) return { ok: false, reason: "malformed_token" };
-  const [payload, signature] = token.split(".");
+export async function verifyToken(token, pubkey) {
+  if (typeof token !== "string" || !token.startsWith(PREFIX)) {
+    return { ok: false, reason: "malformed_token" };
+  }
+  let payload;
+  let signature;
   try {
-    const good = await crypto.subtle.verify("HMAC", await hmacKey(secret),
-      b64urlDecode(signature), new TextEncoder().encode(payload));
-    if (!good) return { ok: false, reason: "bad_signature" };
-    const claims = JSON.parse(new TextDecoder().decode(b64urlDecode(payload)));
+    const body = token.slice(PREFIX.length);
+    const dot = body.lastIndexOf(".");
+    if (dot <= 0) return { ok: false, reason: "malformed_token" };
+    payload = b64urlDecode(body.slice(0, dot));
+    signature = b64urlDecode(body.slice(dot + 1));
+  } catch {
+    return { ok: false, reason: "malformed_token" };
+  }
+  if (signature.length !== 64) return { ok: false, reason: "bad_signature" };
+  let good;
+  try {
+    good = await ed25519Verify(payload, signature, pubkey);
+  } catch {
+    // A tampered signature, a malformed one, or a key that does not match: all
+    // of them are the same answer to the question the caller asked.
+    return { ok: false, reason: "bad_signature" };
+  }
+  if (!good) return { ok: false, reason: "bad_signature" };
+  try {
+    const claims = JSON.parse(new TextDecoder().decode(payload));
     if (typeof claims.exp !== "number") return { ok: false, reason: "malformed_token" };
     return { ok: true, tier: claims.tier, exp: claims.exp, key_hash: claims.key_hash };
   } catch {
@@ -129,11 +189,35 @@ function adminGuard(request, adminToken) {
   return null;
 }
 
+/**
+ * The signing key is a base64 PKCS8 Ed25519 private key (48 bytes) and the
+ * verify key is the 32-byte public key in hex. Both are Pages secrets, so a
+ * wrong value is a configuration error, not a request error.
+ */
+function keyError(env) {
+  if (!env.LICENSE_SECRET) return "LICENSE_SECRET is not configured";
+  try {
+    if (b64ToBytes(env.LICENSE_SECRET).length !== 48) {
+      return "LICENSE_SECRET is not an Ed25519 private key";
+    }
+  } catch {
+    return "LICENSE_SECRET is not an Ed25519 private key";
+  }
+  if (!env.LICENSE_PUBKEY) return "LICENSE_PUBKEY is not configured";
+  try {
+    hexToBytes(env.LICENSE_PUBKEY);
+  } catch {
+    return "LICENSE_PUBKEY is not a 32-byte hex key";
+  }
+  return null;
+}
+
 export async function issue(request, env) {
   const denied = adminGuard(request, env.ADMIN_TOKEN);
   if (denied) return denied;
   if (!env.DB) return json({ error: "DB binding is not configured" }, 503);
-  if (!env.LICENSE_SECRET) return json({ error: "LICENSE_SECRET is not configured" }, 503);
+  const badKey = keyError(env);
+  if (badKey) return json({ error: badKey }, 503);
 
   const body = await readJson(request);
   if (!body) return json({ error: "invalid json" }, 400);
@@ -156,14 +240,15 @@ export async function issue(request, env) {
   return json({
     key,
     tier,
-    signed_token: await signToken({ key, tier, expiresAt }, env.LICENSE_SECRET),
+    signed_token: await signToken({ keyHash: await sha256(key), tier, expiresAt }, env.LICENSE_SECRET),
     expires_at: new Date(expiresAt).toISOString(),
   }, 201);
 }
 
 export async function validate(request, env) {
   if (!env.DB) return json({ valid: false, reason: "db_unavailable" }, 503);
-  if (!env.LICENSE_SECRET) return json({ valid: false, reason: "no_secret" }, 503);
+  const badKey = keyError(env);
+  if (badKey) return json({ valid: false, reason: badKey }, 503);
 
   const body = await readJson(request);
   if (!body) return json({ error: "invalid json" }, 400);
@@ -173,20 +258,29 @@ export async function validate(request, env) {
   if (!installId) return json({ valid: false, reason: "missing_install_id" }, 400);
 
   await ensureSchema(env.DB);
+
+  // narad holds the *token*, not the raw key (NARAD_LICENSE_KEY), so the row
+  // is found through the token's key_hash claim. A caller that presents the
+  // raw key instead gets the row by hashing it.
+  const token = String(body.token ?? "");
+  let keyHash;
+  if (token) {
+    const checked = await verifyToken(token, env.LICENSE_PUBKEY);
+    if (!checked.ok) return json({ valid: false, reason: checked.reason }, 401);
+    keyHash = checked.key_hash;
+  } else {
+    keyHash = await sha256(key);
+  }
+
   const row = await env.DB.prepare(
     "SELECT key_hash, tier, install_id, last_seen, revoked FROM licenses WHERE key_hash = ?",
-  ).bind(await sha256(key)).first();
+  ).bind(keyHash).first();
   if (!row) return json({ valid: false, reason: "unknown_key" }, 404);
   if (row.revoked) return json({ valid: false, tier: row.tier, reason: "revoked" }, 403);
   // First phone-home claims the install; a different install on the same key is
   // a shared key, which is the thing the licence exists to stop.
   if (row.install_id && row.install_id !== installId) {
     return json({ valid: false, tier: row.tier, reason: "install_mismatch" }, 409);
-  }
-  // A rotated token must still be genuine.
-  if (body.token) {
-    const checked = await verifyToken(body.token, env.LICENSE_SECRET);
-    if (!checked.ok) return json({ valid: false, tier: row.tier, reason: checked.reason }, 401);
   }
 
   const now = Date.now();
@@ -198,7 +292,8 @@ export async function validate(request, env) {
   return json({
     valid: true,
     tier: row.tier,
-    signed_token: await signToken({ key, tier: row.tier, expiresAt: graceUntil }, env.LICENSE_SECRET),
+    signed_token: await signToken(
+      { keyHash: row.key_hash, tier: row.tier, expiresAt: graceUntil }, env.LICENSE_SECRET),
     expires_at: new Date(graceUntil).toISOString(),
     grace_until: new Date(graceUntil).toISOString(),
   });
@@ -233,4 +328,4 @@ export async function health(env) {
   }
 }
 
-export { TOKEN_TTL_DAYS, PHONE_HOME_DAYS, GRACE_DAYS, TIERS };
+export { TOKEN_TTL_DAYS, PHONE_HOME_DAYS, GRACE_DAYS, TIERS, PREFIX };

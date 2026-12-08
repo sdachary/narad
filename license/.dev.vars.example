@@ -1,3 +1,8 @@
 # Copy to .dev.vars for local `npm run dev`. Never commit .dev.vars.
-LICENSE_SECRET=change-me-to-32-random-bytes
+#
+# LICENSE_SECRET is the base64 PKCS8 form of an Ed25519 private key and
+# LICENSE_PUBKEY is its public half in hex. The values below are RFC 8032's
+# published test keypair — never use them in production.
+LICENSE_SECRET=MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g
+LICENSE_PUBKEY=d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
 ADMIN_TOKEN=change-me

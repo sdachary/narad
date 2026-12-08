@@ -6,9 +6,15 @@
  * issue -> validate -> (same install) validate -> revoke -> validate fails,
  * plus the two things that silently rot: keys must not be stored in plaintext,
  * and a token must survive a round trip through the customer's verifier.
+ *
+ * The last one is the test that matters most, and it is **cross-language**: the
+ * token is signed here and verified by narad's own Python verifier
+ * (`daemon/license.py`). Each half checking itself against its own signer is
+ * exactly how the HMAC/Ed25519 split survived every test suite.
  */
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -18,12 +24,14 @@ import { Miniflare } from "miniflare";
 
 import {
   issue, validate, revoke, health, signToken, verifyToken, sha256, makeKey,
+  ed25519Sign, ed25519Verify,
 } from "../../functions/_lib/license.js";
 
 // Worker modules cannot export constants, so the tier list is restated here.
 const TIERS = ["starter", "pro", "enterprise"];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, "..", "..");
 const schemaSql = readFileSync(join(HERE, "..", "migrations", "0001_licenses.sql"), "utf8");
 const schema = schemaSql
   .split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n")
@@ -42,8 +50,22 @@ test("the inlined schema still matches the migration file", async () => {
   for (const statement of fromFile) assert.ok(fromCode.includes(statement), `missing from code: ${statement}`);
 });
 
-const SECRET = "test-secret-not-a-real-one";
+// RFC 8032 section 7.1 TEST 1: the same keypair `tests/test_license.py` pins
+// to, so both implementations are checked against the RFC and not against each
+// other. The private half is the PKCS8 wrapper around the RFC's raw seed.
+const RFC_SEED_PKCS8 =
+  "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g";
+const RFC_PUBKEY =
+  "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+const RFC_SIG =
+  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+
+const SECRET = RFC_SEED_PKCS8;
+const PUBKEY = RFC_PUBKEY;
 const ADMIN = "admin-token-for-tests";
+
+const toHex = (bytes) =>
+  [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 async function harness() {
   const mf = new Miniflare({
@@ -57,7 +79,7 @@ async function harness() {
   for (const statement of schema) await db.prepare(statement).run();
   // The Pages Functions are thin wrappers, so the tests call the shared core
   // directly with the same env shape a Pages Function receives.
-  const env = { DB: db, LICENSE_SECRET: SECRET, ADMIN_TOKEN: ADMIN };
+  const env = { DB: db, LICENSE_SECRET: SECRET, LICENSE_PUBKEY: PUBKEY, ADMIN_TOKEN: ADMIN };
   const handlers = { issue, validate, revoke };
   const call = (path, body, headers = {}) => {
     const name = path.replace(/^\//, "");
@@ -80,10 +102,10 @@ test("issue returns a key, a signed token and an expiry", async () => {
     const body = await response.json();
     assert.equal(body.tier, "pro");
     assert.match(body.key, /^NARAD(-[0-9A-F]{4})+$/);
-    assert.ok(body.signed_token.includes("."));
+    assert.ok(body.signed_token.startsWith("v2."), "token must be a v2 token");
     assert.ok(new Date(body.expires_at) > new Date());
 
-    const claims = await verifyToken(body.signed_token, SECRET);
+    const claims = await verifyToken(body.signed_token, PUBKEY);
     assert.equal(claims.ok, true);
     assert.equal(claims.tier, "pro");
     assert.equal(claims.key_hash, await sha256(body.key));
@@ -138,10 +160,31 @@ test("validate records last_seen and hands back a fresh token", async () => {
     assert.equal(body.tier, "enterprise");
     // the signed token already carries the slack, so both end at the same instant
     assert.equal(new Date(body.grace_until).getTime(), new Date(body.expires_at).getTime());
+    // the rotated token must still point at the same licence row
+    const rotated = await verifyToken(body.signed_token, PUBKEY);
+    assert.equal(rotated.ok, true);
+    assert.equal(rotated.key_hash, await sha256(issued.key));
 
     const after = await db.prepare("SELECT last_seen, install_id FROM licenses").first();
     assert.ok(after.last_seen >= before.last_seen);
     assert.equal(after.install_id, "install-1");
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("the phone-home finds the row from the token alone", async () => {
+  // This is narad's exact payload: NARAD_LICENSE_KEY holds the *token*, so the
+  // server has to reach the row through the token's key_hash claim.
+  const { mf, call } = await harness();
+  try {
+    const issued = await (await call("/issue", { tier: "pro", customer_email: "a@b.c" },
+      { "X-Admin-Token": ADMIN })).json();
+    const response = await call("/validate", {
+      key: issued.signed_token, token: issued.signed_token, install_id: "install-1",
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).valid, true);
   } finally {
     await mf.dispose();
   }
@@ -230,6 +273,11 @@ test("unknown keys and malformed tokens are refused", async () => {
     });
     assert.equal(bad.status, 401);
     assert.equal((await bad.json()).reason, "bad_signature");
+    // a v1 (HMAC) token is not a v2 token and must never be accepted
+    const legacy = await call("/validate", {
+      key: issued.key, install_id: "i", token: `${issued.signed_token.slice(3)}`,
+    });
+    assert.equal(legacy.status, 401);
   } finally {
     await mf.dispose();
   }
@@ -242,10 +290,77 @@ test("/health answers and every tier signs", async () => {
     assert.equal(health.status, 200);
     assert.equal((await health.json()).ok, true);
     for (const tier of TIERS) {
-      const token = await signToken({ key: makeKey(), tier, expiresAt: Date.now() + 1000 }, SECRET);
-      assert.equal((await verifyToken(token, SECRET)).tier, tier);
+      const token = await signToken(
+        { keyHash: await sha256(makeKey()), tier, expiresAt: Date.now() + 1000 }, SECRET);
+      assert.equal((await verifyToken(token, PUBKEY)).tier, tier);
     }
   } finally {
     await mf.dispose();
   }
 });
+
+// ---------------------------------------------------------------- Ed25519
+
+test("the signer matches the RFC 8032 test vector", async () => {
+  const signature = await ed25519Sign(new Uint8Array(0), SECRET);
+  assert.equal(toHex(signature), RFC_SIG, "signature must match RFC 8032 section 7.1 TEST 1");
+  assert.equal(await ed25519Verify(new Uint8Array(0), signature, PUBKEY), true);
+  assert.equal(await ed25519Verify(new TextEncoder().encode("x"), signature, PUBKEY), false);
+});
+
+test("a token signed here is accepted by narad's own verifier", async () => {
+  // Cross-language: the token is signed by the Pages Function and verified by
+  // `daemon/license.py`. This is the check that was missing when the server
+  // signed HMAC v1 tokens and the daemon verified Ed25519 v2 tokens.
+  const claims = daemonVerify(
+    await signToken(
+      { keyHash: await sha256(makeKey()), tier: "pro", expiresAt: Date.now() + 86_400_000 },
+      SECRET),
+    PUBKEY,
+  );
+  assert.equal(claims.tier, "pro");
+  assert.ok(claims.exp > 0);
+});
+
+test("narad rejects a token the server did not sign", async () => {
+  // A different Ed25519 key: the whole point of an asymmetric signature.
+  const otherSecret =
+    "MC4CAQAwBQYDK2VwBCIEIEzNCJso/5banbbDRuwRTg9bijGfNaumJNqM9u1PuKb7";
+  const otherPubkey =
+    "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+  const token = await signToken(
+    { keyHash: await sha256(makeKey()), tier: "pro", expiresAt: Date.now() + 86_400_000 },
+    otherSecret,
+  );
+  assert.equal(daemonVerify(token, PUBKEY), null);
+  assert.equal(daemonVerify(token, otherPubkey) !== null, true);
+});
+
+// ---------------------------------------------------------------- cross-language
+
+// narad's verifier, loaded straight from the daemon source. It is stdlib-only,
+// so plain python3 is enough — no virtualenv, no install.
+const DAEMON_VERIFIER = `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("narad_license", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+sys.modules["narad_license"] = module
+spec.loader.exec_module(module)
+claims = module.verify_token(sys.argv[2], bytes.fromhex(sys.argv[3]))
+print(json.dumps(claims))
+`;
+
+/** Verify a token with `daemon/license.py` — returns its claims, or null. */
+function daemonVerify(token, pubkeyHex) {
+  let out;
+  try {
+    out = execFileSync(
+      "python3",
+      ["-c", DAEMON_VERIFIER, join(REPO, "daemon", "license.py"), token, pubkeyHex],
+      { encoding: "utf8" },
+    );
+  } catch (error) {
+    throw new Error(`could not run narad's verifier: ${error.stderr || error.message}`);
+  }
+  return JSON.parse(out);
+}
