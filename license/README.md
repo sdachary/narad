@@ -83,3 +83,25 @@ to the free tier rather than refusing to start.
 * The licence check degrades gracefully — a network failure or an expired token
   disables paid features, it does not stop narad.
 * One key, one install. A key presented from a second `install_id` is refused.
+
+## Enforcement inside narad (KAN-276)
+
+`daemon/license.py` verifies the token **locally** with a public key compiled
+in, so a running install never asks the network whether it is licensed.
+
+* `NARAD_LICENSE_KEY` — the token issued by `/api/license/issue`.
+* `NARAD_LICENSE_PUBKEY` — the Ed25519 public key, 64 hex chars.
+* `NARAD_INSTALL_ID` — stable id for this install, sent with the phone-home.
+* `NARAD_LICENSE_SERVER` — e.g. `https://narad.vayalabs.in`. Optional.
+
+States: `unlicensed` (no key, free tier, nothing broken) → `invalid` (bad
+signature) → `revoked` / `expired` (fail closed) → `grace` (full function,
+warning) → `valid`. A phone-home failure logs and keeps the last known state.
+
+Why Ed25519 and not the HMAC from KAN-275: the customer runs the daemon, so a
+shared secret inside it is a secret they can use to mint their own licence. The
+stdlib has no Ed25519, so `daemon/license.py` carries the RFC 8032 reference
+arithmetic, pinned in tests to the RFC's own vectors.
+
+`GET /api/license` reports state, tier, expiry, grace and per-feature flags.
+Premium routes answer **402** with the reason via `premium_gate(feature)`.
