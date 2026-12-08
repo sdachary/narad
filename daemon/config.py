@@ -63,6 +63,12 @@ class PluginsConfig(BaseModel):
     logs: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     health: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=30))
     nisha: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
+    # Notion export: dry-run by default so an install without a Notion token is
+    # still useful, and nothing is published until someone opts in.
+    notion_exporter: PluginConfig = Field(
+        default_factory=lambda: PluginConfig(enabled=False, poll_interval=3600,
+                                            config={"dry_run": True,
+                                                    "template_type": "finance_dashboard"}))
 
 
 class NaradConfig(BaseModel):

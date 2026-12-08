@@ -1,0 +1,15 @@
+{
+  "title": "{{ title }}",
+  "as_of": "{{ as_of }}",
+  "currency": "{{ currency }}",
+  "rollup": "Net worth {{ summary.net_worth }} · income {{ summary.month_income }} · spend {{ summary.month_expense }}",
+  "accounts": [{% for a in accounts %}
+    { "name": "{{ a.name }}", "kind": "{{ a.kind }}", "balance": "{{ a.balance }}" }{% if not loop.last %},{% endif %}{% endfor %}
+  ],
+  "obligations": [{% for o in obligations %}
+    { "name": "{{ o.name }}", "due": "{{ o.due }}", "amount": "{{ o.amount }}" }{% if not loop.last %},{% endif %}{% endfor %}
+  ],
+  "notes": [{% for n in notes %}
+    "{{ n }}"{% if not loop.last %},{% endif %}{% endfor %}
+  ]
+}

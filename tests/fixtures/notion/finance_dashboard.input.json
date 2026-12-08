@@ -1,0 +1,37 @@
+{
+  "accounts": [
+    {
+      "balance": 412000.0,
+      "kind": "bank",
+      "name": "Current account"
+    },
+    {
+      "balance": 18500.0,
+      "kind": "cash",
+      "name": "Cash box"
+    }
+  ],
+  "as_of": "2026-12-08",
+  "currency": "INR",
+  "notes": [
+    "Two invoices await the customer GSTIN."
+  ],
+  "obligations": [
+    {
+      "amount": 42000.0,
+      "due": "2026-12-20",
+      "name": "GST for November"
+    },
+    {
+      "amount": 35000.0,
+      "due": "2026-12-05",
+      "name": "Office rent"
+    }
+  ],
+  "summary": {
+    "month_expense": 158500.5,
+    "month_income": 240000.0,
+    "net_worth": 1250000.0
+  },
+  "title": "Sharma Traders - finance"
+}
