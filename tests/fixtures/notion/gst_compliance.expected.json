@@ -1,0 +1,385 @@
+[
+  {
+    "heading_1": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Sample Traders - GST"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_1"
+  },
+  {
+    "object": "block",
+    "paragraph": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "GST compliance register \u00b7 period 2026-11 \u00b7 INR"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "type": "paragraph"
+  },
+  {
+    "callout": {
+      "icon": {
+        "emoji": "\ud83e\uddfe",
+        "type": "emoji"
+      },
+      "rich_text": [
+        {
+          "text": {
+            "content": "GSTIN 27ABCDE1234F1Z5 \u00b7 2 invoices this period"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "callout"
+  },
+  {
+    "callout": {
+      "icon": {
+        "emoji": "\ud83e\uddfe",
+        "type": "emoji"
+      },
+      "rich_text": [
+        {
+          "text": {
+            "content": "Output tax 2050.0 \u00b7 input tax credit 900.0 \u00b7 net payable 1150.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "callout"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Invoice register"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "object": "block",
+    "table": {
+      "children": [
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Invoice"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Date"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Counterparty"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Taxable"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Rate"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Tax"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "INV-00001/MH"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "2026-11-04"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Sample Supplier"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "10000.0"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "18%"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "1800.0"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "INV-00002/MH"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "2026-11-11"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Sample Buyer"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "5000.0"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "5%"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "250.0"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        }
+      ],
+      "has_column_header": true,
+      "has_row_header": false,
+      "table_width": 6
+    },
+    "type": "table"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Tax by slab"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "18% slab \u00b7 taxable 10000.0 \u00b7 tax 1800.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "5% slab \u00b7 taxable 5000.0 \u00b7 tax 250.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Monthly summary"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Taxable value 15000.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Output tax 2050.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Input tax credit 900.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Net payable 1150.0"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Filing due 2026-12-20"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  }
+]

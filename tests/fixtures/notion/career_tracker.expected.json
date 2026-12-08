@@ -1,0 +1,394 @@
+[
+  {
+    "heading_1": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Career tracker"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_1"
+  },
+  {
+    "object": "block",
+    "paragraph": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Career tracker \u00b7 Sample Candidate \u00b7 updated 2026-12-08"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "type": "paragraph"
+  },
+  {
+    "callout": {
+      "icon": {
+        "emoji": "\ud83c\udfaf",
+        "type": "emoji"
+      },
+      "rich_text": [
+        {
+          "text": {
+            "content": "2 application(s) \u00b7 1 in the pipeline \u00b7 1 goal(s)"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "callout"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Applications"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "object": "block",
+    "table": {
+      "children": [
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Company"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Role"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Stage"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Applied"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Next step"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Sample Co"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Backend Engineer"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "interviewing"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "2026-11-20"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "system design round"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Example Ltd"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Platform Engineer"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "applied"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "2026-12-01"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "await reply"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        }
+      ],
+      "has_column_header": true,
+      "has_row_header": false,
+      "table_width": 5
+    },
+    "type": "table"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Interview pipeline"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "system design \u00b7 Sample Co \u00b7 2026-12-12"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Skill matrix"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "object": "block",
+    "table": {
+      "children": [
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Skill"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Level"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "Evidence"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Python"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "strong"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "shipped services"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        },
+        {
+          "object": "block",
+          "table_row": {
+            "cells": [
+              [
+                {
+                  "text": {
+                    "content": "Rust"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "learning"
+                  },
+                  "type": "text"
+                }
+              ],
+              [
+                {
+                  "text": {
+                    "content": "small ports"
+                  },
+                  "type": "text"
+                }
+              ]
+            ]
+          },
+          "type": "table_row"
+        }
+      ],
+      "has_column_header": true,
+      "has_row_header": false,
+      "table_width": 3
+    },
+    "type": "table"
+  },
+  {
+    "heading_2": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Goals"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "heading_2"
+  },
+  {
+    "bulleted_list_item": {
+      "rich_text": [
+        {
+          "text": {
+            "content": "Two offers by March \u00b7 target 2027-03-31 \u00b7 open"
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "object": "block",
+    "type": "bulleted_list_item"
+  }
+]

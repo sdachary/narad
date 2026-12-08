@@ -1,0 +1,44 @@
+{
+  "title": {{ title|tojson }},
+  "subtitle": {{ ("Career tracker · " ~ candidate ~ " · updated " ~ as_of)|tojson }},
+  "callout_emoji": "🎯",
+  "callouts": [
+    {{ ((applications|length) ~ " application(s) · " ~ (interviews|length) ~ " in the pipeline · " ~ (goals|length) ~ " goal(s)")|tojson }}
+  ],
+  "sections": [
+    {
+      "heading": "Applications",
+      "table": {
+        "columns": ["Company", "Role", "Stage", "Applied", "Next step"],
+        "rows": [
+          {% for a in applications %}{{ [a.company, a.role, a.stage, a.applied, a.next_step]|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+        ]
+      },
+      "empty": "No applications yet."
+    },
+    {
+      "heading": "Interview pipeline",
+      "bullets": [
+        {% for i in interviews %}{{ ((i.stage ~ " · " ~ i.company ~ " · " ~ i.scheduled))|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+      ],
+      "empty": "No interviews scheduled."
+    },
+    {
+      "heading": "Skill matrix",
+      "table": {
+        "columns": ["Skill", "Level", "Evidence"],
+        "rows": [
+          {% for s in skills %}{{ [s.skill, s.level, (s.evidence|default(""))]|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+        ]
+      },
+      "empty": "No skills recorded."
+    },
+    {
+      "heading": "Goals",
+      "bullets": [
+        {% for g in goals %}{{ ((g.goal ~ " · target " ~ g.target ~ " · " ~ g.status))|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+      ],
+      "empty": "No goals set."
+    }
+  ]
+}

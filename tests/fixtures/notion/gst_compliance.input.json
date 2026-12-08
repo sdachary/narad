@@ -1,0 +1,43 @@
+{
+  "currency": "INR",
+  "filing_due": "2026-12-20",
+  "gstin": "27ABCDE1234F1Z5",
+  "invoices": [
+    {
+      "counterparty": "Sample Supplier",
+      "date": "2026-11-04",
+      "number": "INV-00001/MH",
+      "rate": 18,
+      "tax": 1800.0,
+      "taxable_value": 10000.0
+    },
+    {
+      "counterparty": "Sample Buyer",
+      "date": "2026-11-11",
+      "number": "INV-00002/MH",
+      "rate": 5,
+      "tax": 250.0,
+      "taxable_value": 5000.0
+    }
+  ],
+  "period": "2026-11",
+  "slabs": [
+    {
+      "rate": 18,
+      "tax": 1800.0,
+      "taxable": 10000.0
+    },
+    {
+      "rate": 5,
+      "tax": 250.0,
+      "taxable": 5000.0
+    }
+  ],
+  "title": "Sample Traders - GST",
+  "totals": {
+    "input_tax_credit": 900.0,
+    "net_payable": 1150.0,
+    "output_tax": 2050.0,
+    "taxable": 15000.0
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "career_tracker",
+  "description": "Input contract for the career_tracker Notion template: applications, pipeline, skills, goals.",
+  "type": "object",
+  "required": ["title", "candidate", "as_of"],
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "candidate": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "as_of": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "applications": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["company", "role", "stage", "applied", "next_step"],
+        "additionalProperties": false,
+        "properties": {
+          "company": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "stage": {
+            "type": "string",
+            "enum": ["applied", "screening", "interviewing", "offer", "rejected", "withdrawn"]
+          },
+          "applied": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "next_step": { "type": "string", "maxLength": 120 }
+        }
+      }
+    },
+    "interviews": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["company", "stage", "scheduled"],
+        "additionalProperties": false,
+        "properties": {
+          "company": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "stage": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "scheduled": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["skill", "level"],
+        "additionalProperties": false,
+        "properties": {
+          "skill": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "level": { "type": "string", "enum": ["learning", "working", "strong", "expert"] },
+          "evidence": { "type": "string", "maxLength": 160 }
+        }
+      }
+    },
+    "goals": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["goal", "target", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "goal": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "target": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "status": { "type": "string", "enum": ["open", "in_progress", "done", "dropped"] }
+        }
+      }
+    }
+  }
+}

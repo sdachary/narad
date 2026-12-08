@@ -1,0 +1,47 @@
+{
+  "applications": [
+    {
+      "applied": "2026-11-20",
+      "company": "Sample Co",
+      "next_step": "system design round",
+      "role": "Backend Engineer",
+      "stage": "interviewing"
+    },
+    {
+      "applied": "2026-12-01",
+      "company": "Example Ltd",
+      "next_step": "await reply",
+      "role": "Platform Engineer",
+      "stage": "applied"
+    }
+  ],
+  "as_of": "2026-12-08",
+  "candidate": "Sample Candidate",
+  "goals": [
+    {
+      "goal": "Two offers by March",
+      "status": "open",
+      "target": "2027-03-31"
+    }
+  ],
+  "interviews": [
+    {
+      "company": "Sample Co",
+      "scheduled": "2026-12-12",
+      "stage": "system design"
+    }
+  ],
+  "skills": [
+    {
+      "evidence": "shipped services",
+      "level": "strong",
+      "skill": "Python"
+    },
+    {
+      "evidence": "small ports",
+      "level": "learning",
+      "skill": "Rust"
+    }
+  ],
+  "title": "Career tracker"
+}

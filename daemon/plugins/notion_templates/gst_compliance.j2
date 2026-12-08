@@ -1,0 +1,39 @@
+{
+  "title": {{ title|tojson }},
+  "subtitle": {{ ("GST compliance register · period " ~ period ~ " · " ~ currency)|tojson }},
+  "callout_emoji": "🧾",
+  "callouts": [
+    {{ ("GSTIN " ~ gstin ~ " · " ~ (invoices|length) ~ " invoices this period")|tojson }},
+    {{ ("Output tax " ~ totals.output_tax ~ " · input tax credit " ~ totals.input_tax_credit ~ " · net payable " ~ totals.net_payable)|tojson }}
+  ],
+  "sections": [
+    {
+      "heading": "Invoice register",
+      "table": {
+        "columns": ["Invoice", "Date", "Counterparty", "Taxable", "Rate", "Tax"],
+        "rows": [
+          {% for i in invoices %}{{ [i.number, i.date, i.counterparty, i.taxable_value, (i.rate ~ "%"), i.tax]|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+        ]
+      },
+      "empty": "No invoices in this period."
+    },
+    {
+      "heading": "Tax by slab",
+      "bullets": [
+        {% for s in slabs %}{{ ((s.rate ~ "% slab · taxable " ~ s.taxable ~ " · tax " ~ s.tax))|tojson }}{% if not loop.last %},{% endif %}{% endfor %}
+      ],
+      "empty": "No invoices in this period."
+    },
+    {
+      "heading": "Monthly summary",
+      "bullets": [
+        {{ ("Taxable value " ~ totals.taxable)|tojson }},
+        {{ ("Output tax " ~ totals.output_tax)|tojson }},
+        {{ ("Input tax credit " ~ totals.input_tax_credit)|tojson }},
+        {{ ("Net payable " ~ totals.net_payable)|tojson }},
+        {{ ("Filing due " ~ filing_due)|tojson }}
+      ],
+      "empty": ""
+    }
+  ]
+}
