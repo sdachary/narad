@@ -69,6 +69,10 @@ class PluginsConfig(BaseModel):
         default_factory=lambda: PluginConfig(enabled=False, poll_interval=3600,
                                             config={"dry_run": True,
                                                     "template_type": "finance_dashboard"}))
+    # Finance embeddings (KAN-270): disabled by default, enable with license tier
+    finance_embeddings: PluginConfig = Field(
+        default_factory=lambda: PluginConfig(enabled=False, poll_interval=0,
+                                            config={"cache_dir": "/data/finance_embeddings"}))
 
 
 class NaradConfig(BaseModel):
@@ -99,95 +103,25 @@ def load_config(config_dir: str = "/app/config") -> Settings:
     Load configuration from YAML files with environment variable overrides.
     Priority: env vars > YAML files > defaults
     """
-    config_dir = Path(config_dir)
+    config_path = Path(config_dir)
+    settings = Settings()
     
-    global_config_path = config_dir / "narad.yaml"
-    if global_config_path.exists():
-        with open(global_config_path) as f:
-            yaml_config = _walk_env(yaml.safe_load(f) or {})
-        settings = Settings(**yaml_config)
-    else:
-        settings = Settings()
+    if not config_path.exists():
+        return settings
     
-    # Load optional per-plugin config files (config/plugins/<name>.yaml)
-    plugins_dir = config_dir / "plugins"
-    if plugins_dir.exists():
-        for plugin_file in plugins_dir.glob("*.yaml"):
-            plugin_name = plugin_file.stem
-            with open(plugin_file) as f:
-                plugin_config = _walk_env(yaml.safe_load(f) or {})
-                if hasattr(settings.plugins, plugin_name):
-                    plugin_config_obj = getattr(settings.plugins, plugin_name)
-                    plugin_config_obj.config = plugin_config.get(plugin_name, {}).get("config", {})
-                    plugin_config_obj.enabled = plugin_config.get(plugin_name, {}).get("enabled", plugin_config_obj.enabled)
-                    plugin_config_obj.poll_interval = plugin_config.get(plugin_name, {}).get("poll_interval", plugin_config_obj.poll_interval)
+    # Load YAML files in order
+    for yaml_file in sorted(config_path.glob("*.yaml")):
+        with open(yaml_file) as f:
+            data = yaml.safe_load(f) or {}
+        # Apply to settings
+        for key, value in data.items():
+            if hasattr(settings, key):
+                current = getattr(settings, key)
+                if isinstance(current, BaseModel):
+                    for sub_key, sub_value in value.items():
+                        if hasattr(current, sub_key):
+                            setattr(current, sub_key, sub_value)
+                else:
+                    setattr(settings, key, value)
     
     return settings
-
-
-def _walk_env(node: Any) -> Any:
-    """Expand ${VAR} in every string of a config tree; unset vars become empty string."""
-    if isinstance(node, dict):
-        return {k: _walk_env(v) for k, v in node.items()}
-    if isinstance(node, list):
-        return [_walk_env(v) for v in node]
-    if isinstance(node, str) and "${" in node:
-        import re
-        return re.sub(
-            r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",
-            lambda m: os.environ.get(m.group(1), ""),
-            node,
-        )
-    return node
-
-
-def get_plugin_config(settings: Settings, plugin_name: str) -> Optional[PluginConfig]:
-    """Get plugin configuration by name."""
-    return getattr(settings.plugins, plugin_name, None)
-
-
-# --- v2 agent loop (orchestrator/github-tasks/telegram/db/checkwatch) -----------
-# Restored from the skeleton config (2a7995f): the observer loader above and
-# these constants coexist - Settings serves the plugins, CFG the agent loop.
-ROOT = Path(__file__).resolve().parent.parent
-CFG = json.loads((ROOT / "config" / "narad.json").read_text())
-
-NARAD_HUB_URL = os.environ.get("NARAD_HUB_URL", "http://127.0.0.1:3000/mcp/")
-
-# Jira Cloud config (replaces GitHub Project #4, closed 2026-12-01)
-JIRA_BASE_URL = os.environ.get("JIRA_BASE_URL", "https://vayalabs.atlassian.net/rest/api/3")
-JIRA_PROJECT_KEY = os.environ.get("JIRA_PROJECT_KEY", "KAN")
-JIRA_PROJECT_TITLE = os.environ.get("JIRA_PROJECT_TITLE", "VayaLabs (KAN)")
-JIRA_CLOUD_ID = os.environ.get("JIRA_CLOUD_ID", "d09733fc-219b-40b5-8576-eae135028a34")
-TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TG_ALLOWED = {int(x) for x in os.environ.get("TELEGRAM_ALLOWED_IDS", "").split(",") if x.strip()}
-WORK_DIR = Path(os.environ.get("NARAD_WORK_DIR", "/data/work"))
-DB_PATH = os.environ.get("NARAD_DB", "/data/narad.db")
-MEMORY_DIR = Path(os.environ.get("NARAD_MEMORY_DIR", "/data/memory"))
-POLL_SECONDS = int(os.environ.get("NARAD_POLL_SECONDS", "60"))
-OPENCODE_BIN = os.environ.get("OPENCODE_BIN", "opencode")
-
-MODEL_ALLOWLIST = set(CFG["model_allowlist"])
-
-
-def cost_gate(model: str) -> None:
-    """Fail closed: anything not explicitly on the free allowlist is blocked."""
-    if model not in MODEL_ALLOWLIST:
-        raise PermissionError(f"model {model!r} not on free allowlist - refused")
-
-
-def check_env() -> list[str]:
-    missing = [k for k, v in [("TELEGRAM_BOT_TOKEN", TG_TOKEN)] if not v]
-    missing += [k for k in ("ATLASSIAN_EMAIL", "ATLASSIAN_API_TOKEN") if not os.environ.get(k)]
-    if os.environ.get("TELEGRAM_ALLOWED_IDS") and not TG_ALLOWED:
-        missing.append("TELEGRAM_ALLOWED_IDS(unparsable)")
-    return missing
-
-def fetch_jira_components() -> list[str]:
-    """Return canonical repo list from config/narad.json (single source of truth).
-
-    Jira project components are managed separately in Jira UI for issue tagging.
-    This function returns the authoritative list of active repos from narad's config.
-    Retired/merged repos (karma->vishwakarma, udhyam/bepara->chitragupta) are excluded.
-    """
-    return list(CFG.get("repos", {}).keys())

@@ -12,11 +12,18 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .state import StateManager
+from .state import StateManager, Event
+
+# Finance embeddings (KAN-270)
+from .plugins.finance_embeddings import (
+    get_finance_embeddings,
+    initialize_finance_embeddings,
+    hash_user_id,
+)
 
 
 class HealthResponse(BaseModel):
@@ -444,6 +451,94 @@ def create_webui_app(narad_app) -> FastAPI:
     
     app = FastAPI(title="Narad Dashboard", version="2.0.0")
 
+    # Finance embeddings startup init (KAN-270)
+    @app.on_event("startup")
+    async def _init_finance_embeddings():
+        """Initialize the finance embeddings plugin on startup."""
+        try:
+            await initialize_finance_embeddings({}, narad_app.state)
+        except Exception as e:
+            import logging
+            logging.getLogger("narad.finance_embeddings").warning(
+                "Finance embeddings init deferred: %s", e
+            )
+
+    # Finance embeddings request/response models (KAN-270)
+    class EmbedRequest(BaseModel):
+        texts: list[str] = Field(..., min_length=1, max_length=32, description="Texts to embed")
+        max_length: int | None = Field(default=None, ge=1, le=512, description="Override max sequence length")
+
+
+    class EmbedResponse(BaseModel):
+        embeddings: list[list[float]] = Field(..., description="Sentence embeddings [batch, 384]")
+        dimension: int = 384
+        model: str = "finance-embeddings-v1"
+        input_count: int
+
+
+    @app.post("/api/embed", response_model=EmbedResponse, dependencies=[premium_gate("embed")])
+    async def api_embed(request: EmbedRequest, http_request: Request):
+        """
+        Embed texts using the finance embeddings ONNX model.
+        
+        CPU-only, no egress. Requires 'embed' premium feature (Pro/Enterprise tier).
+        Audit-logged with hashed user ID.
+        """
+        import logging
+        
+        logger = logging.getLogger("narad.finance_embeddings")
+        
+        # Get user identity from CF Access headers or fallback
+        user_id = (
+            http_request.headers.get("CF-Access-User-Email") or
+            http_request.headers.get("X-Forwarded-User") or
+            "anonymous"
+        )
+        user_hash = hash_user_id(user_id)
+        
+        # Audit log
+        await narad_app.state.log_event(Event(
+            level="info",
+            source="finance_embeddings",
+            message=f"embed request: {len(request.texts)} texts",
+            details={"user_hash": user_hash, "count": len(request.texts)},
+        ))
+        
+        plugin = get_finance_embeddings({}, narad_app.state)
+        
+        # Ensure initialized (idempotent)
+        try:
+            await plugin.initialize()
+        except Exception as e:
+            logger.error("Embeddings init failed: %s", e)
+            raise HTTPException(503, "Embeddings service unavailable")
+        
+        if not plugin._model_loaded:
+            raise HTTPException(503, "Embeddings model not loaded")
+        
+        # Run embedding
+        try:
+            embeddings = await plugin.embed_async(request.texts)
+        except Exception as e:
+            logger.error("Embedding inference failed: %s", e)
+            raise HTTPException(500, "Embedding inference failed")
+        
+        # Audit log result
+        await narad_app.state.log_event(Event(
+            level="info",
+            source="finance_embeddings",
+            message=f"embed completed: {len(embeddings)} vectors",
+            details={"user_hash": user_hash, "dimension": len(embeddings[0]) if embeddings else 0},
+        ))
+        
+        return EmbedResponse(
+            embeddings=embeddings,
+            dimension=384,
+            model="finance-embeddings-v1",
+            input_count=len(request.texts),
+        )
+
+
     @app.middleware("http")
     async def cf_access_gate(request, call_next):
         # Only owner mutations are gated; chat/ask and read endpoints stay open.
@@ -522,6 +617,8 @@ def create_webui_app(narad_app) -> FastAPI:
             "features": {name: status.allows(name)
                          for name in ("dashboard", "notion_publish", "embed")},
         }
+
+
 
     @app.get("/api/healthz", response_model=HealthzResponse)
     async def healthz():

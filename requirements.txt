@@ -18,6 +18,8 @@ python-dateutil>=2.8
 psutil>=5.9
 click>=8.1
 jinja2>=3.1  # notion_exporter templates (KAN-271)
+onnxruntime>=1.18
+tokenizers>=0.19
 
 # Dev dependencies
 pytest>=7.4
