@@ -33,7 +33,9 @@ RUN pip install --no-cache-dir \
     croniter>=2.0 \
     python-dateutil>=2.8 \
     psutil>=5.9 \
-    click>=8.1
+    click>=8.1 \
+    onnxruntime>=1.18 \
+    tokenizers>=0.19
 
 WORKDIR /app
 
@@ -42,8 +44,11 @@ COPY daemon/ ./daemon/
 COPY config/ ./config/
 COPY web/ ./web/
 
-# Create data directories
-RUN mkdir -p /data/events
+# Bundle model files in image
+RUN mkdir -p /data/events /data/finance_embeddings
+COPY finance-embeddings/model.onnx /data/finance_embeddings/model.onnx
+COPY finance-embeddings/tokenizer.json /data/finance_embeddings/tokenizer.json
+COPY finance-embeddings/MODEL_CARD.md /data/finance_embeddings/MODEL_CARD.md
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app

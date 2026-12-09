@@ -98,30 +98,102 @@ class Settings(BaseSettings):
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
 
 
+def _deep_merge(base: Dict, override: Dict) -> Dict:
+    """Recursively merge override dict into base dict."""
+    result = base.copy()
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
 def load_config(config_dir: str = "/app/config") -> Settings:
     """
     Load configuration from YAML files with environment variable overrides.
     Priority: env vars > YAML files > defaults
     """
     config_path = Path(config_dir)
-    settings = Settings()
     
     if not config_path.exists():
-        return settings
+        return Settings()
     
-    # Load YAML files in order
+    # Load and merge all YAML files
+    yaml_data = {}
     for yaml_file in sorted(config_path.glob("*.yaml")):
         with open(yaml_file) as f:
             data = yaml.safe_load(f) or {}
-        # Apply to settings
-        for key, value in data.items():
-            if hasattr(settings, key):
-                current = getattr(settings, key)
-                if isinstance(current, BaseModel):
-                    for sub_key, sub_value in value.items():
-                        if hasattr(current, sub_key):
-                            setattr(current, sub_key, sub_value)
-                else:
-                    setattr(settings, key, value)
+        yaml_data = _deep_merge(yaml_data, data)
     
-    return settings
+    # Create Settings with YAML data (env vars already handled by BaseSettings)
+    # We need to manually create the nested models from YAML data
+    if yaml_data:
+        # Build each nested config from YAML
+        if "narad" in yaml_data:
+            narad_cfg = NaradConfig(**yaml_data["narad"])
+        else:
+            narad_cfg = NaradConfig()
+        
+        if "redis" in yaml_data:
+            redis_cfg = RedisConfig(**yaml_data["redis"])
+        else:
+            redis_cfg = RedisConfig()
+        
+        if "ai" in yaml_data:
+            ai_data = yaml_data["ai"].copy()
+            if "ollama" in ai_data:
+                ai_data["ollama"] = OllamaConfig(**ai_data["ollama"])
+            ai_cfg = AIConfig(**ai_data)
+        else:
+            ai_cfg = AIConfig()
+        
+        if "notifications" in yaml_data:
+            notif_data = yaml_data["notifications"].copy()
+            if "telegram" in notif_data:
+                notif_data["telegram"] = TelegramConfig(**notif_data["telegram"])
+            notifications_cfg = NotificationsConfig(**notif_data)
+        else:
+            notifications_cfg = NotificationsConfig()
+        
+        if "plugins" in yaml_data:
+            plugins_data = yaml_data["plugins"].copy()
+            for plugin_name, plugin_data in plugins_data.items():
+                if isinstance(plugin_data, dict):
+                    plugins_data[plugin_name] = PluginConfig(**plugin_data)
+            plugins_cfg = PluginsConfig(**plugins_data)
+        else:
+            plugins_cfg = PluginsConfig()
+        
+        return Settings(
+            narad=narad_cfg,
+            redis=redis_cfg,
+            ai=ai_cfg,
+            notifications=notifications_cfg,
+            plugins=plugins_cfg,
+        )
+    
+    return Settings()
+
+# Environment check for agent loop (G1-G4)
+def check_env() -> list[str]:
+    """Return list of missing required env vars for the agent loop."""
+    missing = []
+    if not os.environ.get("GITHUB_TOKEN_NARAD"):
+        missing.append("GITHUB_TOKEN_NARAD")
+    if not os.environ.get("NOTION_INTEGRATION_TOKEN") and not os.environ.get("NOTION_TOKEN"):
+        missing.append("NOTION_INTEGRATION_TOKEN")
+    if not os.environ.get("NOTION_TEMPLATE_PARENT_PAGE_ID"):
+        missing.append("NOTION_TEMPLATE_PARENT_PAGE_ID")
+    if not os.environ.get("TELEGRAM_BOT_TOKEN"):
+        missing.append("TELEGRAM_BOT_TOKEN")
+    return missing
+
+# Constants for backward compatibility
+POLL_SECONDS = 60
+
+# Database path (used by db.py)
+DB_PATH = "/data/narad.db"
+
+# License key path
+LICENSE_KEY_PATH = "/data/license.json"
