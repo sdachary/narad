@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,18 @@ from .plugins.finance_embeddings import (
     initialize_finance_embeddings,
     hash_user_id,
 )
+
+# Finance embeddings request/response models (KAN-270) - module level
+class EmbedRequest(BaseModel):
+    texts: list[str] = Field(..., min_length=1, max_length=32, description="Texts to embed")
+    max_length: int | None = Field(default=None, ge=1, le=512, description="Override max sequence length")
+
+
+class EmbedResponse(BaseModel):
+    embeddings: list[list[float]] = Field(..., description="Sentence embeddings [batch, 384]")
+    dimension: int = 384
+    model: str = "finance-embeddings-v1"
+    input_count: int
 
 
 class HealthResponse(BaseModel):
@@ -463,19 +475,7 @@ def create_webui_app(narad_app) -> FastAPI:
                 "Finance embeddings init deferred: %s", e
             )
 
-    # Finance embeddings request/response models (KAN-270)
-    class EmbedRequest(BaseModel):
-        texts: list[str] = Field(..., min_length=1, max_length=32, description="Texts to embed")
-        max_length: int | None = Field(default=None, ge=1, le=512, description="Override max sequence length")
-
-
-    class EmbedResponse(BaseModel):
-        embeddings: list[list[float]] = Field(..., description="Sentence embeddings [batch, 384]")
-        dimension: int = 384
-        model: str = "finance-embeddings-v1"
-        input_count: int
-
-
+    # Finance embeddings route (KAN-270) - uses module-level EmbedRequest/EmbedResponse
     @app.post("/api/embed", response_model=EmbedResponse, dependencies=[premium_gate("embed")])
     async def api_embed(request: EmbedRequest, http_request: Request):
         """
@@ -600,7 +600,7 @@ def create_webui_app(narad_app) -> FastAPI:
             if not status.allows(feature):
                 raise HTTPException(status_code=402, detail=status.message)
             return status
-        return dependency
+        return Depends(dependency)
 
     @app.get("/api/license")
     async def api_license():
