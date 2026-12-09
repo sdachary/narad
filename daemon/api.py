@@ -475,6 +475,21 @@ def create_webui_app(narad_app) -> FastAPI:
                 "Finance embeddings init deferred: %s", e
             )
 
+    def premium_gate(feature: str):
+        """402 when a premium feature is asked for on a tier that lacks it.
+
+        402, not 403: the request is well-formed and the user is who they say
+        they are, they just have not paid for this. Offline and no-server states
+        are already resolved inside LicenseStatus.licensed, so an unreachable
+        licence server never blocks a paying install here.
+        """
+        def dependency():
+            status = _license().status()
+            if not status.allows(feature):
+                raise HTTPException(status_code=402, detail=status.message)
+            return status
+        return Depends(dependency)
+
     # Finance embeddings route (KAN-270) - uses module-level EmbedRequest/EmbedResponse
     @app.post("/api/embed", response_model=EmbedResponse, dependencies=[premium_gate("embed")])
     async def api_embed(request: EmbedRequest, http_request: Request):
@@ -586,21 +601,6 @@ def create_webui_app(narad_app) -> FastAPI:
         except AttributeError:
             from .license import LicenseManager
             return LicenseManager(b"")
-
-    def premium_gate(feature: str):
-        """402 when a premium feature is asked for on a tier that lacks it.
-
-        402, not 403: the request is well-formed and the user is who they say
-        they are, they just have not paid for this. Offline and no-server states
-        are already resolved inside LicenseStatus.licensed, so an unreachable
-        licence server never blocks a paying install here.
-        """
-        def dependency():
-            status = _license().status()
-            if not status.allows(feature):
-                raise HTTPException(status_code=402, detail=status.message)
-            return status
-        return Depends(dependency)
 
     @app.get("/api/license")
     async def api_license():
