@@ -183,7 +183,7 @@ UNLICENSED = "unlicensed"
 # missed monthly phone-home does not switch a paying install off mid-project.
 GRACE_SECONDS = 5 * 86_400
 PAID_TIERS = ("pro", "enterprise")
-PREMIUM_FEATURES = ("notion_publish", "embed")
+PREMIUM_FEATURES = ("notion_publish", "embed", "feedback")
 
 
 @dataclass

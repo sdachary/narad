@@ -15,6 +15,7 @@ from daemon import (
     db,
     donecheck,
     executor,
+    feedback,
     gitops,
     merger,
     jira_tasks as tasks,
@@ -444,6 +445,8 @@ async def main_loop(client, conn, pause):
             # maybe_digest sends once per local day at digest_hour).
             await merger.merge_tick(conn, client)
             await merger.maybe_digest(conn, client)
+            # KAN-278: once-per-month, self-gated; no new timer to deploy.
+            await feedback.maybe_monthly_report(conn)
             
             # G6: needs-you auto-drop + daily ping
             import daemon.needsyou as ny

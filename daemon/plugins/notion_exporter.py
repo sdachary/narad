@@ -406,6 +406,8 @@ class NotionPublisher:
                 page_id, url = existing
                 self.client.update_blocks(page_id, blocks)
                 record_notion_page(self.conn, workflow_id, page_id, url, template_type, len(blocks))
+                from ..feedback import emit_signal
+                emit_signal(self.conn, template_type, "notion_publish")
                 return {"page_id": page_id, "url": url,
                         "duplicate_link": self.client.duplicate_link(page_id, url),
                         "updated": True, "blocks": len(blocks)}
@@ -415,6 +417,8 @@ class NotionPublisher:
             if not page_id:
                 raise NotionExporterError("Notion returned no page id")
             record_notion_page(self.conn, workflow_id, page_id, url, template_type, len(blocks))
+            from ..feedback import emit_signal
+            emit_signal(self.conn, template_type, "notion_publish")
             return {"page_id": page_id, "url": url,
                     "duplicate_link": self.client.duplicate_link(page_id, url),
                     "updated": False, "blocks": len(blocks)}
