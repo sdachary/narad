@@ -175,7 +175,9 @@ class FinanceEmbeddingsPlugin:
         url = f"{RELEASE_URL}/{filename}"
         logger.info("Downloading %s to %s", url, dest)
         
-        async with httpx.AsyncClient(timeout=300) as client:
+        # GitHub serves a release asset as a 302 to a signed asset URL, so
+        # the redirect has to be followed or the download fails on the 302.
+        async with httpx.AsyncClient(timeout=300, follow_redirects=True) as client:
             async with client.stream("GET", url) as resp:
                 resp.raise_for_status()
                 with open(dest, "wb") as f:
