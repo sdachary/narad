@@ -31,7 +31,12 @@ Two things make that claim checkable:
   rest of the source repo.
 
 Files that are never copied, whatever a tier says: `__pycache__`, `.git`,
-`.venv`, `node_modules`, `.pytest_cache`, `finance-embeddings/`.
+`.venv`, `node_modules`, `.pytest_cache`, and the model assets under
+`finance-embeddings/` (42 MB). The one exception is
+`finance-embeddings/README.md` in Enterprise: the `Dockerfile` copies that
+directory, so the directory has to exist in the build context or the image
+build fails. The README says where to put the model files if you want them
+baked in.
 
 ## 3. How a purchase is delivered
 

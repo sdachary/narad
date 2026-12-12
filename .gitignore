@@ -67,3 +67,8 @@ data/
 # Rust build artifacts
 observer_rs/target/
 observer_rs/*.so
+
+# The embeddings model is a release download, not a committed file
+# (finance-embeddings/README.md is tracked so the Dockerfile's COPY works).
+finance-embeddings/*
+!finance-embeddings/README.md

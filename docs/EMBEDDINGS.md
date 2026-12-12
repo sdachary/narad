@@ -32,6 +32,13 @@ curl -L -o data/finance_embeddings/tokenizer.json \
 
 The plugin downloads the same two files itself on first use if they are not
 already there, into `$NARAD_DATA_DIR/finance_embeddings` (default `/data`).
+That is the path a customer takes — there is nothing to set up.
+
+Your Enterprise repo also has `finance-embeddings/README.md` (and only that
+file): the `Dockerfile` copies that directory into the image, so the directory
+has to exist in the build context. If you would rather bake the model into
+the image, follow the README's `curl` commands before `docker compose build`.
+
 If the release asks you for a login, reply to your onboarding email and we
 will send you the files.
 

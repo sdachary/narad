@@ -24,6 +24,14 @@ export const ALWAYS_EXCLUDED = [
 ];
 
 /**
+ * Files inside an excluded directory that still ship. The model itself is
+ * excluded (42 MB, and it is a release download), but the Dockerfile copies
+ * the directory, so the directory has to exist in the build context — a
+ * fresh clone has only the README.
+ */
+export const EXCEPTION_FILES = ["finance-embeddings/README.md"];
+
+/**
  * Docs every customer bundle gets, source path -> path inside the bundle.
  * SETUP.md sits at the root because that is where a buyer looks first.
  */
@@ -83,6 +91,9 @@ export const TIER_MANIFEST = {
       "requirements.txt",
       "pyproject.toml",
       ".env.example",
+      // The Dockerfile copies this directory, so the directory has to be in
+      // the bundle. The model itself is not — it is a release download.
+      "finance-embeddings/README.md",
     ],
     downloads: [
       {
@@ -117,6 +128,7 @@ export function inTier(path, tier) {
 
 /** Paths that are never copied into a customer bundle, whatever the tier says. */
 export function excluded(path) {
+  if (EXCEPTION_FILES.includes(path)) return false;
   return ALWAYS_EXCLUDED.some(
     (part) => path === part || path.startsWith(`${part}/`) || path.includes(`/${part}/`),
   );

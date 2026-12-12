@@ -104,7 +104,11 @@ docker compose up -d --build narad
 ```
 
 That builds the image from the `Dockerfile` in your repo and starts narad with
-Redis and the tunnel sidecar. Without Docker:
+Redis and the tunnel sidecar. A fresh clone builds as it is: the embeddings
+model is downloaded on first use, not baked into the image (see
+`docs/EMBEDDINGS.md`).
+
+Without Docker:
 
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate

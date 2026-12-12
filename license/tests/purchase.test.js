@@ -46,6 +46,8 @@ const HERE_SOURCE = {
   "narad-main/LICENSE": "source available\n",
   "narad-main/.gitignore": "data/\n",
   "narad-main/daemon/plugins/secret_plugin.py": "print('not for customers')\n",
+  "narad-main/finance-embeddings/README.md": "# model\n",
+  "narad-main/finance-embeddings/model.onnx": "not really a model\n",
 };
 
 // ---------------------------------------------------------------- tar fixture
@@ -257,6 +259,16 @@ test("the manifest ships the tier's files and nothing else", () => {
   ]);
   assert.ok(!shipped.includes("daemon/plugins/secret_plugin.py"));
   assert.ok(!shipped.includes(".gitignore"));
+});
+
+test("the enterprise bundle keeps the directory the Dockerfile copies", () => {
+  // The Dockerfile copies finance-embeddings/ into the image, so a bundle
+  // without that directory fails to build. The model itself never ships.
+  const files = parseTar(makeTar(HERE_SOURCE));
+  const shipped = planBundle("enterprise", files, []).map((entry) => entry.dest);
+  assert.ok(shipped.includes("finance-embeddings/README.md"));
+  assert.ok(!shipped.some((path) => path.endsWith("model.onnx")));
+  assert.ok(!shipped.some((path) => path.endsWith("tokenizer.json")));
 });
 
 test("a forged signature creates nothing", async () => {

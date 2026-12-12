@@ -44,11 +44,11 @@ COPY daemon/ ./daemon/
 COPY config/ ./config/
 COPY web/ ./web/
 
-# Bundle model files in image
+# Bundle model files in image (when they are present in the build context).
+# A fresh clone has only the README here — the plugin then downloads the
+# model on first use (docs/EMBEDDINGS.md).
 RUN mkdir -p /data/events /data/finance_embeddings
-COPY finance-embeddings/model.onnx /data/finance_embeddings/model.onnx
-COPY finance-embeddings/tokenizer.json /data/finance_embeddings/tokenizer.json
-COPY finance-embeddings/MODEL_CARD.md /data/finance_embeddings/MODEL_CARD.md
+COPY finance-embeddings/ /data/finance_embeddings/
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
