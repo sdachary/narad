@@ -156,11 +156,24 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(lic.evaluate({"tier": "pro", "exp": True}, now=self.NOW).state, lic.INVALID)
 
     def test_free_tier_allows_non_premium_only(self):
-        status = lic.evaluate({"tier": "starter", "exp": self.NOW + 1000}, now=self.NOW)
+        status = lic.evaluate({"tier": "free", "exp": self.NOW + 1000}, now=self.NOW)
         self.assertTrue(status.licensed)
         self.assertTrue(status.allows("dashboard"))
         self.assertFalse(status.allows("notion_publish"))
         self.assertTrue(status.message)
+
+    def test_starter_publishes_but_does_not_embed(self):
+        """Starter is a paid tier: it ships the Notion exporter, so it publishes.
+
+        The embeddings plugin and the feedback loop are Pro and above, so
+        Starter must not unlock them.
+        """
+        status = lic.evaluate({"tier": "starter", "exp": self.NOW + 1000}, now=self.NOW)
+        self.assertTrue(status.licensed)
+        self.assertTrue(status.allows("notion_publish"))
+        self.assertFalse(status.allows("embed"))
+        self.assertFalse(status.allows("feedback"))
+        self.assertIn("starter", status.message_for("embed"))
 
     def test_unlicensed_message_is_honest(self):
         status = lic.evaluate(None, now=self.NOW)
@@ -251,7 +264,7 @@ class PremiumGateTest(unittest.TestCase):
         self.assertTrue(status.allows("embed"))
 
     def test_free_tier_allows_dashboard_only(self):
-        status = self.manager("starter").status()
+        status = self.manager("free").status()
         self.assertTrue(status.allows("dashboard"))
         self.assertFalse(status.allows("embed"))
 

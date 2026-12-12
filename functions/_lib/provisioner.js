@@ -1,0 +1,550 @@
+/**
+ * Customer provisioning (KAN-277): a signed purchase webhook that issues a
+ * licence, creates the customer's private repo with the tier bundle, and sends
+ * one onboarding email — idempotent on order_id.
+ *
+ * Cost: nothing here calls a paid API. The licence comes from the existing
+ * licence core in this same Pages project, the repo from the GitHub API, the
+ * email from Resend.
+ *
+ * Safety rules baked in:
+ *  - the webhook signature is verified before anything else happens;
+ *  - the licence key is never written to the database (only its SHA-256);
+ *  - PURCHASE_DRY_RUN=1 logs every action and creates nothing;
+ *  - secrets are read from the environment and never echoed back.
+ *
+ * The bundle is copied from one tarball of the source repo (one subrequest)
+ * into one Git tree per top-level directory, because a Pages Function gets 50
+ * subrequests on the free plan and a 121-file bundle cannot be copied file by
+ * file.
+ */
+
+import { issue as issueLicence, revoke as revokeLicence } from "./license.js";
+import { CUSTOMER_DOCS, TIER_MANIFEST, TIERS, inTier, manifestMarkdown } from "./tiers.js";
+
+export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS purchase_orders (
+     order_id         TEXT PRIMARY KEY,
+     tier             TEXT NOT NULL CHECK (tier IN ('starter', 'pro', 'enterprise')),
+     customer_email   TEXT NOT NULL,
+     customer_name    TEXT,
+     repo             TEXT,
+     licence_key_hash TEXT,
+     email_sent_at    INTEGER,
+     status           TEXT NOT NULL DEFAULT 'pending',
+     created_at       INTEGER NOT NULL
+   )`,
+  "CREATE INDEX IF NOT EXISTS idx_purchase_orders_email ON purchase_orders (customer_email)",
+];
+
+let schemaReady = null;
+
+export function ensureSchema(db) {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      for (const statement of SCHEMA) await db.prepare(statement).run();
+    })().catch((error) => {
+      schemaReady = null; // retry on the next request rather than caching a failure
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
+export const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+
+// ---------------------------------------------------------------- signature
+
+async function hmacHex(secret, body) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Constant-time compare — a signature is compared byte by byte, never with ===. */
+export function sameBytes(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** LemonSqueezy-style HMAC-SHA256 hex over the raw body, in X-Signature. */
+export async function verifySignature(rawBody, signature, secret) {
+  if (!secret) return { ok: false, reason: "PURCHASE_WEBHOOK_SECRET is not configured" };
+  if (!signature) return { ok: false, reason: "missing X-Signature header" };
+  const expected = await hmacHex(secret, rawBody);
+  return sameBytes(expected, String(signature).trim().toLowerCase())
+    ? { ok: true }
+    : { ok: false, reason: "signature mismatch" };
+}
+
+// ---------------------------------------------------------------- order
+
+export function parseOrder(payload) {
+  const orderId = String(payload?.order_id ?? "").trim();
+  const email = String(payload?.customer_email ?? "").trim().toLowerCase();
+  const tier = String(payload?.tier ?? "").trim().toLowerCase();
+  const name = String(payload?.customer_name ?? "").trim();
+  if (!orderId) return { ok: false, reason: "order_id is required" };
+  if (!email.includes("@")) return { ok: false, reason: "customer_email is required" };
+  if (!TIERS.includes(tier)) return { ok: false, reason: `tier must be one of ${TIERS.join(", ")}` };
+  return { ok: true, order: { orderId, email, tier, name } };
+}
+
+/** `<customer-slug>-narad`, the repo name the customer sees. */
+export function repoName(order) {
+  const base = (order.name || order.email.split("@")[0] || "customer")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "customer";
+  return `${base}-narad`;
+}
+
+const shortHash = async (text) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].slice(0, 3).map((b) => b.toString(16).padStart(2, "0")).join("");
+};
+
+const sha256Hex = async (text) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+};
+
+// ---------------------------------------------------------------- git bundle
+
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+/** True when the bytes are valid UTF-8 — i.e. the tree API can inline them. */
+function isText(bytes) {
+  try {
+    decoder.decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const toBase64 = (bytes) => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
+
+/**
+ * Parse a tar archive into `path -> bytes`. GitHub's tarballs are ustar with a
+ * single root directory (`narad-main/`), which is stripped: the bundle paths
+ * are repo-relative.
+ */
+export function parseTar(bytes) {
+  const files = new Map();
+  const text = new TextDecoder();
+  let offset = 0;
+  let longName = null;
+  while (offset + 512 <= bytes.length) {
+    const name = text.decode(bytes.subarray(offset, offset + 100)).replace(/\0.*$/, "");
+    if (!name) break;
+    const size = parseInt(
+      text.decode(bytes.subarray(offset + 124, offset + 136)).replace(/\0.*$/, "").trim() || "0", 8,
+    ) || 0;
+    const type = String.fromCharCode(bytes[offset + 156]);
+    const prefix = text.decode(bytes.subarray(offset + 345, offset + 500)).replace(/\0.*$/, "");
+    const start = offset + 512;
+    if (type === "L") {
+      longName = text.decode(bytes.subarray(start, start + size)).replace(/\0.*$/, "");
+    } else if (type === "0" || type === "\0") {
+      const path = longName || (prefix ? `${prefix}/${name}` : name);
+      files.set(path, bytes.subarray(start, start + size));
+      longName = null;
+    } else {
+      longName = null;
+    }
+    offset = start + Math.ceil(size / 512) * 512;
+  }
+  // Strip the archive root: every path becomes repo-relative.
+  const relative = new Map();
+  for (const [path, content] of files) {
+    const slash = path.indexOf("/");
+    if (slash < 0) continue;
+    relative.set(path.slice(slash + 1), content);
+  }
+  return relative;
+}
+
+/** The source repo's tree, as one tarball fetch. */
+async function fetchSourceTree(fetchImpl, token, owner, repo, ref) {
+  const url = `https://codeload.github.com/${owner}/${repo}/tar.gz/refs/heads/${encodeURIComponent(ref)}`;
+  const response = await fetchImpl(url, {
+    headers: { authorization: `Bearer ${token}`, "user-agent": "narad-provisioner" },
+  });
+  if (!response.ok) throw new Error(`source tarball responded ${response.status}`);
+  const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+  return parseTar(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+
+/**
+ * The bundle: every tier file plus the docs, the licence and the generated
+ * delivery files. `source` is a repo path; `content` is for generated files.
+ */
+export function planBundle(tier, tree, generated) {
+  const entries = [];
+  for (const [path, content] of tree) {
+    if (inTier(path, tier)) entries.push({ dest: path, content });
+  }
+  for (const [source, dest] of Object.entries(CUSTOMER_DOCS)) {
+    const content = tree.get(source);
+    if (content) entries.push({ dest, content });
+  }
+  const licence = tree.get("LICENSE");
+  if (licence) entries.push({ dest: "LICENSE", content: licence });
+  for (const entry of generated) entries.push(entry);
+  entries.sort((a, b) => (a.dest < b.dest ? -1 : 1));
+  return entries;
+}
+
+// ---------------------------------------------------------------- clients
+
+function github(token, fetchImpl) {
+  return async function api(method, path, body) {
+    const response = await fetchImpl(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "narad-provisioner",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text.slice(0, 200) }; }
+    if (!response.ok) {
+      const error = new Error(`github ${method} ${path}: ${response.status}`);
+      error.status = response.status;
+      error.detail = data.message || "";
+      throw error;
+    }
+    return data;
+  };
+}
+
+/** One tree per top-level directory, then the root tree that points at them. */
+async function seedRepo(api, owner, repo, entries) {
+  const groups = new Map();
+  const rootFiles = [];
+  for (const entry of entries) {
+    const slash = entry.dest.indexOf("/");
+    if (slash < 0) {
+      rootFiles.push(entry);
+      continue;
+    }
+    const group = entry.dest.slice(0, slash);
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push({ ...entry, dest: entry.dest.slice(slash + 1) });
+  }
+
+  const treeEntries = async (list) => {
+    const out = [];
+    for (const entry of list) {
+      if (isText(entry.content)) {
+        out.push({
+          path: entry.dest, mode: "100644", type: "blob",
+          content: new TextDecoder().decode(entry.content),
+        });
+      } else {
+        const blob = await api("POST", `/repos/${owner}/${repo}/git/blobs`, {
+          content: toBase64(entry.content), encoding: "base64",
+        });
+        out.push({ path: entry.dest, mode: "100644", type: "blob", sha: blob.sha });
+      }
+    }
+    return out;
+  };
+
+  const root = [];
+  for (const [group, list] of groups) {
+    const tree = await api("POST", `/repos/${owner}/${repo}/git/trees`, { tree: await treeEntries(list) });
+    root.push({ path: group, mode: "040000", type: "tree", sha: tree.sha });
+  }
+  root.push(...(await treeEntries(rootFiles)));
+  const rootTree = await api("POST", `/repos/${owner}/${repo}/git/trees`, { tree: root });
+  return rootTree.sha;
+}
+
+// ---------------------------------------------------------------- email
+
+async function sendOnboarding(fetchImpl, env, order, repo, tier) {
+  if (!env.RESEND_API_KEY) return { sent: false, reason: "RESEND_API_KEY is not configured" };
+  const from = env.RESEND_FROM_EMAIL || "Narad <onboarding@vayalabs.in>";
+  const subject = `Your Narad ${TIER_MANIFEST[tier].title} bundle is ready`;
+  const text = [
+    `Hi${order.name ? ` ${order.name}` : ""},`,
+    "",
+    `Your Narad ${TIER_MANIFEST[tier].title} licence is active and your private repo is ready:`,
+    "",
+    `  ${repo}`,
+    "",
+    "The licence key and token are in LICENSE_KEY.txt at the root of that repo.",
+    "Start with SETUP.md — it takes a fresh machine to a working publish.",
+    "",
+    "The repo is private and currently under our account: reply with your GitHub",
+    "username and we will add you to it.",
+    "",
+    `Order: ${order.orderId}`,
+  ].join("\n");
+  const response = await fetchImpl("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ from, to: [order.email], subject, text }),
+  });
+  if (!response.ok) {
+    return { sent: false, reason: `resend responded ${response.status}` };
+  }
+  return { sent: true };
+}
+
+// ---------------------------------------------------------------- handler
+
+const isDryRun = (env) => ["1", "true", "yes"].includes(String(env.PURCHASE_DRY_RUN || "").trim().toLowerCase());
+
+export async function purchase(request, env, deps = {}) {
+  const fetchImpl = deps.fetch || fetch;
+  const now = deps.now || (() => Math.floor(Date.now() / 1000));
+  const log = deps.log || ((entry) => console.log(JSON.stringify(entry)));
+
+  const raw = await request.text();
+  const signature = request.headers.get("x-signature") || request.headers.get("x-signature-sha256");
+  const check = await verifySignature(raw, signature, env.PURCHASE_WEBHOOK_SECRET);
+  if (!check.ok) return json({ error: "unauthorized", reason: check.reason }, 401);
+
+  let payload = null;
+  try { payload = JSON.parse(raw); } catch { return json({ error: "invalid JSON body" }, 400); }
+  const parsed = parseOrder(payload);
+  if (!parsed.ok) return json({ error: parsed.reason }, 400);
+  const order = parsed.order;
+
+  if (!env.DB) return json({ error: "DB binding is missing" }, 503);
+  await ensureSchema(env.DB);
+
+  const existing = await env.DB.prepare(
+    "SELECT order_id, tier, repo, email_sent_at, status, created_at FROM purchase_orders WHERE order_id = ?",
+  ).bind(order.orderId).first();
+
+  if (existing && existing.status === "done") {
+    // Replay of a completed order: no second repo, no second licence. The one
+    // thing a replay may still finish is the email, if the first attempt lost it.
+    let emailSent = Boolean(existing.email_sent_at);
+    if (!emailSent && env.RESEND_API_KEY) {
+      const email = await sendOnboarding(fetchImpl, env, order, existing.repo, existing.tier);
+      emailSent = email.sent;
+      if (emailSent) {
+        await env.DB.prepare("UPDATE purchase_orders SET email_sent_at = ? WHERE order_id = ?")
+          .bind(now(), order.orderId).run();
+      }
+    }
+    log({ event: "purchase_replayed", order_id: order.orderId, repo: existing.repo, email_sent: emailSent });
+    return json({
+      ok: true, replayed: true, order_id: existing.order_id, tier: existing.tier,
+      repo: existing.repo, email_sent: emailSent,
+      licence: "already issued (the key is in the repo, and only there)",
+    });
+  }
+
+  if (existing && existing.status === "pending") {
+    // A claim younger than ten minutes is a request in flight; an older one is
+    // a request that died, and a retry should be allowed to take it over.
+    if (now() - Number(existing.created_at || 0) < 600) {
+      return json({ ok: true, status: "in_progress", order_id: order.orderId }, 202);
+    }
+    await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
+  }
+
+  const tier = TIER_MANIFEST[order.tier];
+  const plan = {
+    order_id: order.orderId, tier: order.tier, email: order.email,
+    repo: repoName(order), issue_licence: true, create_repo: true, send_email: true,
+  };
+
+  if (isDryRun(env)) {
+    log({ event: "purchase_dry_run", plan });
+    return json({ ok: true, dry_run: true, plan });
+  }
+
+  // Claim the order before doing anything: the primary key is what makes a
+  // duplicate delivery a no-op rather than a second repo.
+  try {
+    await env.DB.prepare(
+      `INSERT INTO purchase_orders (order_id, tier, customer_email, customer_name, status, created_at)
+       VALUES (?, ?, ?, ?, 'pending', ?)`,
+    ).bind(order.orderId, order.tier, order.email, order.name || null, now()).run();
+  } catch (error) {
+    if (String(error.message || "").includes("UNIQUE")) {
+      return json({ ok: true, status: "in_progress", order_id: order.orderId }, 202);
+    }
+    throw error;
+  }
+
+  if (!env.ADMIN_TOKEN) return json({ error: "ADMIN_TOKEN is not configured" }, 503);
+  if (!env.GITHUB_TOKEN) return json({ error: "GITHUB_TOKEN is not configured" }, 503);
+
+  let licence = null;
+  let repo = null;
+  try {
+    // 1. licence first: a customer without a licence gets nothing else.
+    const licenceResponse = await issueLicence(
+      new Request("https://internal/api/license/issue", {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-Admin-Token": env.ADMIN_TOKEN },
+        body: JSON.stringify({ tier: order.tier, customer_email: order.email }),
+      }),
+      env,
+    );
+    if (!licenceResponse.ok) {
+      await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
+      return json({ error: `licence server responded ${licenceResponse.status}` }, 502);
+    }
+    licence = await licenceResponse.json();
+    if (!licence?.key) throw new Error("licence server returned no key");
+
+    // 2. the bundle, straight out of the source repo.
+    const api = github(env.GITHUB_TOKEN, fetchImpl);
+    const [sourceOwner, sourceRepo] = String(env.SOURCE_REPOSITORY || "sdachary/narad").split("/");
+    const sourceRef = env.SOURCE_REF || "main";
+    const tree = await fetchSourceTree(fetchImpl, env.GITHUB_TOKEN, sourceOwner, sourceRepo, sourceRef);
+
+    const licenceFile = [
+      "Narad licence",
+      "=============",
+      "",
+      `Tier:    ${order.tier}`,
+      `Order:   ${order.orderId}`,
+      "",
+      "Licence key (the secret itself):",
+      licence.key,
+      "",
+      "Signed token — this is what NARAD_LICENSE_KEY must contain:",
+      licence.signed_token,
+      "",
+      "The token is verified locally with the public key, so the daemon needs no",
+      "network to know whether it is licensed. It is refreshed by the monthly",
+      "phone-home. Keep this file out of shared repositories: it is your licence.",
+      "",
+    ].join("\n");
+
+    const readme = [
+      `# ${tier.title} — Narad`,
+      "",
+      `Your Narad ${tier.title} bundle ($${tier.price_usd}).`,
+      "",
+      "1. Read `SETUP.md` — it takes a fresh machine to a working publish.",
+      "2. Put the token from `LICENSE_KEY.txt` into `NARAD_LICENSE_KEY`.",
+      "3. `MANIFEST.md` lists exactly what is in here.",
+      "",
+      "Questions: reply to your onboarding email.",
+      "",
+    ].join("\n");
+
+    const generated = [
+      { dest: "README.md", content: new TextEncoder().encode(readme) },
+      { dest: "LICENSE_KEY.txt", content: new TextEncoder().encode(licenceFile) },
+    ];
+    const entries = planBundle(order.tier, tree, generated);
+    const shipped = [...entries.map((entry) => entry.dest), "MANIFEST.md"].sort();
+    entries.push({
+      dest: "MANIFEST.md",
+      content: new TextEncoder().encode(manifestMarkdown(order.tier, shipped)),
+    });
+
+    // 3. the private repo.
+    const me = await api("GET", "/user");
+    const owner = env.GITHUB_OWNER || me.login;
+    let name = plan.repo;
+    const taken = await api("GET", `/repos/${owner}/${name}`).catch((error) => {
+      if (error.status === 404) return null;
+      throw error;
+    });
+    if (taken) name = `${name}-${await shortHash(order.orderId)}`;
+    const created = await api("POST", "/user/repos", {
+      name, private: true, auto_init: true,
+      description: `Narad ${tier.title} — ${order.email}`,
+    });
+
+    const branch = created.default_branch || "main";
+    const head = await api("GET", `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+    const treeSha = await seedRepo(api, owner, name, entries);
+    const commit = await api("POST", `/repos/${owner}/${name}/git/commits`, {
+      message: `Ship the Narad ${tier.title} bundle`,
+      tree: treeSha,
+      parents: [head.object.sha],
+    });
+    await api("PATCH", `/repos/${owner}/${name}/git/refs/heads/${branch}`, {
+      sha: commit.sha, force: false,
+    });
+
+    repo = `${owner}/${name}`;
+    await env.DB.prepare(
+      `UPDATE purchase_orders
+         SET repo = ?, licence_key_hash = ?, status = 'done'
+       WHERE order_id = ?`,
+    ).bind(repo, await sha256Hex(licence.key), order.orderId).run();
+
+    // 4. one onboarding email.
+    const email = await sendOnboarding(fetchImpl, env, order, repo, order.tier);
+    if (email.sent) {
+      await env.DB.prepare("UPDATE purchase_orders SET email_sent_at = ? WHERE order_id = ?")
+        .bind(now(), order.orderId).run();
+    }
+
+    log({
+      event: "purchase_provisioned", order_id: order.orderId, repo,
+      files_seeded: entries.length, email_sent: email.sent,
+    });
+    if (!email.sent) {
+      // The bundle is delivered; only the email is missing. A 502 makes the
+      // provider redeliver, and the replay path sends the email without
+      // touching the repo or the licence.
+      return json({ error: "onboarding email failed", order_id: order.orderId, repo, email_sent: false }, 502);
+    }
+    return json({
+      ok: true, order_id: order.orderId, tier: order.tier, repo,
+      files_seeded: entries.length, email_sent: true, licence_issued: true,
+    });
+  } catch (error) {
+    // Nothing half-delivered: a repo that exists is kept (the order is marked
+    // done, so a redelivery finishes the email instead of making a second
+    // repo), and a licence issued for a bundle that never arrived is revoked.
+    if (repo) {
+      await env.DB.prepare(
+        "UPDATE purchase_orders SET status = 'done' WHERE order_id = ?",
+      ).bind(order.orderId).run();
+    } else {
+      await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
+      if (licence?.key && env.ADMIN_TOKEN) {
+        await revokeLicence(
+          new Request("https://internal/api/license/revoke", {
+            method: "POST",
+            headers: { "content-type": "application/json", "X-Admin-Token": env.ADMIN_TOKEN },
+            body: JSON.stringify({ key: licence.key }),
+          }),
+          env,
+        ).catch(() => {});
+      }
+    }
+    log({
+      event: "purchase_failed", order_id: order.orderId,
+      error: String(error.message || error), stack: String(error.stack || ""),
+    });
+    return json({ error: "provisioning failed" }, 500);
+  }
+}

@@ -1,6 +1,6 @@
 # Narad
 
-A self-hosted security and DevOps observer running on **oradev**. It watches CI, services and host health, streams live events over SSE, and gives the owner one browser dashboard for status, a lightweight campus map, and an approval queue. Task tracking lives in GitHub Project #4; Notion is retired.
+A self-hosted security and DevOps observer running on **oradev**. It watches CI, services and host health, streams live events over SSE, and gives the owner one browser dashboard for status, a lightweight campus map, and an approval queue. Task tracking lives in Jira (`KAN`); Notion is retired.
 
 ## What it does today
 
@@ -63,12 +63,17 @@ Config lives in `config/narad.json` (status priorities, repos, merge tiers, caps
 - [EVENT_SOURCING.md](EVENT_SOURCING.md) — SQLite + JSONL + typed stream events
 - [CONTRIBUTING-SECURITY.md](CONTRIBUTING-SECURITY.md) — Cloudflare token rotation, OIDC status
 - [license/README.md](license/README.md) — licence-key Worker (issue/validate, D1, offline grace)
+- [docs/SETUP.md](docs/SETUP.md) — customer setup: a fresh machine to a published Notion page
+- [docs/TEMPLATE_AUTHORING.md](docs/TEMPLATE_AUTHORING.md) — adding a Notion template
+- [docs/SECURITY.md](docs/SECURITY.md) — no-egress, PII and audit guarantees, and the tests that enforce them
+- [docs/DELIVERY.md](docs/DELIVERY.md) — the paid tiers and how the purchase webhook delivers them
+- [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md) — the finance embeddings model (Pro tier)
 - [logs/session.md in the wiki](https://github.com/sdachary/acharylab-knowledge) — session history
 
 ## Notes
 
 - Notion was decommissioned in November 2026. Do not add Notion tokens or MCP servers.
-- GitHub Project #4 is the task source of truth: 23 narad tasks migrated and closed.
+- Jira (`KAN`) is the task source of truth; GitHub Project #4 is closed history.
 - The 3D Three.js campus, design prototypes and temporary debug scripts were removed; see git history if needed.
 
-MIT License.
+Source-available licence — see [LICENSE](LICENSE). You may use and modify it; you may not resell the core.

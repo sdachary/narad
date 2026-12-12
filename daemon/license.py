@@ -182,8 +182,18 @@ UNLICENSED = "unlicensed"
 # Tokens carry their own expiry; the grace window is slack on top of it so a
 # missed monthly phone-home does not switch a paying install off mid-project.
 GRACE_SECONDS = 5 * 86_400
-PAID_TIERS = ("pro", "enterprise")
+PAID_TIERS = ("starter", "pro", "enterprise")
 PREMIUM_FEATURES = ("notion_publish", "embed", "feedback")
+
+# What each paid tier unlocks. These are the tiers the licence server issues
+# (functions/_lib/license.js), so a Starter customer can publish to Notion —
+# that is what the Starter bundle ships — while the embeddings plugin and the
+# feedback loop stay Pro and above.
+TIER_FEATURES = {
+    "starter": frozenset({"notion_publish"}),
+    "pro": frozenset({"notion_publish", "embed", "feedback"}),
+    "enterprise": frozenset({"notion_publish", "embed", "feedback"}),
+}
 
 
 @dataclass
@@ -206,11 +216,16 @@ class LicenseStatus:
         """Free tier allows everything except the premium feature list."""
         if feature not in PREMIUM_FEATURES:
             return True
-        return self.licensed and self.tier in PAID_TIERS
+        return self.licensed and feature in TIER_FEATURES.get(self.tier, frozenset())
 
     @property
     def message(self) -> str:
-        if self.allows(PREMIUM_FEATURES[0]):
+        """The message for the first premium feature."""
+        return self.message_for(PREMIUM_FEATURES[0])
+
+    def message_for(self, feature: str) -> str:
+        """The 402 body for a feature this licence does not unlock."""
+        if self.allows(feature):
             return ""
         if self.state == UNLICENSED:
             return "No licence key. Premium features need a paid tier."

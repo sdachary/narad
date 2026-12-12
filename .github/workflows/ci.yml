@@ -39,9 +39,6 @@ jobs:
       - name: Install (ci)
         working-directory: license
         run: npm ci --no-audit --no-fund
-      - name: Test licence worker (miniflare, offline)
-        working-directory: license
-        run: npm test
-      - name: Test licence routes (miniflare, offline)
+      - name: Test licence + purchase routes (miniflare, offline)
         working-directory: license
         run: npm test

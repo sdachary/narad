@@ -486,7 +486,7 @@ def create_webui_app(narad_app) -> FastAPI:
         def dependency():
             status = _license().status()
             if not status.allows(feature):
-                raise HTTPException(status_code=402, detail=status.message)
+                raise HTTPException(status_code=402, detail=status.message_for(feature))
             return status
         return Depends(dependency)
 

@@ -1,0 +1,103 @@
+Narad Source-Available Licence
+Version 1.0 — 12 December 2026
+
+Copyright (c) 2026 Achary Labs. All rights reserved.
+
+This is a SOURCE-AVAILABLE licence. It is not an open-source licence and it is
+not MIT. You are given the source code and the right to use it. You are not
+given the right to sell it.
+
+
+1. WHAT YOU MAY DO
+------------------
+
+  a. Use the software, unmodified or modified, for yourself, for your
+     employer, or for your organisation, including for commercial work.
+
+  b. Run it. Host it on your own machines, your own cloud accounts and your
+     own infrastructure, and let your own staff, clients and systems use it.
+
+  c. Modify it. Keep your modifications private or publish them, whichever
+     you prefer.
+
+  d. Use the software as part of your own product or service, provided you do
+     not hand the software itself to a third party (rule 2).
+
+
+2. WHAT YOU MAY NOT DO — THE RESALE RESTRICTION
+-----------------------------------------------
+
+  a. You may not sell, sublicense, rent, lease, host for a fee, or otherwise
+     make money by giving the software to somebody else. That includes:
+
+       - reselling the core as a product, plugin or template pack;
+       - white-label resale: rebranding it and selling that;
+       - "software as a service": running the core for other people and
+         charging them for access to it;
+       - including it, whole or in part, in anything you sell or give away.
+
+  b. You may not publish the source of the software in a repository, package
+     or download that anyone can read, unless you have our written
+     permission. Private use inside your organisation is fine; publishing the
+     source is not.
+
+  c. You may not remove, hide or work around the copyright notice, this
+     licence, or the licence-key check.
+
+  d. You may not remove or alter the notices in the source files that point at
+     this licence or at Achary Labs.
+
+  Using the software to run your own business is not resale. Handing the
+  software itself to a third party is resale, and this licence does not allow
+  it.
+
+
+3. THE LICENCE KEY
+------------------
+
+  a. Each purchase issues one licence key for one organisation.
+
+  b. The key is what the software checks, and it is tied to your organisation
+     and to the tier you bought. You may move it between your own machines and
+     your own environments.
+
+  c. The key does not transfer to a third party. A refund ends the licence and
+     the key is revoked.
+
+
+4. NO WARRANTY, NO LIABILITY
+---------------------------
+
+  The software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and non-infringement. In no event shall the
+  copyright holder be liable for any claim, damages or other liability,
+  whether in an action of contract, tort or otherwise, arising from, out of or
+  in connection with the software or its use.
+
+
+5. TERMINATION
+--------------
+
+  This licence ends automatically if you break rule 2, or when your purchase
+  is refunded. On termination you must stop using the software and delete
+  your copies.
+
+
+6. NO WARRANTY OF SUPPORT
+------------------------
+
+  Unless a separate written agreement says otherwise, the software comes with
+  no support, no service level and no guarantee of updates.
+
+
+7. OTHER TERMS
+--------------
+
+  This is the whole agreement between you and Achary Labs about the software.
+  If a separate written agreement with us says something different about
+  resale, that agreement wins for that purchase. This licence is governed by
+  Indian law.
+
+  "Software" means the narad source code, its templates, schemas, plugins and
+  documentation, in every tier.
