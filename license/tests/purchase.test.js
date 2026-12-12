@@ -92,7 +92,7 @@ async function gzipped(bytes) {
 
 // ---------------------------------------------------------------- fake world
 
-function fakeWorld({ tar = makeTar(HERE_SOURCE), repoTaken = false } = {}) {
+function fakeWorld({ tar = makeTar(HERE_SOURCE), repoTaken = false, emailFails = false } = {}) {
   const calls = { fetch: [], repos: [], trees: [], emails: [], commits: [], refs: [] };
   const fetchImpl = async (url, init = {}) => {
     const method = init.method || "GET";
@@ -133,6 +133,7 @@ function fakeWorld({ tar = makeTar(HERE_SOURCE), repoTaken = false } = {}) {
     }
     if (target === "https://api.resend.com/emails" && method === "POST") {
       calls.emails.push(JSON.parse(init.body));
+      if (emailFails) return json({ message: "Invalid `to` field" }, 422);
       return json({ id: "email-1" }, 200);
     }
     throw new Error(`unexpected fetch: ${method} ${target}`);
@@ -351,6 +352,26 @@ test("a replay finishes an email that was lost, without touching the repo", asyn
     assert.equal(second.status, 200);
     assert.equal((await second.json()).email_sent, false, "no key means no email");
     assert.equal(world.calls.repos.length, 1);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("a refused email says why, and the bundle stays delivered", async () => {
+  const { mf, db, world, call } = await harness({ emailFails: true });
+  try {
+    const first = await call(ORDER);
+    assert.equal(first.status, 502, "a refused email must ask the provider to redeliver");
+    const body = await first.json();
+    assert.equal(body.email_sent, false);
+    assert.match(body.reason, /resend responded 422/);
+    assert.match(body.reason, /Invalid/);
+    // The bundle is delivered and the order is done: a redelivery must not
+    // make a second repo.
+    assert.equal(world.calls.repos.length, 1);
+    const row = await db.prepare("SELECT * FROM purchase_orders").first();
+    assert.equal(row.status, "done");
+    assert.equal(row.email_sent_at, null);
   } finally {
     await mf.dispose();
   }

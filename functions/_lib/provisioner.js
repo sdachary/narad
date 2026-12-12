@@ -309,7 +309,16 @@ async function sendOnboarding(fetchImpl, env, order, repo, tier) {
     body: JSON.stringify({ from, to: [order.email], subject, text }),
   });
   if (!response.ok) {
-    return { sent: false, reason: `resend responded ${response.status}` };
+    // Resend explains the refusal in the body ("Invalid `to` field", a domain
+    // that is not verified, a rate limit). The message is logged so the owner
+    // can see why the mail did not go out; it never contains the API key.
+    let detail = "";
+    try {
+      const body = await response.json();
+      if (body && typeof body.message === "string") detail = body.message;
+    } catch { /* a body that is not JSON is not worth reporting */ }
+    const reason = `resend responded ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`;
+    return { sent: false, reason };
   }
   return { sent: true };
 }
@@ -345,15 +354,20 @@ export async function purchase(request, env, deps = {}) {
     // Replay of a completed order: no second repo, no second licence. The one
     // thing a replay may still finish is the email, if the first attempt lost it.
     let emailSent = Boolean(existing.email_sent_at);
+    let emailError = null;
     if (!emailSent && env.RESEND_API_KEY) {
       const email = await sendOnboarding(fetchImpl, env, order, existing.repo, existing.tier);
       emailSent = email.sent;
+      emailError = email.reason || null;
       if (emailSent) {
         await env.DB.prepare("UPDATE purchase_orders SET email_sent_at = ? WHERE order_id = ?")
           .bind(now(), order.orderId).run();
       }
     }
-    log({ event: "purchase_replayed", order_id: order.orderId, repo: existing.repo, email_sent: emailSent });
+    log({
+      event: "purchase_replayed", order_id: order.orderId, repo: existing.repo,
+      email_sent: emailSent, email_error: emailError,
+    });
     return json({
       ok: true, replayed: true, order_id: existing.order_id, tier: existing.tier,
       repo: existing.repo, email_sent: emailSent,
@@ -509,12 +523,16 @@ export async function purchase(request, env, deps = {}) {
     log({
       event: "purchase_provisioned", order_id: order.orderId, repo,
       files_seeded: entries.length, email_sent: email.sent,
+      email_error: email.reason || null,
     });
     if (!email.sent) {
       // The bundle is delivered; only the email is missing. A 502 makes the
       // provider redeliver, and the replay path sends the email without
       // touching the repo or the licence.
-      return json({ error: "onboarding email failed", order_id: order.orderId, repo, email_sent: false }, 502);
+      return json({
+        error: "onboarding email failed", reason: email.reason || null,
+        order_id: order.orderId, repo, email_sent: false,
+      }, 502);
     }
     return json({
       ok: true, order_id: order.orderId, tier: order.tier, repo,
