@@ -1,11 +1,11 @@
 # finance-embeddings
 
-The finance embeddings model lives here: `model.onnx` (42 MB) and
+The finance embeddings model lives here: `model.onnx` (128 MiB) and
 `tokenizer.json`, exported from the fine-tuned checkpoint.
 
-**They are not committed.** 42 MB does not belong in a git tree, and the
+**They are not committed.** 128 MiB does not belong in a git tree, and the
 model is published as a release instead:
-<https://github.com/sdachary/fno/releases/tag/finance-embeddings@v1>
+<https://github.com/sdachary/finance-embeddings/releases/tag/finance-embeddings@v1>
 
 Two ways to get them:
 
@@ -18,9 +18,9 @@ Two ways to get them:
 
   ```bash
   curl -L -o model.onnx \
-    "https://github.com/sdachary/fno/releases/download/finance-embeddings%40v1/model.onnx"
+    "https://github.com/sdachary/finance-embeddings/releases/download/finance-embeddings%40v1/model.onnx"
   curl -L -o tokenizer.json \
-    "https://github.com/sdachary/fno/releases/download/finance-embeddings%40v1/tokenizer.json"
+    "https://github.com/sdachary/finance-embeddings/releases/download/finance-embeddings%40v1/tokenizer.json"
   ```
 
 This README is tracked so the directory exists in a fresh clone — the

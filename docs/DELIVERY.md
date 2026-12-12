@@ -11,7 +11,7 @@ goes wrong.
 | Tier | Price | What ships |
 |---|---|---|
 | **Starter** | $297 | The Notion exporter plugin, three templates with their JSON schemas, the PDF preview renderer, `SETUP.md`, `TEMPLATE_AUTHORING.md`, `SECURITY.md`, the source-available `LICENSE`. |
-| **Pro** | $997 | Everything in Starter, plus `daemon/plugins/finance_embeddings.py` and `docs/EMBEDDINGS.md`. The model itself is a **release download**, not a file in the repo (42 MB does not belong in a git tree). |
+| **Pro** | $997 | Everything in Starter, plus `daemon/plugins/finance_embeddings.py` and `docs/EMBEDDINGS.md`. The model itself is a **release download**, not a file in the repo (128 MiB does not belong in a git tree). |
 | **Enterprise** | $2,997 | Everything in Pro, plus the narad daemon source (`daemon/`), its config (`config/`), the dashboard shell (`web/`), the Rust observer crate (`observer_rs/`), and the deployment files (`Dockerfile`, `docker-compose.yml`, `requirements.txt`, `pyproject.toml`, `.env.example`). White-label rights. |
 
 ## 2. The manifest is the source of truth
@@ -32,7 +32,7 @@ Two things make that claim checkable:
 
 Files that are never copied, whatever a tier says: `__pycache__`, `.git`,
 `.venv`, `node_modules`, `.pytest_cache`, and the model assets under
-`finance-embeddings/` (42 MB). The one exception is
+`finance-embeddings/` (128 MiB). The one exception is
 `finance-embeddings/README.md` in Enterprise: the `Dockerfile` copies that
 directory, so the directory has to exist in the build context or the image
 build fails. The README says where to put the model files if you want them
@@ -152,7 +152,7 @@ delivery follows it.
   The customer is added as a collaborator afterwards.
 - **The bundle is a copy of `main` at delivery time.** It is not a git clone:
   the customer repo has one commit and no history of ours.
-- **The model is not in the repo.** 42 MB, and a git tree is the wrong place
+- **The model is not in the repo.** 128 MiB, and a git tree is the wrong place
   for it. `MANIFEST.md` says where to get it.
 - **One email per order, ever.** The replay path can finish a lost email,
   but it will not send a second one for an order that already has one.

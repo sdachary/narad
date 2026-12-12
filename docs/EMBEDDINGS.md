@@ -9,7 +9,7 @@ against an ONNX model: no API key, no per-call cost, no data leaving the box.
 
 | | |
 |---|---|
-| Model | `model.onnx` (42 MB), exported from the fine-tuned checkpoint |
+| Model | `model.onnx` (128 MiB), exported from the fine-tuned checkpoint |
 | Tokenizer | `tokenizer.json` |
 | Release | `finance-embeddings@v1` — the download URL is in `MANIFEST.md` |
 | Output | `sentence_embedding`, a 384-dimensional vector |
@@ -25,9 +25,9 @@ correct one — measured, not guessed).
 ```bash
 mkdir -p data/finance_embeddings
 curl -L -o data/finance_embeddings/model.onnx \
-  "https://github.com/sdachary/fno/releases/download/finance-embeddings%40v1/model.onnx"
+  "https://github.com/sdachary/finance-embeddings/releases/download/finance-embeddings%40v1/model.onnx"
 curl -L -o data/finance_embeddings/tokenizer.json \
-  "https://github.com/sdachary/fno/releases/download/finance-embeddings%40v1/tokenizer.json"
+  "https://github.com/sdachary/finance-embeddings/releases/download/finance-embeddings%40v1/tokenizer.json"
 ```
 
 The plugin downloads the same two files itself on first use if they are not

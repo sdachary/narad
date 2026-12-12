@@ -6,7 +6,7 @@
  * customer's private repo, so a tier can never drift from the code it claims to
  * ship: there is only one copy of the code, and the manifest names it.
  *
- * Binary and large assets are not copied — the embeddings model is 42 MB and
+ * Binary and large assets are not copied — the embeddings model is 128 MiB and
  * belongs in a release, not in a git tree. `downloads` says where the customer
  * gets it instead.
  */
@@ -25,7 +25,7 @@ export const ALWAYS_EXCLUDED = [
 
 /**
  * Files inside an excluded directory that still ship. The model itself is
- * excluded (42 MB, and it is a release download), but the Dockerfile copies
+ * excluded (128 MiB, and it is a release download), but the Dockerfile copies
  * the directory, so the directory has to exist in the build context — a
  * fresh clone has only the README.
  */
@@ -67,8 +67,8 @@ export const TIER_MANIFEST = {
     downloads: [
       {
         name: "finance-embeddings-v1",
-        what: "model.onnx + tokenizer.json (42 MB, ONNX CPU inference)",
-        url: "https://github.com/sdachary/fno/releases/tag/finance-embeddings@v1",
+        what: "model.onnx + tokenizer.json (128 MiB, ONNX CPU inference)",
+        url: "https://github.com/sdachary/finance-embeddings/releases/tag/finance-embeddings@v1",
       },
     ],
     notes: [
@@ -98,8 +98,8 @@ export const TIER_MANIFEST = {
     downloads: [
       {
         name: "finance-embeddings-v1",
-        what: "model.onnx + tokenizer.json (42 MB, ONNX CPU inference)",
-        url: "https://github.com/sdachary/fno/releases/tag/finance-embeddings@v1",
+        what: "model.onnx + tokenizer.json (128 MiB, ONNX CPU inference)",
+        url: "https://github.com/sdachary/finance-embeddings/releases/tag/finance-embeddings@v1",
       },
     ],
     notes: [

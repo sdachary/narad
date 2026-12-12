@@ -16,7 +16,7 @@ _cache_dir = None
 
 logger = logging.getLogger("narad.finance_embeddings")
 
-RELEASE_URL = "https://github.com/sdachary/fno/releases/download/finance-embeddings%40v1"
+RELEASE_URL = "https://github.com/sdachary/finance-embeddings/releases/download/finance-embeddings%40v1"
 MODEL_FILENAME = "model.onnx"
 TOKENIZER_FILENAME = "tokenizer.json"
 
