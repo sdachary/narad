@@ -11,9 +11,9 @@
  * the daemon — cannot mint their own licence.
  *
  * Token layout: `v2.<b64url(payload_json)>.<b64url(signature)>`, payload
- * `{key_hash, tier, exp}`. `daemon/license.py` verifies exactly this, and the
- * licence test suite checks that cross-language rather than each side against
- * itself.
+ * `{key_hash, tier, exp, period_end?}`. `daemon/license.py` verifies exactly
+ * this, and the licence test suite checks that cross-language rather than each
+ * side against itself.
  */
 
 // The monthly phone-home is 30 days; 5 days of slack on top means an install
@@ -82,14 +82,18 @@ export async function ed25519Verify(message, signature, pubkey) {
 }
 
 /**
- * Sign {key_hash, tier, exp} — the payload narad verifies without the server.
- * `keyHash` is the sha256 of the licence key, which is what the D1 row is
- * keyed by, so a rotated token points at the same row.
+ * Sign {key_hash, tier, exp, period_end} — the payload narad verifies without
+ * the server. `keyHash` is the sha256 of the licence key, which is what the D1
+ * row is keyed by, so a rotated token points at the same row. `period_end` is
+ * the paid period in unix seconds; it is absent for a perpetual licence, so a
+ * token minted before this claim existed still verifies and still means
+ * "no end date".
  */
-export async function signToken({ keyHash, tier, expiresAt }, secret) {
+export async function signToken({ keyHash, tier, expiresAt, periodEnd }, secret) {
   if (!secret) throw new Error("LICENSE_SECRET is not configured");
   const payload = new TextEncoder().encode(JSON.stringify({
     key_hash: keyHash, tier, exp: Math.floor(expiresAt / 1000),
+    ...(periodEnd ? { period_end: periodEnd } : {}),
   }));
   const signature = await ed25519Sign(payload, secret);
   return `${PREFIX}${b64url(payload)}.${b64url(signature)}`;
@@ -124,7 +128,13 @@ export async function verifyToken(token, pubkey) {
   try {
     const claims = JSON.parse(new TextDecoder().decode(payload));
     if (typeof claims.exp !== "number") return { ok: false, reason: "malformed_token" };
-    return { ok: true, tier: claims.tier, exp: claims.exp, key_hash: claims.key_hash };
+    return {
+      ok: true,
+      tier: claims.tier,
+      exp: claims.exp,
+      key_hash: claims.key_hash,
+      period_end: typeof claims.period_end === "number" ? claims.period_end : null,
+    };
   } catch {
     return { ok: false, reason: "malformed_token" };
   }
@@ -156,17 +166,42 @@ export const SCHEMA = [
      install_id     TEXT,
      issued_at      INTEGER NOT NULL,
      last_seen      INTEGER NOT NULL,
-     revoked        INTEGER NOT NULL DEFAULT 0
+     revoked        INTEGER NOT NULL DEFAULT 0,
+     period_end     INTEGER,
+     provider       TEXT,
+     provider_event_id TEXT
    )`,
   "CREATE INDEX IF NOT EXISTS idx_licenses_email ON licenses (customer_email)",
   "CREATE INDEX IF NOT EXISTS idx_licenses_last_seen ON licenses (last_seen)",
 ];
+
+// The entitlement columns were added after the live D1 already had the table,
+// and CREATE TABLE IF NOT EXISTS does not add a column to an existing table.
+// SQLite has no ADD COLUMN IF NOT EXISTS, so the column is added by name and a
+// duplicate column is the expected outcome, not an error.
+export const LICENCE_COLUMNS = [
+  ["period_end", "INTEGER"],
+  ["provider", "TEXT"],
+  ["provider_event_id", "TEXT"],
+];
+
+export async function addMissingColumns(db, table, columns) {
+  for (const [name, type] of columns) {
+    try {
+      await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`).run();
+    } catch (error) {
+      if (!String(error.message || "").includes("duplicate column")) throw error;
+    }
+  }
+}
+
 let schemaReady = null;
 
 export function ensureSchema(db) {
   if (!schemaReady) {
     schemaReady = (async () => {
       for (const statement of SCHEMA) await db.prepare(statement).run();
+      await addMissingColumns(db, "licenses", LICENCE_COLUMNS);
     })().catch((error) => {
       schemaReady = null; // retry on the next request rather than caching a failure
       throw error;
@@ -231,16 +266,27 @@ export async function issue(request, env) {
   const issuedAt = Date.now();
   const expiresAt = issuedAt + TOKEN_TTL_DAYS * 86_400_000;
   const installId = body.install_id ? String(body.install_id) : null;
+  // The paid period, in unix seconds. Absent means a perpetual licence.
+  const periodEnd = body.period_end === undefined || body.period_end === null
+    ? null
+    : Math.floor(Number(body.period_end));
+  if (periodEnd !== null && (!Number.isFinite(periodEnd) || periodEnd <= 0)) {
+    return json({ error: "period_end must be a unix timestamp in seconds" }, 400);
+  }
+  const provider = body.provider ? String(body.provider) : null;
+  const providerEventId = body.provider_event_id ? String(body.provider_event_id) : null;
 
   await env.DB.prepare(
-    `INSERT INTO licenses (key_hash, tier, customer_email, install_id, issued_at, last_seen, revoked)
-     VALUES (?, ?, ?, ?, ?, ?, 0)`,
-  ).bind(await sha256(key), tier, email, installId, issuedAt, issuedAt).run();
+    `INSERT INTO licenses (key_hash, tier, customer_email, install_id, issued_at, last_seen, revoked, period_end, provider, provider_event_id)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+  ).bind(await sha256(key), tier, email, installId, issuedAt, issuedAt, periodEnd, provider, providerEventId).run();
 
   return json({
     key,
     tier,
-    signed_token: await signToken({ keyHash: await sha256(key), tier, expiresAt }, env.LICENSE_SECRET),
+    period_end: periodEnd,
+    signed_token: await signToken(
+      { keyHash: await sha256(key), tier, expiresAt, periodEnd }, env.LICENSE_SECRET),
     expires_at: new Date(expiresAt).toISOString(),
   }, 201);
 }
@@ -273,7 +319,7 @@ export async function validate(request, env) {
   }
 
   const row = await env.DB.prepare(
-    "SELECT key_hash, tier, install_id, last_seen, revoked FROM licenses WHERE key_hash = ?",
+    "SELECT key_hash, tier, install_id, last_seen, revoked, period_end FROM licenses WHERE key_hash = ?",
   ).bind(keyHash).first();
   if (!row) return json({ valid: false, reason: "unknown_key" }, 404);
   if (row.revoked) return json({ valid: false, tier: row.tier, reason: "revoked" }, 403);
@@ -292,8 +338,11 @@ export async function validate(request, env) {
   return json({
     valid: true,
     tier: row.tier,
+    // The paid period, in unix seconds. null means a perpetual licence.
+    period_end: typeof row.period_end === "number" ? row.period_end : null,
     signed_token: await signToken(
-      { keyHash: row.key_hash, tier: row.tier, expiresAt: graceUntil }, env.LICENSE_SECRET),
+      { keyHash: row.key_hash, tier: row.tier, expiresAt: graceUntil, periodEnd: row.period_end ?? null },
+      env.LICENSE_SECRET),
     expires_at: new Date(graceUntil).toISOString(),
     grace_until: new Date(graceUntil).toISOString(),
   });
@@ -315,6 +364,108 @@ export async function revoke(request, env) {
     .bind(await sha256(key)).run();
   if (!result.meta || result.meta.changes === 0) return json({ revoked: false, reason: "unknown_key" }, 404);
   return json({ revoked: true });
+}
+
+/**
+ * Extend a licence's paid period — the renewal path (KAN-355).
+ *
+ * The customer keeps the key they already have: only the period moves, so the
+ * next phone-home hands the daemon a token with the new end date. A period that
+ * is not newer than the stored one is not an extension — that is how the first
+ * charge arriving after the activation is recognised as the same payment.
+ */
+export async function extend(request, env) {
+  const denied = adminGuard(request, env.ADMIN_TOKEN);
+  if (denied) return denied;
+  if (!env.DB) return json({ error: "DB binding is not configured" }, 503);
+
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid json" }, 400);
+  const email = String(body.customer_email ?? "").trim().toLowerCase();
+  if (!email.includes("@")) return json({ error: "customer_email is required" }, 400);
+  const periodEnd = Math.floor(Number(body.period_end));
+  if (!Number.isFinite(periodEnd) || periodEnd <= 0) {
+    return json({ error: "period_end must be a unix timestamp in seconds" }, 400);
+  }
+  const tier = String(body.tier ?? "").trim().toLowerCase();
+
+  await ensureSchema(env.DB);
+  const row = tier
+    ? await env.DB.prepare(
+      `SELECT key_hash, tier, period_end FROM licenses
+        WHERE customer_email = ? AND tier = ? AND revoked = 0
+        ORDER BY issued_at DESC LIMIT 1`,
+    ).bind(email, tier).first()
+    : await env.DB.prepare(
+      `SELECT key_hash, tier, period_end FROM licenses
+        WHERE customer_email = ? AND revoked = 0
+        ORDER BY issued_at DESC LIMIT 1`,
+    ).bind(email).first();
+  if (!row) return json({ extended: false, reason: "no_matching_licence" }, 404);
+
+  const current = typeof row.period_end === "number" ? row.period_end : 0;
+  if (periodEnd <= current) {
+    return json({ extended: false, reason: "not_newer", tier: row.tier, period_end: current });
+  }
+
+  await env.DB.prepare(
+    `UPDATE licenses
+        SET period_end = ?, provider = COALESCE(?, provider),
+            provider_event_id = COALESCE(?, provider_event_id), last_seen = ?
+      WHERE key_hash = ?`,
+  ).bind(
+    periodEnd,
+    body.provider ? String(body.provider) : null,
+    body.provider_event_id ? String(body.provider_event_id) : null,
+    Date.now(),
+    row.key_hash,
+  ).run();
+
+  return json({ extended: true, tier: row.tier, period_end: periodEnd });
+}
+
+/**
+ * Revoke every licence a customer holds — the cancellation path. A refund or
+ * a cancellation ends the entitlement without anybody hand-editing a row.
+ */
+export async function revokeByEmail(request, env) {
+  const denied = adminGuard(request, env.ADMIN_TOKEN);
+  if (denied) return denied;
+  if (!env.DB) return json({ error: "DB binding is not configured" }, 503);
+
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid json" }, 400);
+  const email = String(body.customer_email ?? "").trim().toLowerCase();
+  if (!email.includes("@")) return json({ error: "customer_email is required" }, 400);
+
+  await ensureSchema(env.DB);
+  const result = await env.DB.prepare(
+    "UPDATE licenses SET revoked = 1 WHERE customer_email = ? AND revoked = 0",
+  ).bind(email).run();
+  return json({ revoked: true, count: result.meta?.changes ?? 0 });
+}
+
+/**
+ * The licence a customer holds at a tier, if any — the read the provisioner
+ * needs to tell a first delivery from a renewal.
+ */
+export async function findLicence(env, email, tier) {
+  if (!env.DB) return null;
+  const address = String(email ?? "").trim().toLowerCase();
+  if (!address.includes("@")) return null;
+  await ensureSchema(env.DB);
+  const name = String(tier ?? "").trim().toLowerCase();
+  const row = name
+    ? await env.DB.prepare(
+      `SELECT key_hash, tier, period_end, revoked FROM licenses
+        WHERE customer_email = ? AND tier = ? ORDER BY issued_at DESC LIMIT 1`,
+    ).bind(address, name).first()
+    : await env.DB.prepare(
+      `SELECT key_hash, tier, period_end, revoked FROM licenses
+        WHERE customer_email = ? ORDER BY issued_at DESC LIMIT 1`,
+    ).bind(address).first();
+  if (!row) return null;
+  return { ...row, revoked: Boolean(row.revoked) };
 }
 
 export async function health(env) {

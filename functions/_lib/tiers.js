@@ -47,7 +47,9 @@ const STARTER_FILES = ["daemon/plugins/notion_exporter.py"];
 export const TIER_MANIFEST = {
   starter: {
     title: "Starter",
-    price_usd: 297,
+    price_inr: 9999,
+    price_usd: 119,
+    period_days: 365,
     summary: "Notion exporter + 3 templates + deployment guide",
     dirs: STARTER_DIRS,
     files: STARTER_FILES,
@@ -60,7 +62,9 @@ export const TIER_MANIFEST = {
   },
   pro: {
     title: "Pro",
-    price_usd: 997,
+    price_inr: 29999,
+    price_usd: 359,
+    period_days: 365,
     summary: "Starter + finance embeddings model + sampada integration pattern",
     dirs: STARTER_DIRS,
     files: [...STARTER_FILES, "daemon/plugins/finance_embeddings.py", "docs/EMBEDDINGS.md"],
@@ -79,7 +83,9 @@ export const TIER_MANIFEST = {
   },
   enterprise: {
     title: "Enterprise",
-    price_usd: 2997,
+    price_inr: 99999,
+    price_usd: 1199,
+    period_days: 365,
     summary: "Pro + narad daemon + nisha workflows + white-label rights",
     dirs: [...STARTER_DIRS, "daemon", "config", "web", "observer_rs"],
     files: [
@@ -104,6 +110,7 @@ export const TIER_MANIFEST = {
     ],
     notes: [
       "Everything in Pro, plus the narad daemon source, its config, the dashboard shell and the nisha workflows.",
+      "Architecture guardrails: the config/narad.json contract (merge tiers, blast-radius caps, protected paths, cost class) ships with this tier.",
       "White-label rights: rename the product in your deployment.",
       "The embeddings model is still a release download, not a committed file.",
     ],
@@ -143,7 +150,7 @@ export function manifestMarkdown(tier, shipped) {
   const lines = [
     `# Narad ${spec.title} — what is in this repo`,
     "",
-    `Tier: **${spec.title}** ($${spec.price_usd}) — ${spec.summary}`,
+    `Tier: **${spec.title}** (₹${spec.price_inr.toLocaleString("en-IN")} / $${spec.price_usd} per year, GST-inclusive) — ${spec.summary}`,
     "",
     "This file is generated from the tier manifest, so it cannot drift from what",
     "was actually copied. Every path below is in the repo.",

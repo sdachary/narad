@@ -19,8 +19,14 @@
  * file.
  */
 
-import { issue as issueLicence, revoke as revokeLicence } from "./license.js";
-import { CUSTOMER_DOCS, TIER_MANIFEST, TIERS, inTier, manifestMarkdown } from "./tiers.js";
+import {
+  issue as issueLicence, revoke as revokeLicence, extend as extendLicence,
+  revokeByEmail as revokeLicenceByEmail, findLicence, addMissingColumns,
+} from "./license.js";
+import { CUSTOMER_DOCS, TIER_MANIFEST, inTier, manifestMarkdown } from "./tiers.js";
+import { GRANT, IGNORE, REVOKE, hmacHex, parsePlans, parseRazorpayEvent, sameBytes } from "./razorpay.js";
+
+export { sameBytes };
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS purchase_orders (
@@ -32,9 +38,20 @@ export const SCHEMA = [
      licence_key_hash TEXT,
      email_sent_at    INTEGER,
      status           TEXT NOT NULL DEFAULT 'pending',
-     created_at       INTEGER NOT NULL
+     created_at       INTEGER NOT NULL,
+     provider         TEXT,
+     provider_event_id TEXT,
+     period_end       INTEGER
    )`,
   "CREATE INDEX IF NOT EXISTS idx_purchase_orders_email ON purchase_orders (customer_email)",
+];
+
+// The provider columns were added after the live D1 already had the table, so
+// an existing database is upgraded rather than created.
+export const PURCHASE_ORDER_COLUMNS = [
+  ["provider", "TEXT"],
+  ["provider_event_id", "TEXT"],
+  ["period_end", "INTEGER"],
 ];
 
 let schemaReady = null;
@@ -43,6 +60,7 @@ export function ensureSchema(db) {
   if (!schemaReady) {
     schemaReady = (async () => {
       for (const statement of SCHEMA) await db.prepare(statement).run();
+      await addMissingColumns(db, "purchase_orders", PURCHASE_ORDER_COLUMNS);
     })().catch((error) => {
       schemaReady = null; // retry on the next request rather than caching a failure
       throw error;
@@ -59,26 +77,14 @@ export const json = (body, status = 200) =>
 
 // ---------------------------------------------------------------- signature
 
-async function hmacHex(secret, body) {
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
-  return [...new Uint8Array(signature)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Constant-time compare — a signature is compared byte by byte, never with ===. */
-export function sameBytes(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** LemonSqueezy-style HMAC-SHA256 hex over the raw body, in X-Signature. */
+/**
+ * HMAC-SHA256 hex over the raw body. Razorpay sends it in X-Razorpay-Signature;
+ * the header the old LemonSqueezy path used is still accepted, so an operator
+ * with a stale webhook URL does not silently stop working.
+ */
 export async function verifySignature(rawBody, signature, secret) {
   if (!secret) return { ok: false, reason: "PURCHASE_WEBHOOK_SECRET is not configured" };
-  if (!signature) return { ok: false, reason: "missing X-Signature header" };
+  if (!signature) return { ok: false, reason: "missing signature header" };
   const expected = await hmacHex(secret, rawBody);
   return sameBytes(expected, String(signature).trim().toLowerCase())
     ? { ok: true }
@@ -86,17 +92,6 @@ export async function verifySignature(rawBody, signature, secret) {
 }
 
 // ---------------------------------------------------------------- order
-
-export function parseOrder(payload) {
-  const orderId = String(payload?.order_id ?? "").trim();
-  const email = String(payload?.customer_email ?? "").trim().toLowerCase();
-  const tier = String(payload?.tier ?? "").trim().toLowerCase();
-  const name = String(payload?.customer_name ?? "").trim();
-  if (!orderId) return { ok: false, reason: "order_id is required" };
-  if (!email.includes("@")) return { ok: false, reason: "customer_email is required" };
-  if (!TIERS.includes(tier)) return { ok: false, reason: `tier must be one of ${TIERS.join(", ")}` };
-  return { ok: true, order: { orderId, email, tier, name } };
-}
 
 /** `<customer-slug>-narad`, the repo name the customer sees. */
 export function repoName(order) {
@@ -239,8 +234,15 @@ function github(token, fetchImpl) {
   };
 }
 
-/** One tree per top-level directory, then the root tree that points at them. */
-async function seedRepo(api, owner, repo, entries) {
+/**
+ * One tree per top-level directory, then the root tree that points at them.
+ *
+ * `preserve` carries the blobs that are already in the repo and are not part
+ * of the bundle. A git tree is the whole tree, not a patch, so a re-delivery
+ * that did not carry them would delete whatever the customer added to their
+ * own repo.
+ */
+async function seedRepo(api, owner, repo, entries, preserve = []) {
   const groups = new Map();
   const rootFiles = [];
   for (const entry of entries) {
@@ -254,10 +256,27 @@ async function seedRepo(api, owner, repo, entries) {
     groups.get(group).push({ ...entry, dest: entry.dest.slice(slash + 1) });
   }
 
+  const ours = new Set(entries.map((entry) => entry.dest));
+  for (const blob of preserve) {
+    if (!blob?.path || ours.has(blob.path)) continue;
+    const slash = blob.path.indexOf("/");
+    if (slash < 0) {
+      rootFiles.push({ dest: blob.path, mode: blob.mode, type: "blob", sha: blob.sha });
+      continue;
+    }
+    const group = blob.path.slice(0, slash);
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push({
+      dest: blob.path.slice(slash + 1), mode: blob.mode, type: "blob", sha: blob.sha,
+    });
+  }
+
   const treeEntries = async (list) => {
     const out = [];
     for (const entry of list) {
-      if (isText(entry.content)) {
+      if (entry.sha) {
+        out.push({ path: entry.dest, mode: entry.mode || "100644", type: "blob", sha: entry.sha });
+      } else if (isText(entry.content)) {
         out.push({
           path: entry.dest, mode: "100644", type: "blob",
           content: new TextDecoder().decode(entry.content),
@@ -282,16 +301,86 @@ async function seedRepo(api, owner, repo, entries) {
   return rootTree.sha;
 }
 
+/** The blobs already in the customer's repo, so a re-delivery can keep them. */
+async function existingBlobs(api, owner, name, branch) {
+  const ref = await api("GET", `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+  const commit = await api("GET", `/repos/${owner}/${name}/git/commits/${ref.object.sha}`);
+  const tree = await api("GET", `/repos/${owner}/${name}/git/trees/${commit.tree.sha}?recursive=1`);
+  return (tree.tree ?? []).filter((entry) => entry.type === "blob");
+}
+
 // ---------------------------------------------------------------- email
 
-async function sendOnboarding(fetchImpl, env, order, repo, tier) {
+/**
+ * The licence file the customer keeps in their repo. It holds the key itself,
+ * so it is written once: a renewal cannot rewrite it, because the server
+ * stores only the hash of the key.
+ */
+function licenceFile(order, licence) {
+  return [
+    "Narad licence",
+    "=============",
+    "",
+    `Tier:    ${order.tier}`,
+    `Order:   ${order.orderId}`,
+    "",
+    "Licence key (the secret itself):",
+    licence.key,
+    "",
+    "Signed token — this is what NARAD_LICENSE_KEY must contain:",
+    licence.signed_token,
+    "",
+    "The token is verified locally with the public key, so the daemon needs no",
+    "network to know whether it is licensed. It is refreshed by the monthly",
+    "phone-home. Keep this file out of shared repositories: it is your licence.",
+    "",
+  ].join("\n");
+}
+
+function readme(order, tier, renewal) {
+  const lines = [
+    `# ${tier.title} — Narad`,
+    "",
+    `Your Narad ${tier.title} bundle (₹${tier.price_inr.toLocaleString("en-IN")} / $${tier.price_usd} per year).`,
+    "",
+    "1. Read `SETUP.md` — it takes a fresh machine to a working publish.",
+    "2. Put the token from `LICENSE_KEY.txt` into `NARAD_LICENSE_KEY`.",
+    "3. `MANIFEST.md` lists exactly what is in here.",
+    "",
+  ];
+  if (renewal) {
+    lines.push(
+      "This repo was refreshed when your licence renewed. Anything you added to",
+      "it was left alone, and your licence key has not changed.",
+      "",
+    );
+  }
+  lines.push("Questions: reply to your onboarding email.", "");
+  return lines.join("\n");
+}
+
+async function sendOnboarding(fetchImpl, env, order, repo, tier, renewal = false) {
   if (!env.RESEND_API_KEY) return { sent: false, reason: "RESEND_API_KEY is not configured" };
   const from = env.RESEND_FROM_EMAIL || "Narad <onboarding@vayalabs.in>";
-  const subject = `Your Narad ${TIER_MANIFEST[tier].title} bundle is ready`;
-  const text = [
+  const title = TIER_MANIFEST[tier].title;
+  const subject = renewal
+    ? `Your Narad ${title} licence has been renewed`
+    : `Your Narad ${title} bundle is ready`;
+  const text = renewal ? [
     `Hi${order.name ? ` ${order.name}` : ""},`,
     "",
-    `Your Narad ${TIER_MANIFEST[tier].title} licence is active and your private repo is ready:`,
+    `Your Narad ${title} licence has been renewed. Your repo has the current bundle:`,
+    "",
+    `  ${repo}`,
+    "",
+    "Your licence key has not changed — the same one is still in LICENSE_KEY.txt.",
+    "Your repo keeps anything you added to it.",
+    "",
+    `Order: ${order.orderId}`,
+  ].join("\n") : [
+    `Hi${order.name ? ` ${order.name}` : ""},`,
+    "",
+    `Your Narad ${title} licence is active and your private repo is ready:`,
     "",
     `  ${repo}`,
     "",
@@ -327,24 +416,50 @@ async function sendOnboarding(fetchImpl, env, order, repo, tier) {
 
 const isDryRun = (env) => ["1", "true", "yes"].includes(String(env.PURCHASE_DRY_RUN || "").trim().toLowerCase());
 
+/** A call to the licence core in this same Pages project. */
+const adminRequest = (path, body, env) => new Request(`https://internal${path}`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "X-Admin-Token": env.ADMIN_TOKEN },
+  body: JSON.stringify(body),
+});
+
 export async function purchase(request, env, deps = {}) {
   const fetchImpl = deps.fetch || fetch;
   const now = deps.now || (() => Math.floor(Date.now() / 1000));
   const log = deps.log || ((entry) => console.log(JSON.stringify(entry)));
 
   const raw = await request.text();
-  const signature = request.headers.get("x-signature") || request.headers.get("x-signature-sha256");
+  const signature = request.headers.get("x-razorpay-signature")
+    || request.headers.get("x-signature")
+    || request.headers.get("x-signature-sha256");
   const check = await verifySignature(raw, signature, env.PURCHASE_WEBHOOK_SECRET);
   if (!check.ok) return json({ error: "unauthorized", reason: check.reason }, 401);
 
-  let payload = null;
-  try { payload = JSON.parse(raw); } catch { return json({ error: "invalid JSON body" }, 400); }
-  const parsed = parseOrder(payload);
+  const eventId = String(request.headers.get("x-razorpay-event-id") || "").trim();
+  const parsed = parseRazorpayEvent(raw, parsePlans(env.RAZORPAY_PLANS));
   if (!parsed.ok) return json({ error: parsed.reason }, 400);
+  if (parsed.action === IGNORE) {
+    // An event we do not act on is a 200, not a 4xx: Razorpay retries a
+    // failing webhook for hours, and an unknown event is not a failure.
+    log({ event: "purchase_ignored", razorpay_event: parsed.event, event_id: eventId });
+    return json({ ok: true, ignored: true });
+  }
   const order = parsed.order;
 
   if (!env.DB) return json({ error: "DB binding is missing" }, 503);
   await ensureSchema(env.DB);
+
+  if (parsed.action === REVOKE) {
+    if (!env.ADMIN_TOKEN) return json({ error: "ADMIN_TOKEN is not configured" }, 503);
+    const response = await revokeLicenceByEmail(
+      adminRequest("/api/license/revoke-by-email", { customer_email: order.email }, env), env);
+    const body = await response.json().catch(() => ({}));
+    log({
+      event: "purchase_revoked", email: order.email,
+      razorpay_event: parsed.event, revoked: body.count ?? 0,
+    });
+    return json({ ok: true, revoked: body.count ?? 0 });
+  }
 
   const existing = await env.DB.prepare(
     "SELECT order_id, tier, repo, email_sent_at, status, created_at FROM purchase_orders WHERE order_id = ?",
@@ -385,9 +500,21 @@ export async function purchase(request, env, deps = {}) {
   }
 
   const tier = TIER_MANIFEST[order.tier];
+  const periodEnd = order.periodEnd || (now() + (tier.period_days || 365) * 86_400);
+
+  // A licence the customer already holds at this tier makes this a renewal; a
+  // period that is not newer than the one they hold means this is the same
+  // payment arriving twice, not a renewal.
+  const held = await findLicence(env, order.email, order.tier);
+  const hasLicence = Boolean(held && !held.revoked);
+  const renewal = hasLicence && periodEnd > Number(held.period_end || 0);
+  const current = hasLicence && !renewal;
+
   const plan = {
     order_id: order.orderId, tier: order.tier, email: order.email,
-    repo: repoName(order), issue_licence: true, create_repo: true, send_email: true,
+    repo: repoName(order), period_end: periodEnd,
+    renewal, issue_licence: !hasLicence, extend_licence: renewal,
+    create_repo: !renewal, send_email: true,
   };
 
   if (isDryRun(env)) {
@@ -395,13 +522,33 @@ export async function purchase(request, env, deps = {}) {
     return json({ ok: true, dry_run: true, plan });
   }
 
+  if (current) {
+    // The period is already what the provider says it is. Record the order so
+    // a replay is a no-op, and change nothing else.
+    await env.DB.prepare(
+      `INSERT INTO purchase_orders (order_id, tier, customer_email, customer_name, status, created_at, provider, provider_event_id, period_end)
+       VALUES (?, ?, ?, ?, 'done', ?, ?, ?, ?)`,
+    ).bind(
+      order.orderId, order.tier, order.email, order.name || null, now(),
+      "razorpay", eventId || null, periodEnd,
+    ).run();
+    log({ event: "purchase_current", order_id: order.orderId, period_end: periodEnd });
+    return json({
+      ok: true, order_id: order.orderId, tier: order.tier,
+      already_current: true, period_end: periodEnd,
+    });
+  }
+
   // Claim the order before doing anything: the primary key is what makes a
   // duplicate delivery a no-op rather than a second repo.
   try {
     await env.DB.prepare(
-      `INSERT INTO purchase_orders (order_id, tier, customer_email, customer_name, status, created_at)
-       VALUES (?, ?, ?, ?, 'pending', ?)`,
-    ).bind(order.orderId, order.tier, order.email, order.name || null, now()).run();
+      `INSERT INTO purchase_orders (order_id, tier, customer_email, customer_name, status, created_at, provider, provider_event_id, period_end)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+    ).bind(
+      order.orderId, order.tier, order.email, order.name || null, now(),
+      "razorpay", eventId || null, periodEnd,
+    ).run();
   } catch (error) {
     if (String(error.message || "").includes("UNIQUE")) {
       return json({ ok: true, status: "in_progress", order_id: order.orderId }, 202);
@@ -415,21 +562,35 @@ export async function purchase(request, env, deps = {}) {
   let licence = null;
   let repo = null;
   try {
-    // 1. licence first: a customer without a licence gets nothing else.
-    const licenceResponse = await issueLicence(
-      new Request("https://internal/api/license/issue", {
-        method: "POST",
-        headers: { "content-type": "application/json", "X-Admin-Token": env.ADMIN_TOKEN },
-        body: JSON.stringify({ tier: order.tier, customer_email: order.email }),
-      }),
-      env,
-    );
-    if (!licenceResponse.ok) {
-      await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
-      return json({ error: `licence server responded ${licenceResponse.status}` }, 502);
+    // 1. the entitlement: a licence the first time, an extended period after.
+    // A customer without a licence gets nothing else.
+    if (renewal) {
+      const response = await extendLicence(
+        adminRequest("/api/license/extend", {
+          customer_email: order.email, tier: order.tier, period_end: periodEnd,
+          provider: "razorpay", provider_event_id: eventId || null,
+        }, env),
+        env,
+      );
+      if (!response.ok) {
+        await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
+        return json({ error: `licence server responded ${response.status}` }, 502);
+      }
+    } else {
+      const licenceResponse = await issueLicence(
+        adminRequest("/api/license/issue", {
+          tier: order.tier, customer_email: order.email, period_end: periodEnd,
+          provider: "razorpay", provider_event_id: eventId || null,
+        }, env),
+        env,
+      );
+      if (!licenceResponse.ok) {
+        await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
+        return json({ error: `licence server responded ${licenceResponse.status}` }, 502);
+      }
+      licence = await licenceResponse.json();
+      if (!licence?.key) throw new Error("licence server returned no key");
     }
-    licence = await licenceResponse.json();
-    if (!licence?.key) throw new Error("licence server returned no key");
 
     // 2. the bundle, straight out of the source repo.
     const api = github(env.GITHUB_TOKEN, fetchImpl);
@@ -437,42 +598,19 @@ export async function purchase(request, env, deps = {}) {
     const sourceRef = env.SOURCE_REF || "main";
     const tree = await fetchSourceTree(fetchImpl, env.GITHUB_TOKEN, sourceOwner, sourceRepo, sourceRef);
 
-    const licenceFile = [
-      "Narad licence",
-      "=============",
-      "",
-      `Tier:    ${order.tier}`,
-      `Order:   ${order.orderId}`,
-      "",
-      "Licence key (the secret itself):",
-      licence.key,
-      "",
-      "Signed token — this is what NARAD_LICENSE_KEY must contain:",
-      licence.signed_token,
-      "",
-      "The token is verified locally with the public key, so the daemon needs no",
-      "network to know whether it is licensed. It is refreshed by the monthly",
-      "phone-home. Keep this file out of shared repositories: it is your licence.",
-      "",
-    ].join("\n");
-
-    const readme = [
-      `# ${tier.title} — Narad`,
-      "",
-      `Your Narad ${tier.title} bundle ($${tier.price_usd}).`,
-      "",
-      "1. Read `SETUP.md` — it takes a fresh machine to a working publish.",
-      "2. Put the token from `LICENSE_KEY.txt` into `NARAD_LICENSE_KEY`.",
-      "3. `MANIFEST.md` lists exactly what is in here.",
-      "",
-      "Questions: reply to your onboarding email.",
-      "",
-    ].join("\n");
-
-    const generated = [
-      { dest: "README.md", content: new TextEncoder().encode(readme) },
-      { dest: "LICENSE_KEY.txt", content: new TextEncoder().encode(licenceFile) },
-    ];
+    const generated = [];
+    // The key is only known on the first delivery — the server stores only its
+    // hash — so a renewal leaves the customer's LICENSE_KEY.txt alone.
+    if (licence?.key) {
+      generated.push({
+        dest: "LICENSE_KEY.txt",
+        content: new TextEncoder().encode(licenceFile(order, licence)),
+      });
+    }
+    generated.push({
+      dest: "README.md",
+      content: new TextEncoder().encode(readme(order, tier, renewal)),
+    });
     const entries = planBundle(order.tier, tree, generated);
     const shipped = [...entries.map((entry) => entry.dest), "MANIFEST.md"].sort();
     entries.push({
@@ -480,25 +618,46 @@ export async function purchase(request, env, deps = {}) {
       content: new TextEncoder().encode(manifestMarkdown(order.tier, shipped)),
     });
 
-    // 3. the private repo.
+    // 3. the repo: create it the first time, re-deliver into it on a renewal.
     const me = await api("GET", "/user");
     const owner = env.GITHUB_OWNER || me.login;
-    let name = plan.repo;
-    const taken = await api("GET", `/repos/${owner}/${name}`).catch((error) => {
-      if (error.status === 404) return null;
-      throw error;
-    });
-    if (taken) name = `${name}-${await shortHash(order.orderId)}`;
-    const created = await api("POST", "/user/repos", {
-      name, private: true, auto_init: true,
-      description: `Narad ${tier.title} — ${order.email}`,
-    });
+    const prior = await env.DB.prepare(
+      `SELECT repo FROM purchase_orders
+        WHERE customer_email = ? AND tier = ? AND repo IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1`,
+    ).bind(order.email, order.tier).first();
 
-    const branch = created.default_branch || "main";
+    let name;
+    let branch;
+    let preserve = [];
+    if (renewal && prior?.repo) {
+      name = String(prior.repo).split("/")[1];
+      branch = "main";
+      const ref = await api("GET", `/repos/${owner}/${name}/git/ref/heads/${branch}`).catch(() => null);
+      if (ref) {
+        branch = String(ref.object.ref || "").split("/").pop() || "main";
+        preserve = await existingBlobs(api, owner, name, branch);
+      }
+    } else {
+      name = repoName(order);
+      const taken = await api("GET", `/repos/${owner}/${name}`).catch((error) => {
+        if (error.status === 404) return null;
+        throw error;
+      });
+      if (taken) name = `${name}-${await shortHash(order.orderId)}`;
+      const created = await api("POST", "/user/repos", {
+        name, private: true, auto_init: true,
+        description: `Narad ${tier.title} — ${order.email}`,
+      });
+      branch = created.default_branch || "main";
+    }
+
     const head = await api("GET", `/repos/${owner}/${name}/git/ref/heads/${branch}`);
-    const treeSha = await seedRepo(api, owner, name, entries);
+    const treeSha = await seedRepo(api, owner, name, entries, preserve);
     const commit = await api("POST", `/repos/${owner}/${name}/git/commits`, {
-      message: `Ship the Narad ${tier.title} bundle`,
+      message: renewal
+        ? `Renew the Narad ${tier.title} bundle`
+        : `Ship the Narad ${tier.title} bundle`,
       tree: treeSha,
       parents: [head.object.sha],
     });
@@ -509,19 +668,20 @@ export async function purchase(request, env, deps = {}) {
     repo = `${owner}/${name}`;
     await env.DB.prepare(
       `UPDATE purchase_orders
-         SET repo = ?, licence_key_hash = ?, status = 'done'
+         SET repo = ?, licence_key_hash = COALESCE(?, licence_key_hash), status = 'done', period_end = ?
        WHERE order_id = ?`,
-    ).bind(repo, await sha256Hex(licence.key), order.orderId).run();
+    ).bind(repo, licence?.key ? await sha256Hex(licence.key) : null, periodEnd, order.orderId).run();
 
-    // 4. one onboarding email.
-    const email = await sendOnboarding(fetchImpl, env, order, repo, order.tier);
+    // 4. one email: the onboarding one the first time, a renewal note after.
+    const email = await sendOnboarding(fetchImpl, env, order, repo, order.tier, renewal);
     if (email.sent) {
       await env.DB.prepare("UPDATE purchase_orders SET email_sent_at = ? WHERE order_id = ?")
         .bind(now(), order.orderId).run();
     }
 
     log({
-      event: "purchase_provisioned", order_id: order.orderId, repo,
+      event: renewal ? "purchase_renewed" : "purchase_provisioned",
+      order_id: order.orderId, repo, renewal, period_end: periodEnd,
       files_seeded: entries.length, email_sent: email.sent,
       email_error: email.reason || null,
     });
@@ -536,7 +696,8 @@ export async function purchase(request, env, deps = {}) {
     }
     return json({
       ok: true, order_id: order.orderId, tier: order.tier, repo,
-      files_seeded: entries.length, email_sent: true, licence_issued: true,
+      files_seeded: entries.length, email_sent: true,
+      licence_issued: !renewal, licence_extended: renewal, period_end: periodEnd,
     });
   } catch (error) {
     // Nothing half-delivered: a repo that exists is kept (the order is marked
@@ -550,11 +711,7 @@ export async function purchase(request, env, deps = {}) {
       await env.DB.prepare("DELETE FROM purchase_orders WHERE order_id = ?").bind(order.orderId).run();
       if (licence?.key && env.ADMIN_TOKEN) {
         await revokeLicence(
-          new Request("https://internal/api/license/revoke", {
-            method: "POST",
-            headers: { "content-type": "application/json", "X-Admin-Token": env.ADMIN_TOKEN },
-            body: JSON.stringify({ key: licence.key }),
-          }),
+          adminRequest("/api/license/revoke", { key: licence.key }, env),
           env,
         ).catch(() => {});
       }

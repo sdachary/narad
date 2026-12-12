@@ -155,6 +155,28 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(lic.evaluate({"tier": "pro"}, now=self.NOW).state, lic.INVALID)
         self.assertEqual(lic.evaluate({"tier": "pro", "exp": True}, now=self.NOW).state, lic.INVALID)
 
+    def test_the_paid_period_ends_the_licence(self):
+        """A period that was not renewed runs out, even on a fresh token."""
+        within = lic.evaluate(self.claims(period_end=self.NOW - 10), now=self.NOW)
+        self.assertEqual(within.state, lic.GRACE)
+        self.assertEqual(within.period_end, self.NOW - 10)
+        past = lic.evaluate(self.claims(period_end=self.NOW - lic.GRACE_SECONDS - 10), now=self.NOW)
+        self.assertEqual(past.state, lic.EXPIRED)
+        self.assertEqual(past.reason, "paid_period_ended")
+
+    def test_the_earlier_of_the_two_clocks_wins(self):
+        """A stale token runs out before a distant paid period does."""
+        status = lic.evaluate(self.claims(exp=self.NOW - 100, period_end=self.NOW + 10_000), now=self.NOW)
+        self.assertEqual(status.state, lic.GRACE)
+        self.assertEqual(status.expires_at, self.NOW - 100)
+
+    def test_a_token_without_a_period_is_perpetual(self):
+        """A token minted before the period existed still means 'no end date'."""
+        status = lic.evaluate(self.claims(), now=self.NOW)
+        self.assertIsNone(status.period_end)
+        self.assertEqual(status.expires_at, self.NOW + 1000)
+        self.assertEqual(status.state, lic.VALID)
+
     def test_free_tier_allows_non_premium_only(self):
         status = lic.evaluate({"tier": "free", "exp": self.NOW + 1000}, now=self.NOW)
         self.assertTrue(status.licensed)

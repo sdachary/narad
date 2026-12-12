@@ -21,6 +21,13 @@ Rules, in order of precedence:
 * within grace      -> ``grace``      (full function, warn)
 * valid             -> ``valid``      (full function)
 
+A token carries two clocks. ``exp`` is the token's own expiry — 35 days, the
+monthly phone-home plus slack — so a stale token stops working on its own. A
+paid licence also carries ``period_end``: the end of the period the customer
+paid for. The licence stops at whichever of the two comes first, so a
+subscription that was not renewed runs out even if the token was refreshed, and
+a token that was never refreshed runs out even if the period has not ended.
+
 Network failure during a phone-home is *not* an error: we keep the last known
 state and log. That is the fail-open half. Revocation and expiry are the
 fail-closed half.
@@ -207,6 +214,9 @@ class LicenseStatus:
     last_seen: int | None = None
     reason: str = ""
     checked_at: int = field(default_factory=lambda: int(time.time()))
+    # The end of the paid period, in unix seconds. None is a perpetual
+    # licence — or a token minted before the period was part of the claim.
+    period_end: int | None = None
 
     @property
     def licensed(self) -> bool:
@@ -255,13 +265,25 @@ def evaluate(claims: dict[str, Any] | None, *, revoked: bool = False,
         return LicenseStatus(state=INVALID, reason="token_has_no_expiry")
 
     tier = str(claims.get("tier") or "free")
-    base = dict(tier=tier, expires_at=exp, grace_until=exp + GRACE_SECONDS)
+
+    # The paid period, when the token carries one. A token minted before the
+    # period was part of the claim has none, and is treated as perpetual.
+    raw_period = claims.get("period_end")
+    period_end = raw_period if isinstance(raw_period, int) and not isinstance(raw_period, bool) else None
+
+    # The licence ends at whichever clock runs out first: the token's own
+    # expiry, or the end of the period the customer paid for.
+    effective_exp = min(exp, period_end) if period_end is not None else exp
+    base = dict(tier=tier, expires_at=effective_exp,
+                grace_until=effective_exp + GRACE_SECONDS, period_end=period_end)
 
     if revoked:
         return LicenseStatus(state=REVOKED, reason="revoked_by_server", **base)
-    if now > exp + GRACE_SECONDS:
-        return LicenseStatus(state=EXPIRED, reason="past_expiry_and_grace", **base)
-    if now > exp:
+    if now > effective_exp + GRACE_SECONDS:
+        reason = "paid_period_ended" if (period_end is not None and period_end <= exp) \
+            else "past_expiry_and_grace"
+        return LicenseStatus(state=EXPIRED, reason=reason, **base)
+    if now > effective_exp:
         return LicenseStatus(state=GRACE, reason="within_grace", **base)
     return LicenseStatus(state=VALID, reason="ok", **base)
 
@@ -365,12 +387,19 @@ class LicenseManager:
         rotated = body.get("signed_token")
         if rotated and verify_token(rotated, self.public_key):
             self.key = rotated
+            # A 200 is the server saying the licence is good, so a revoke we
+            # learned earlier is lifted before the status is recomputed.
+            self._save_cache({**self._load_cache(), "revoked": False})
+            # The new token can carry a new paid period, so the status is
+            # recomputed rather than carried over from the old token.
+            status = self.status()
 
         status.last_seen = int(self._now())
         self._save_cache({
             "last_seen": status.last_seen,
             "revoked": False,
             "tier": status.tier,
+            "period_end": status.period_end,
             "install_id": self.install_id,
         })
         return status

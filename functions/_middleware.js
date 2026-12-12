@@ -15,8 +15,13 @@ export async function onRequest(context) {
     'Access-Control-Max-Age': '86400',
   };
 
+  // The payment API has its own allow-list (only vayalabs.in may start a
+  // checkout), so it owns its preflight and keeps its own origin header.
+  const ownsCors = new URL(request.url).pathname.startsWith('/api/pay/');
+
   // Handle preflight requests
   if (request.method === 'OPTIONS') {
+    if (ownsCors) return next();
     return new Response(null, {
       status: 204,
       headers: corsHeaders,
@@ -28,9 +33,12 @@ export async function onRequest(context) {
 
   // Apply CORS headers
   const newHeaders = new Headers(response.headers);
-  Object.entries(corsHeaders).forEach(([key, value]) => {
+  for (const [key, value] of Object.entries(corsHeaders)) {
+    // A route that set its own origin keeps it: the wildcard would undo the
+    // payment API's allow-list.
+    if (key.toLowerCase() === 'access-control-allow-origin' && newHeaders.has(key)) continue;
     newHeaders.set(key, value);
-  });
+  }
 
   return new Response(response.body, {
     status: response.status,

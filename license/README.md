@@ -9,10 +9,13 @@ is the only deployment — no second Worker.
 * **Storage:** D1 `narad-license`, binding `DB` from the root `wrangler.toml`.
   Keys are stored as **sha256 hashes** — a database dump cannot be turned back
   into working keys.
-* **Signing:** **Ed25519** (RFC 8032) over `{key_hash, tier, exp}`. The token is
-  `v2.<b64url(payload)>.<b64url(signature)>`. narad verifies it with the
+* **Signing:** **Ed25519** (RFC 8032) over `{key_hash, tier, exp, period_end?}`.
+  The token is `v2.<b64url(payload)>.<b64url(signature)>`. narad verifies it with the
   **public** half alone, so a running install needs no network per request —
   and the customer, who holds the daemon, cannot mint their own licence.
+* **Period:** `period_end` is the end of the paid period, in unix seconds.
+  `NULL` is a perpetual licence. The daemon stops at whichever comes first: a
+  stale token or the end of the paid period.
 * **Phone-home:** monthly. A token is good for 35 days (30-day phone-home plus
   5 days of slack), so a licensed install survives an offline month.
 
@@ -26,10 +29,14 @@ is the only deployment — no second Worker.
 
 | Route | Body | Notes |
 |---|---|---|
-| `POST /api/license/issue` | `{tier, customer_email, install_id?}` | Needs `X-Admin-Token`. Returns `{key, tier, signed_token, expires_at}`. The key is shown **once**. |
-| `POST /api/license/validate` | `{key, install_id, token?}` | Returns `{valid, tier, signed_token, expires_at, grace_until}`. Records `last_seen`, claims the install on first call. `key` is the licence key or the token; when a `token` is sent it is verified and the row is found through its `key_hash` claim. |
+| `POST /api/license/issue` | `{tier, customer_email, install_id?, period_end?, provider?, provider_event_id?}` | Needs `X-Admin-Token`. Returns `{key, tier, period_end, signed_token, expires_at}`. The key is shown **once**. |
+| `POST /api/license/validate` | `{key, install_id, token?}` | Returns `{valid, tier, period_end, signed_token, expires_at, grace_until}`. Records `last_seen`, claims the install on first call. `key` is the licence key or the token; when a `token` is sent it is verified and the row is found through its `key_hash` claim. |
 | `POST /api/license/revoke` | `{key}` | Needs `X-Admin-Token`. Sets `revoked=1`; the next validate answers `403`. |
 | `GET /api/license/health` | — | `{ok, service}`, `503` if D1 is unreachable. |
+
+The extend and revoke-by-email paths (`extend`, `revokeByEmail` in
+`functions/_lib/license.js`) are called in-process by the purchase webhook:
+a renewal moves the period, a cancellation ends the entitlement.
 
 Failure reasons: `missing_key`, `missing_install_id`, `unknown_key`, `revoked`,
 `install_mismatch`, `bad_signature`, `malformed_token`, `no_secret`,

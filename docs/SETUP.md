@@ -7,11 +7,15 @@ and makes no paid call until step 6.
 
 ## 0. What you bought
 
-| Tier | Price | What is in your repo |
+| Tier | Price (per year, GST-inclusive) | What is in your repo |
 |---|---|---|
-| **Starter** | $297 | The Notion exporter plugin, three templates with their schemas, the PDF preview renderer, and these docs. |
-| **Pro** | $997 | Everything in Starter, plus the finance embeddings plugin and its model (a release download — see `MANIFEST.md`). |
-| **Enterprise** | $2,997 | Everything in Pro, plus the whole narad daemon source, its config, the dashboard shell and the nisha workflows. White-label rights. |
+| **Starter** | ₹9,999 / $119 | The Notion exporter plugin, three templates with their schemas, the PDF preview renderer, and these docs. |
+| **Pro** | ₹29,999 / $359 | Everything in Starter, plus the finance embeddings plugin and its model (a release download — see `MANIFEST.md`). |
+| **Enterprise** | ₹99,999 / $1,199 | Everything in Pro, plus the whole narad daemon source, its config, the dashboard shell and the nisha workflows. White-label rights, and the architecture guardrails (`config/narad.json`). |
+
+Your licence is **annual**. It is renewed by the payment provider, not by us,
+and when it renews we refresh your repo with the current bundle — your own
+files stay where they are, and your licence key does not change.
 
 `MANIFEST.md` in your repo lists every file, generated from the same manifest
 the delivery used — it cannot drift from what you actually received.
@@ -63,6 +67,11 @@ export NARAD_INSTALL_ID="$(hostname)-$(id -u)"
 The token is refreshed by a monthly phone-home. If the machine is offline the
 daemon keeps working for a five-day grace window, then premium features stop
 and the dashboard tells you why.
+
+The token also carries the end of the period you paid for. The daemon stops at
+whichever comes first: the token going stale, or your paid period ending. A
+renewal does not change your key — `LICENSE_KEY.txt` keeps its value, and
+`GET /api/license` shows the new end date.
 
 ---
 
