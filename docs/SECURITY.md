@@ -119,7 +119,37 @@ duplicates (`tests/test_notion_publish.py::test_republishing_the_same_workflow_d
 
 ---
 
-## 6. What this is not
+## 6. Architecture guardrails (Enterprise tier, KAN-349)
+
+**The promise.** The Enterprise tier includes the **narad guardrail contract** — the same architecture enforcement that protects Vaya Labs facilities. This contract is not present in Starter or Pro tiers (which do not ship the daemon source).
+
+The contract has three parts:
+
+| File | What it enforces |
+|---|---|
+| `config/narad.json` | The registry (13 repos), `merge_tiers` A/B/C with `never-auto: [narad]`, `caps` (max_files: 10, max_lines: 500), `ci_cost_class`, `protected_paths/files`, `model_allowlist` (cost-zero, fail-closed). |
+| `daemon/gitops.py` | Merge windows, blast-radius caps (`caps_ok`), protected-path gate (`touches_protected`), tier-based merge logic (`tier_for`). |
+| `daemon/immutable_core.py` | Pre-push diff rejection on immutable core paths (`daemon/config.py`, `rules/guardrails.md`, `config/narad.json`, auth/step-up code, narad's CI, CODEOWNERS). |
+| `daemon/checkwatch.py` | Auto-merge watch for Tier A repos (polling, dry-run gate, fail-closed on missing checks). |
+| `rules/guardrails.md` | Never/Always/Self-improve rules for the daemon and delegated opencode calls. |
+
+**Tests that enforce the guardrails:**
+
+- `tests/test_gitops.py::test_caps_ok_blocks_over_cap` — blast-radius cap fails closed on auto-merge.
+- `tests/test_gitops.py::test_touches_protected_catches_config_and_daemon` — protected-path gate catches changes to daemon/, config/, rules/.
+- `tests/test_immutable_core.py::test_immutable_core_rejects_config_changes` — pre-push diff rejects changes to `daemon/config.py` and `config/narad.json`.
+- `tests/test_immutable_core.py::test_immutable_core_rejects_guardrails_changes` — rejects changes to `rules/guardrails.md`.
+- `tests/test_checkwatch.py::test_dry_run_blocks_until_repo_graduates` — dry-run gate enforces recorded merges before auto-merge.
+
+**What the guardrails do not do:**
+
+- They do not prevent you from editing code — they require **owner approval** for protected paths.
+- They do not ship to Pro or Starter — those tiers do not include the daemon source.
+- They do not phone home to enforce — the contract is enforced locally in your deployment.
+
+---
+
+## 7. What this is not
 
 Being explicit about the edges, because a security document that only lists
 the good parts is marketing:
@@ -139,7 +169,7 @@ the good parts is marketing:
 - **The audit log is local.** It lives in your own database (`/data`). It is
   yours; nothing is shipped anywhere.
 
-## 7. Reporting a problem
+## 8. Reporting a problem
 
 Reply to your onboarding email. Include the request id and the event log
 around the failure. Do not include the Notion token or the licence key — we

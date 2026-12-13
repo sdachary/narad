@@ -1,5 +1,5 @@
 /**
- * Tier manifests — exactly what each paid tier ships (KAN-279).
+ * Tier manifests — exactly what each paid tier ships (KAN-279, KAN-349).
  *
  * The manifest is the single source of truth for a bundle. The provisioner
  * copies these paths out of the source repo (default: sdachary/narad) into the
@@ -9,6 +9,12 @@
  * Binary and large assets are not copied — the embeddings model is 128 MiB and
  * belongs in a release, not in a git tree. `downloads` says where the customer
  * gets it instead.
+ *
+ * Guardrails (KAN-349): Enterprise tier includes the narad guardrail contract
+ * (config/narad.json + daemon/gitops.py + daemon/immutable_core.py +
+ * daemon/checkwatch.py + rules/guardrails.md) — the same architecture
+ * enforcement that protects Vaya Labs facilities. Pro and Starter do not
+ * include the daemon source, so guardrails are not shipped at those tiers.
  */
 
 export const TIERS = ["starter", "pro", "enterprise"];
@@ -86,7 +92,7 @@ export const TIER_MANIFEST = {
     price_inr: 99999,
     price_usd: 1199,
     period_days: 365,
-    summary: "Pro + narad daemon + nisha workflows + white-label rights",
+    summary: "Pro + narad daemon + nisha workflows + white-label rights + architecture guardrails",
     dirs: [...STARTER_DIRS, "daemon", "config", "web", "observer_rs"],
     files: [
       ...STARTER_FILES,
@@ -100,6 +106,12 @@ export const TIER_MANIFEST = {
       // The Dockerfile copies this directory, so the directory has to be in
       // the bundle. The model itself is not — it is a release download.
       "finance-embeddings/README.md",
+      // Guardrail contract (KAN-349)
+      "config/narad.json",
+      "daemon/gitops.py",
+      "daemon/immutable_core.py",
+      "daemon/checkwatch.py",
+      "rules/guardrails.md",
     ],
     downloads: [
       {
@@ -113,6 +125,7 @@ export const TIER_MANIFEST = {
       "Architecture guardrails: the config/narad.json contract (merge tiers, blast-radius caps, protected paths, cost class) ships with this tier.",
       "White-label rights: rename the product in your deployment.",
       "The embeddings model is still a release download, not a committed file.",
+      "Architecture guardrails (KAN-349): the same contract that protects Vaya Labs facilities — config/narad.json (merge_tiers A/B/C, caps, model_allowlist, protected_paths/files), enforced by daemon/gitops.py (merge windows, blast-radius caps, protected-path gate), daemon/immutable_core.py (pre-push diff rejection on core paths), daemon/checkwatch.py (auto-merge watch for Tier A repos), and rules/guardrails.md (never/always/self-improve). Enterprise customers receive the full contract and enforcement code; Pro and Starter do not ship the daemon source.",
     ],
   },
 };
@@ -150,7 +163,7 @@ export function manifestMarkdown(tier, shipped) {
   const lines = [
     `# Narad ${spec.title} — what is in this repo`,
     "",
-    `Tier: **${spec.title}** (₹${spec.price_inr.toLocaleString("en-IN")} / $${spec.price_usd} per year, GST-inclusive) — ${spec.summary}`,
+    `Tier: **${spec.title}** ($${spec.price_usd}) — ${spec.summary}`,
     "",
     "This file is generated from the tier manifest, so it cannot drift from what",
     "was actually copied. Every path below is in the repo.",

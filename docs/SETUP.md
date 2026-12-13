@@ -11,7 +11,7 @@ and makes no paid call until step 6.
 |---|---|---|
 | **Starter** | ₹9,999 / $119 | The Notion exporter plugin, three templates with their schemas, the PDF preview renderer, and these docs. |
 | **Pro** | ₹29,999 / $359 | Everything in Starter, plus the finance embeddings plugin and its model (a release download — see `MANIFEST.md`). |
-| **Enterprise** | ₹99,999 / $1,199 | Everything in Pro, plus the whole narad daemon source, its config, the dashboard shell and the nisha workflows. White-label rights, and the architecture guardrails (`config/narad.json`). |
+| **Enterprise** | ₹99,999 / $1,199 | Everything in Pro, plus the whole narad daemon source, its config, the dashboard shell, the nisha workflows, **and the architecture guardrail contract** (config/narad.json, daemon/gitops.py, daemon/immutable_core.py, daemon/checkwatch.py, rules/guardrails.md). White-label rights. |
 
 Your licence is **annual**. It is renewed by the payment provider, not by us,
 and when it renews we refresh your repo with the current bundle — your own
