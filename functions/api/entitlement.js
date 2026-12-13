@@ -11,9 +11,9 @@
  * entitlement still stands. It never carries a licence key: the key is the
  * customer's secret and only the customer's install needs it.
  */
-import { findLicence } from "../../_lib/license.js";
-import { TIER_MANIFEST } from "../../_lib/tiers.js";
-import { forbiddenOrigin, jsonWithCors, originAllowed } from "../../_lib/cors.js";
+import { findLicence } from "../_lib/license.js";
+import { TIER_MANIFEST } from "../_lib/tiers.js";
+import { forbiddenOrigin, jsonWithCors, originAllowed } from "../_lib/cors.js";
 
 const ADMIN_HEADER = "x-admin-token";
 

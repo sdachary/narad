@@ -64,10 +64,3 @@ jobs:
             sleep 10
             curl -sf http://127.0.0.1:8082/health || exit 1
             echo "Docker deployment successful"
-
-      - name: Deploy static assets to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy web --project-name=narad --branch=main
