@@ -1,0 +1,45 @@
+name: Deploy to oradev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: narad-deploy
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Deploy Docker container to oradev
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.ORADEV_HOST }}
+          username: ${{ secrets.ORADEV_USER }}
+          key: ${{ secrets.ORADEV_SSH_KEY }}
+          script: |
+            cd /opt/narad
+            git pull origin main
+            sudo docker compose build
+            sudo docker compose up -d
+            sleep 10
+            curl -sf http://127.0.0.1:8082/health || exit 1
+            echo "Docker deployment successful"
+
+      - name: Deploy static assets to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy web --project-name=narad --branch=main
