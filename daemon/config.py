@@ -11,6 +11,34 @@ from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Global config loaded from config/narad.json (backward compatibility)
+import json
+import os
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+CFG = json.loads((ROOT / "config" / "narad.json").read_text())
+
+# Ensure TG_ALLOWED is in CFG (from TELEGRAM_ALLOWED_IDS env var)
+if "TG_ALLOWED" not in CFG:
+    tg_allowed = os.environ.get("TELEGRAM_ALLOWED_IDS", "")
+    if tg_allowed:
+        CFG["TG_ALLOWED"] = [int(x.strip()) for x in tg_allowed.split(",") if x.strip()]
+    else:
+        CFG["TG_ALLOWED"] = []
+
+# Also expose as module attribute for backward compatibility (daemon.config.TG_ALLOWED)
+TG_ALLOWED = CFG.get("TG_ALLOWED", [])
+
+# Backward-compatibility constants (read from env with defaults)
+MEMORY_DIR = Path(os.environ.get("NARAD_MEMORY_DIR", "/data/memory"))
+POLL_SECONDS = int(os.environ.get("NARAD_POLL_SECONDS", "60"))
+DB_PATH = os.environ.get("NARAD_DB", "/data/narad.db")
+OPENCODE_BIN = os.environ.get("OPENCODE_BIN", "opencode")
+WORK_DIR = Path(os.environ.get("NARAD_WORK_DIR", "/data/work"))
+
+MODEL_ALLOWLIST = set(CFG.get("model_allowlist", []))
+
+
 class RedisConfig(BaseModel):
     host: str = "redis"
     port: int = 6379
@@ -96,6 +124,7 @@ class Settings(BaseSettings):
     ai: AIConfig = Field(default_factory=AIConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
+    tg_allowed: list[int] = Field(default_factory=list)
 
 
 def _deep_merge(base: Dict, override: Dict) -> Dict:

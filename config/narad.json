@@ -103,5 +103,8 @@
     "acharylab-infrastructure": "git@github.com:sdachary/acharylab-infrastructure.git",
     "acharylab-knowledge": "git@github.com:sdachary/acharylab-knowledge.git",
     "vayalabs": "git@github.com:sdachary/vayalabs.git"
-  }
+  },
+  "tg_allowed": [
+    7757121908
+  ]
 }
