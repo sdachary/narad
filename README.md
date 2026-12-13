@@ -1,6 +1,8 @@
 # Narad
 
-A self-hosted security and DevOps observer running on **oradev**. It watches CI, services and host health, streams live events over SSE, and gives the owner one browser dashboard for status, a lightweight campus map, and an approval queue. Task tracking lives in Jira (`KAN`); Notion is retired.
+**Owner-only AGI control plane** for Vaya Labs. Runs on **oradev**. Watches CI, services, host health, streams live events over SSE, and gives the owner one browser dashboard for status, a lightweight campus map, and an approval queue. Task tracking lives in Jira (`KAN`); Notion is retired.
+
+Narad does **not** serve customers. Vaya Labs (`vayalabs.in`) handles marketing, pricing, checkout, and payment. Narad only manages entitlements and licences for Vaya Labs products.
 
 ## What it does today
 
@@ -11,16 +13,19 @@ A self-hosted security and DevOps observer running on **oradev**. It watches CI,
 - **Monitoring plugins** — GitHub/GitLab CI, Kubernetes, system metrics, logs, secrets, certificates and HTTP health checks. Discovered dynamically from `daemon/plugins/`.
 - **Alerts** — deduplicated Telegram notifications; structured JSON logs (optional OTLP signal).
 - **Task plane** — `daemon/jira_tasks.py` calls Jira Cloud REST (KAN project) with ATLASSIAN_EMAIL + ATLASSIAN_API_TOKEN. GitHub Project #4 is closed history; Jira KAN is the single source of truth for tasks.
+- **Licence & entitlement** — Ed25519 offline verification, monthly phone-home + 5-day grace, admin API for issue/revoke/extend, service-to-service entitlement check for chitragupta (tenant #1).
+- **Self-evolution** — proposes rule/plugin/arch changes via PR + Telegram digest; owner approves major changes.
 
-## Live endpoints
+## Live endpoints (owner-only, Cloudflare Access)
 
 | Surface | URL |
 |---|---|
-| Dashboard | `https://narad.vayalabs.in/shell/` (Cloudflare Access) |
-| Product page | `https://narad.vayalabs.in/shell/product` (public) |
+| Dashboard | `https://narad.vayalabs.in/shell/` |
 | Health | `https://narad.vayalabs.in/api/healthz` |
 | State snapshot | `https://narad.vayalabs.in/api/collider/state` |
 | SSE stream | `https://narad.vayalabs.in/api/stream` |
+| Entitlement (chitragupta) | `POST https://narad.vayalabs.in/api/entitlement` (X-Admin-Token) |
+| Licence admin | `POST /api/license/{issue,validate,revoke,extend,health}` (X-Admin-Token) |
 | Container | `http://127.0.0.1:8082` on oradev |
 
 The static shell is served by Cloudflare Pages; `functions/` proxies `/api/*` to the origin through a Cloudflare Access service token. The `narad-cloudflared` tunnel container must be running or APIs return 530.
@@ -74,5 +79,6 @@ Config lives in `config/narad.json` (status priorities, repos, merge tiers, caps
 - Notion was decommissioned in November 2026. Do not add Notion tokens or MCP servers.
 - Jira (`KAN`) is the task source of truth; GitHub Project #4 is closed history.
 - The 3D Three.js campus, design prototypes and temporary debug scripts were removed; see git history if needed.
+- **Commerce surface (pricing, checkout, Razorpay, Gumroad, provisioner) moved to `vayalabs-commerce` repo. Narad is owner-only.**
 
 Source-available licence — see [LICENSE](LICENSE). You may use and modify it; you may not resell the core.

@@ -12,8 +12,7 @@
  * customer's secret and only the customer's install needs it.
  */
 import { findLicence } from "../_lib/license.js";
-import { TIER_MANIFEST } from "../_lib/tiers.js";
-import { forbiddenOrigin, jsonWithCors, originAllowed } from "../_lib/cors.js";
+import { TIERS } from "../_lib/tiers.js";
 
 const ADMIN_HEADER = "x-admin-token";
 
@@ -24,38 +23,43 @@ function authorized(request, env) {
   return given === token;
 }
 
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
 export async function onRequestPost({ request, env }) {
-  const origin = request.headers.get("origin");
-  if (!originAllowed(origin)) return forbiddenOrigin(origin);
   if (!authorized(request, env)) {
-    return jsonWithCors({ error: "unauthorized" }, 401, origin);
+    return json({ error: "unauthorized" }, 401);
   }
-  if (!env.DB) return jsonWithCors({ error: "DB binding is missing" }, 503, origin);
+  if (!env.DB) return json({ error: "DB binding is missing" }, 503);
 
   let body;
   try {
     body = await request.json();
   } catch {
-    return jsonWithCors({ error: "invalid json" }, 400, origin);
+    return json({ error: "invalid json" }, 400);
   }
 
   const email = String(body?.customer_email ?? "").trim().toLowerCase();
   if (!email.includes("@")) {
-    return jsonWithCors({ error: "customer_email is required" }, 400, origin);
+    return json({ error: "customer_email is required" }, 400);
   }
   const tier = String(body?.tier ?? "").trim().toLowerCase();
-  if (tier && !TIER_MANIFEST[tier]) {
-    return jsonWithCors({ error: `tier must be one of ${Object.keys(TIER_MANIFEST).join(", ")}` }, 400, origin);
+  if (tier && !TIERS.includes(tier)) {
+    return json({ error: `tier must be one of ${TIERS.join(", ")}` }, 400);
   }
 
   const row = await findLicence(env, email, tier);
   if (!row) {
-    return jsonWithCors({
+    return json({
       customer_email: email,
       entitled: false,
       state: "none",
       reason: "no_licence",
-    }, 200, origin);
+    }, 200);
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -63,7 +67,7 @@ export async function onRequestPost({ request, env }) {
   const expired = periodEnd !== null && periodEnd <= now;
   const revoked = Boolean(row.revoked);
 
-  return jsonWithCors({
+  return json({
     customer_email: email,
     entitled: !revoked && !expired,
     state: revoked ? "revoked" : expired ? "expired" : "valid",
@@ -74,5 +78,5 @@ export async function onRequestPost({ request, env }) {
     // The architecture guardrails ship with Enterprise (KAN-349): the
     // config/narad.json contract, the merge tiers and the blast-radius caps.
     guardrails: row.tier === "enterprise",
-  }, 200, origin);
+  }, 200);
 }
