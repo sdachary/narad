@@ -1,5 +1,5 @@
 /**
- * Tier manifests — exactly what each paid tier ships (KAN-279, KAN-349).
+ * Tier manifests — exactly what each paid tier ships (KAN-279, KAN-349, KAN-347).
  *
  * The manifest is the single source of truth for a bundle. The provisioner
  * copies these paths out of the source repo (default: sdachary/narad) into the
@@ -15,6 +15,10 @@
  * daemon/checkwatch.py + rules/guardrails.md) — the same architecture
  * enforcement that protects Vaya Labs facilities. Pro and Starter do not
  * include the daemon source, so guardrails are not shipped at those tiers.
+ *
+ * Effective-dated pricing (KAN-347): prices are an array with `effective_from`
+ * so a change binds only orders created on or after that date. Renewals keep
+ * the old price until `period_end`.
  */
 
 export const TIERS = ["starter", "pro", "enterprise"];
@@ -50,12 +54,55 @@ export const CUSTOMER_DOCS = {
 const STARTER_DIRS = ["daemon/plugins/notion_templates", "daemon/plugins/notion_export"];
 const STARTER_FILES = ["daemon/plugins/notion_exporter.py"];
 
+/**
+ * Price history with effective dates (KAN-347).
+ * A price change binds only orders created on or after `effective_from`.
+ * The current price is the entry with the latest `effective_from` that is <= today.
+ * Renewals keep the price from the order's original `effective_from` until `period_end`.
+ */
+const PRICE_HISTORY = {
+  starter: [
+    { effective_from: "2026-12-01", price_inr: 9999, price_usd: 119, period_days: 365, currency: "INR" },
+  ],
+  pro: [
+    { effective_from: "2026-12-01", price_inr: 29999, price_usd: 359, period_days: 365, currency: "INR" },
+  ],
+  enterprise: [
+    { effective_from: "2026-12-01", price_inr: 99999, price_usd: 1199, period_days: 365, currency: "INR" },
+  ],
+};
+
+/** Get the current price for a tier (latest effective_from <= today). */
+export function getCurrentPrice(tier) {
+  const history = PRICE_HISTORY[tier] || [];
+  const today = new Date().toISOString().split("T")[0];
+  let current = history[0];
+  for (const entry of history) {
+    if (entry.effective_from <= today) current = entry;
+    else break;
+  }
+  return current;
+}
+
+/** Get the price that was current on a given date (for renewals/audits). */
+export function getPriceOnDate(tier, dateStr) {
+  const history = PRICE_HISTORY[tier] || [];
+  let current = history[0];
+  for (const entry of history) {
+    if (entry.effective_from <= dateStr) current = entry;
+    else break;
+  }
+  return current;
+}
+
+/** Get the full price history for a tier. */
+export function getPriceHistory(tier) {
+  return PRICE_HISTORY[tier] || [];
+}
+
 export const TIER_MANIFEST = {
   starter: {
     title: "Starter",
-    price_inr: 9999,
-    price_usd: 119,
-    period_days: 365,
     summary: "Notion exporter + 3 templates + deployment guide",
     dirs: STARTER_DIRS,
     files: STARTER_FILES,
@@ -68,9 +115,6 @@ export const TIER_MANIFEST = {
   },
   pro: {
     title: "Pro",
-    price_inr: 29999,
-    price_usd: 359,
-    period_days: 365,
     summary: "Starter + finance embeddings model + sampada integration pattern",
     dirs: STARTER_DIRS,
     files: [...STARTER_FILES, "daemon/plugins/finance_embeddings.py", "docs/EMBEDDINGS.md"],
@@ -89,9 +133,6 @@ export const TIER_MANIFEST = {
   },
   enterprise: {
     title: "Enterprise",
-    price_inr: 99999,
-    price_usd: 1199,
-    period_days: 365,
     summary: "Pro + narad daemon + nisha workflows + white-label rights + architecture guardrails",
     dirs: [...STARTER_DIRS, "daemon", "config", "web", "observer_rs"],
     files: [
@@ -160,10 +201,11 @@ export function excluded(path) {
  */
 export function manifestMarkdown(tier, shipped) {
   const spec = TIER_MANIFEST[tier];
+  const price = getCurrentPrice(tier);
   const lines = [
     `# Narad ${spec.title} — what is in this repo`,
     "",
-    `Tier: **${spec.title}** ($${spec.price_usd}) — ${spec.summary}`,
+    `Tier: **${spec.title}** ($${price.price_usd}) — ${spec.summary}`,
     "",
     "This file is generated from the tier manifest, so it cannot drift from what",
     "was actually copied. Every path below is in the repo.",
@@ -191,4 +233,31 @@ export function manifestMarkdown(tier, shipped) {
     for (const note of spec.notes) lines.push(`- ${note}`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Build the pricing table for the public pricing page (KAN-347).
+ * Returns an array of { tier, title, price_inr, price_usd, period, features[], cta }.
+ */
+export function pricingTable() {
+  return TIERS.map((tier) => {
+    const spec = TIER_MANIFEST[tier];
+    const price = getCurrentPrice(tier);
+    return {
+      tier,
+      title: spec.title,
+      price_inr: price.price_inr,
+      price_usd: price.price_usd,
+      period: `${price.period_days} days`,
+      currency: price.currency,
+      features: [
+        tier === "starter" ? "Notion exporter + 3 templates" : null,
+        tier !== "starter" ? "Finance embeddings model + sampada pattern" : null,
+        tier === "enterprise" ? "Narad daemon source + nisha workflows" : null,
+        tier === "enterprise" ? "Architecture guardrails (KAN-349)" : null,
+        tier === "enterprise" ? "White-label rights" : null,
+      ].filter(Boolean),
+      cta: tier === "starter" ? "Start free trial" : tier === "pro" ? "Upgrade to Pro" : "Contact sales",
+    };
+  });
 }
