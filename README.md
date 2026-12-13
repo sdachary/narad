@@ -17,6 +17,7 @@ A self-hosted security and DevOps observer running on **oradev**. It watches CI,
 | Surface | URL |
 |---|---|
 | Dashboard | `https://narad.vayalabs.in/shell/` (Cloudflare Access) |
+| Product page | `https://narad.vayalabs.in/shell/product` (public) |
 | Health | `https://narad.vayalabs.in/api/healthz` |
 | State snapshot | `https://narad.vayalabs.in/api/collider/state` |
 | SSE stream | `https://narad.vayalabs.in/api/stream` |
@@ -33,16 +34,14 @@ The canonical working copy is **`/opt/narad` on oradev** (see [CANONICAL.md](CAN
 cd /opt/narad
 sudo -n git pull --ff-only origin main
 sudo -n docker compose up -d --build narad
-
-# refresh the Cloudflare Pages shell: copy web/. + functions to a writable temp dir
-rm -rf /tmp/narad_pages && mkdir -p /tmp/narad_pages
-cp -a web/. functions /tmp/narad_pages/
-cd /tmp/narad_pages
-set -a; source /tmp/cf.env; set +a            # CF token from SOPS cloudflare.env
-npx wrangler pages deploy . --project-name narad --branch main
 ```
 
-Deploying only `web/` drops the Functions (APIs 404); including `wrangler.toml` makes wrangler deploy an empty `web/web`. Both assets and functions must be at the deploy root.
+Cloudflare Pages deploys automatically from `main` through the Git integration for
+`sdachary/narad`. The build command is blank and the output directory is `web`
+(`pages_build_output_dir` in `wrangler.toml`); Pages Functions stay at the
+repository root. Production is `https://narad.vayalabs.in`; the project hostname
+is `narad-7hc.pages.dev`. No Cloudflare API token is required for production
+Pages deployments.
 
 ## Develop and verify on oradev
 
