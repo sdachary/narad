@@ -250,6 +250,20 @@ async def act(client, conn, page):
                               tier=tier, files=files_n, lines=lines_n,
                               done_check=f"{verdict} {done_str}", decision="pushed_pr", executor="daemon")
         
+        # Add Jira comment with evidence for this subtask completion
+        evidence = (
+            f"Subtask completed: {page['title']} ({page['id']})\n"
+            f"Run: {run_id}\n"
+            f"Branch: {branch} ({sha[:8]})\n"
+            f"PR: #{pr['number']}\n"
+            f"Tier: {tier}, {done_str}\n"
+            f"Verdict: {verdict}\n"
+            f"Files: {files_n}, Lines: {lines_n}\n"
+            f"Repo: {work_areas[0]}\n"
+            f"Status: {'Auto-merge pending' if tier == 'A' and gitops.caps_ok(info) and done_ok else 'Awaiting owner merge'}"
+        )
+        await tasks.add_comment(page["id"], evidence)
+
         if tier == "A" and gitops.caps_ok(info) and done_ok:
             await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
                                               f"tier {tier}, {done_str}; check-watcher will auto-merge when CI green")
@@ -265,6 +279,12 @@ async def act(client, conn, page):
                 why = "over blast-radius caps"
             await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
                                               f"{why}, owner merges")
+
+        # If this is a subtask, transition it to In Review (awaiting owner merge/approval)
+        # The owner's /approve will transition to Done via resolve()
+        if page.get("parent"):
+            await tasks.transition_to(page["id"], "In Review")
+            await tasks.add_comment(page["id"], f"Subtask ready for review. Owner: use `/approve <approval_id>` to complete.")
         db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
         
     except Exception as e:
@@ -423,7 +443,13 @@ def _git_push(repo):
 
 
 async def _sync_jira_epics(client, conn):
-    """Sync Jira epics with subtask status for narad component."""
+    """Sync Jira epics with subtask status for narad component.
+    
+    - Auto-transition epic to In Progress when subtasks are open
+    - Auto-transition epic to Done when all subtasks are Done
+    - Self-assign first pickable subtask
+    - Add comments for traceability
+    """
     try:
         # Get Narad's account ID for self-assignment
         import os
@@ -466,21 +492,27 @@ async def _sync_jira_epics(client, conn):
                 continue
             
             open_subtasks = [s for s in subtasks if s["status"] != "Done"]
+            
+            # 1. Auto-transition epic to In Progress when subtasks are open
             if open_subtasks and epic["status"] != "In Progress":
                 await tasks.transition_to(epic_key, "In Progress")
                 await tasks.add_comment(epic_key, f"Auto-transitioned to In Progress: {len(open_subtasks)} open subtasks")
             
+            # 2. Auto-transition epic to Done when ALL subtasks are Done
             if tasks.is_parent_done(subtasks) and epic["status"] != "Done":
                 await tasks.transition_to(epic_key, "Done")
                 await tasks.add_comment(epic_key, f"All {len(subtasks)} subtasks completed")
                 continue
             
+            # 3. Self-assign first pickable subtask (Feature/Task in To Do or In Progress)
             if account_id:
                 for subtask in subtasks:
                     if subtask["status"] in ("To Do", "In Progress"):
                         if subtask["type"] in ("feature", "task", "story"):
-                            await tasks.assign_issue(subtask["id"], account_id)
-                            await tasks.add_comment(subtask["id"], "Auto-assigned to Narad agent")
+                            # Check if already assigned
+                            if subtask.get("assignee") != account_id:
+                                await tasks.assign_issue(subtask["id"], account_id)
+                                await tasks.add_comment(subtask["id"], "Auto-assigned to Narad agent")
                             break
                             
     except Exception as e:
