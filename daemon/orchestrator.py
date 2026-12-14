@@ -10,6 +10,7 @@ from typing import Optional, Dict, Any
 import daemon.config as cfg
 import daemon.telegram as tg
 from daemon import (
+    reports,
     cardcheck,
     checkwatch,
     db,
@@ -420,6 +421,73 @@ def _git_push(repo):
     return ",".join(shas) or "unknown-sha"
 
 
+
+async def _sync_jira_epics(client, conn):
+    """Sync Jira epics with subtask status for narad component."""
+    try:
+        # Get Narad's account ID for self-assignment
+        import os
+        account_id = os.environ.get("NARAD_JIRA_ACCOUNT_ID")
+        if not account_id:
+            open_tasks = await tasks.fetch_open_tasks()
+            if open_tasks and open_tasks[0].get("assignee"):
+                account_id = open_tasks[0]["assignee"]
+        
+        project = tasks.JIRA_PROJECT
+        base = {
+            "jql": f"project = {project} AND component = narad AND issuetype = Epic AND status != Done ORDER BY updated DESC",
+            "fields": "summary,status,components,labels",
+            "maxResults": 50,
+        }
+        
+        epics = []
+        token = None
+        while True:
+            params = dict(base)
+            if token:
+                params["nextPageToken"] = token
+            data = tasks._request("GET", "/search/jql", params=params)
+            for item in data.get("issues", []):
+                f = item.get("fields") or {}
+                epics.append({
+                    "key": item.get("key", ""),
+                    "summary": f.get("summary") or "",
+                    "status": (f.get("status") or {}).get("name", ""),
+                })
+            token = data.get("nextPageToken")
+            if not token:
+                break
+        
+        for epic in epics:
+            epic_key = epic["key"]
+            subtasks = await tasks.get_subtasks(epic_key)
+            
+            if not subtasks:
+                continue
+            
+            open_subtasks = [s for s in subtasks if s["status"] != "Done"]
+            if open_subtasks and epic["status"] != "In Progress":
+                await tasks.transition_to(epic_key, "In Progress")
+                await tasks.add_comment(epic_key, f"Auto-transitioned to In Progress: {len(open_subtasks)} open subtasks")
+            
+            if tasks.is_parent_done(subtasks) and epic["status"] != "Done":
+                await tasks.transition_to(epic_key, "Done")
+                await tasks.add_comment(epic_key, f"All {len(subtasks)} subtasks completed")
+                continue
+            
+            if account_id:
+                for subtask in subtasks:
+                    if subtask["status"] in ("To Do", "In Progress"):
+                        if subtask["type"] in ("feature", "task", "story"):
+                            await tasks.assign_issue(subtask["id"], account_id)
+                            await tasks.add_comment(subtask["id"], "Auto-assigned to Narad agent")
+                            break
+                            
+    except Exception as e:
+        import logging
+        logger = logging.getLogger("narad.orchestrator")
+        logger.error(f"Jira epic sync error: {e}")
+
 async def main_loop(client, conn, pause):
     """Main agent loop with improved error handling and retry logic."""
     consecutive_errors = 0
@@ -447,6 +515,14 @@ async def main_loop(client, conn, pause):
             await merger.maybe_digest(conn, client)
             # KAN-278: once-per-month, self-gated; no new timer to deploy.
             await feedback.maybe_monthly_report(conn)
+            # KAN-340: weekly/monthly estate/security reports (self-gated via db.flags)
+            await reports.maybe_weekly_report(conn)
+            await reports.maybe_monthly_report(conn)
+            # KAN-340: Jira epic integration - sync parent/subtask status
+            await _sync_jira_epics(client, conn)
+            
+            # G6: needs-you auto-drop + daily ping
+            import daemon.needsyou as ny
             
             # G6: needs-you auto-drop + daily ping
             import daemon.needsyou as ny

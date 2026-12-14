@@ -345,3 +345,81 @@ async def fetch_all_issues_by_component(project_key: str = None) -> dict:
 async def get_project_info(project_key: str = None) -> dict:
     """Legacy-compatible project description."""
     return _request("GET", f"/project/{project_key or JIRA_PROJECT}")
+
+
+# ---------------------------------------------------------------- Jira Epic/Subtask Helpers (KAN-340)
+
+async def add_comment(key: str, body: str) -> str:
+    """Add a comment to a Jira issue. Returns comment ID."""
+    payload = {"body": _adf_doc(body)}
+    resp = _request("POST", f"/issue/{key}/comment", payload=payload)
+    return resp.get("id", "")
+
+
+async def assign_issue(key: str, account_id: str) -> None:
+    """Assign a Jira issue to a user by accountId."""
+    _request("PUT", f"/issue/{key}", payload={"fields": {"assignee": {"id": account_id}}})
+
+
+async def get_issue(key: str) -> dict:
+    """Get a single Jira issue by key with full fields."""
+    return _request("GET", f"/issue/{key}", params={"fields": "summary,status,description,components,labels,assignee,issuetype,parent"})
+
+
+async def get_subtasks(parent_key: str) -> list[dict]:
+    """Fetch all subtasks/children of a parent issue (Epic)."""
+    project = JIRA_PROJECT
+    base = {
+        "jql": f"project = {project} AND parent = {parent_key} ORDER BY updated DESC",
+        "fields": "summary,status,components,labels,issuetype",
+        "maxResults": 100,
+    }
+    subtasks = []
+    token = None
+    while True:
+        params = dict(base)
+        if token:
+            params["nextPageToken"] = token
+        data = _request("GET", "/search/jql", params=params)
+        for item in data.get("issues", []):
+            f = item.get("fields") or {}
+            itype = ((f.get("issuetype") or {}).get("name", "") or "").lower()
+            subtasks.append({
+                "id": item.get("key", ""),
+                "title": f.get("summary") or "",
+                "status": canonical_status((f.get("status") or {}).get("name", "")),
+                "type": itype,
+                "labels": [str(x) for x in (f.get("labels") or [])],
+            })
+        token = data.get("nextPageToken")
+        if not token:
+            break
+    return subtasks
+
+
+async def transition_to(key: str, status_name: str) -> None:
+    """Transition issue to a status by name (reuses set_status logic)."""
+    await set_status(item_id=key, status=status_name)
+
+
+def is_parent_done(children: list[dict]) -> bool:
+    """Return True if all child issues are Done."""
+    if not children:
+        return False
+    return all(c.get("status") == "Done" for c in children)
+
+
+def is_pickable_task(issue: dict) -> bool:
+    """Check if an issue is a pickable Feature/Task (not Epic/Subtask)."""
+    itype = issue.get("type", "").lower()
+    return itype in ("feature", "task", "story") and issue.get("status") in ("To Do", "In Progress")
+
+
+async def self_assign_first_pickable(account_id: str) -> str | None:
+    """Find and self-assign first pickable To Do/In Progress task. Returns issue key."""
+    tasks = await fetch_open_tasks()
+    for t in tasks:
+        if is_pickable_task({"type": t.get("labels", "").split(",")[0] if t.get("labels") else "task", "status": t.get("status")}):
+            await assign_issue(t["id"], account_id)
+            return t["id"]
+    return None

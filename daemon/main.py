@@ -171,6 +171,7 @@ class Narad:
             "system": self.config.plugins.system,
             "logs": self.config.plugins.logs,
             "health": self.config.plugins.health,
+            "security": self.config.plugins.security,
             "nisha": self.config.plugins.nisha,
         }
         

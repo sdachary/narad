@@ -1,232 +1,249 @@
-# Narad Global Configuration — real targets (acharylab), 2026-11-09
 narad:
-  name: "narad-observer"
+  name: narad-observer
   poll_interval: 300
   sse_retry: 3000
-  data_dir: "/data"
-  log_level: "INFO"
-
+  data_dir: /data
+  log_level: INFO
 redis:
-  host: "redis"
+  host: redis
   port: 6379
   db: 0
-
 ai:
   enabled: true
-  strategy: "cloud"  # Groq -> OpenRouter; Ollama held (1GB VM)
+  strategy: cloud
   rules_enabled: true
   thresholds:
     cpu_percent: 80
     memory_percent: 85
-
 notifications:
   telegram:
     enabled: true
-    bot_token: "${TELEGRAM_BOT_TOKEN}"
-    allowed_users: [7757121908]
-    parse_mode: "Markdown"
-
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    allowed_users:
+    - 7757121908
+    parse_mode: Markdown
 plugins:
   github:
     enabled: true
     poll_interval: 300
     config:
-      token: "${GITHUB_TOKEN_NARAD}"
+      token: ${GITHUB_TOKEN_NARAD}
       repos:
-        # infra + self
-        - owner: "sdachary"
-          repo: "narad"
-        - owner: "sdachary"
-          repo: "acharylab-infrastructure"
-          token: "${GITHUB_TOKEN_NARAD}"
-        - owner: "sdachary"
-          repo: "acharylab-knowledge"
-          token: "${GITHUB_TOKEN_NARAD}"
-        - owner: "sdachary"
-          repo: "mcp-hub"
-          token: "${GITHUB_TOKEN_NARAD}"
-        - owner: "sdachary"
-          repo: "fno"
-        # app family (sampada-context PAT)
-        - owner: "sdachary"
-          repo: "sampada"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "bepara"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "bepara-api"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "chitragupta"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "darpan"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "udhyam"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "sadhan"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "prayog"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "vishwakarma"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "karma"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        # owner requests (2026-11-09): baldie, nisha, sdachary.github.io
-        - owner: "sdachary"
-          repo: "baldie"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "nisha"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "sdachary.github.io"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-        - owner: "sdachary"
-          repo: "vayalabs"
-          token: "${GITHUB_TOKEN_SAMPADA}"
-  
-
+      - owner: sdachary
+        repo: narad
+      - owner: sdachary
+        repo: acharylab-infrastructure
+        token: ${GITHUB_TOKEN_NARAD}
+      - owner: sdachary
+        repo: acharylab-knowledge
+        token: ${GITHUB_TOKEN_NARAD}
+      - owner: sdachary
+        repo: mcp-hub
+        token: ${GITHUB_TOKEN_NARAD}
+      - owner: sdachary
+        repo: fno
+      - owner: sdachary
+        repo: sampada
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: bepara
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: bepara-api
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: chitragupta
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: darpan
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: udhyam
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: sadhan
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: prayog
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: vishwakarma
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: karma
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: baldie
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: nisha
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: sdachary.github.io
+        token: ${GITHUB_TOKEN_SAMPADA}
+      - owner: sdachary
+        repo: vayalabs
+        token: ${GITHUB_TOKEN_SAMPADA}
   nisha:
     enabled: true
     poll_interval: 60
     config:
-      token: "${GITHUB_TOKEN_SAMPADA}"
-      repo: "sdachary/nisha"
+      token: ${GITHUB_TOKEN_SAMPADA}
+      repo: sdachary/nisha
       poll_interval: 60
-
   gitlab:
     enabled: false
     poll_interval: 60
     config:
-      token: "${GITLAB_TOKEN}"
-      url: "https://gitlab.com"
+      token: ${GITLAB_TOKEN}
+      url: https://gitlab.com
       projects:
-        - id: "mygroup/myproject"
-  
+      - id: mygroup/myproject
   k8s:
-    enabled: false   # no real cluster; re-enable when a K8s node exists
+    enabled: false
     poll_interval: 30
     config:
-      kubeconfig: "/root/.kube/config"
-      namespaces: ["production", "staging"]
-      checks: [pods, nodes, certificates, resources]
-  
+      kubeconfig: /root/.kube/config
+      namespaces:
+      - production
+      - staging
+      checks:
+      - pods
+      - nodes
+      - certificates
+      - resources
   secrets:
-    enabled: false   # SOPS drift needs a real cluster; Phase 2 = file-based SOPS diff
+    enabled: false
     poll_interval: 3600
     config:
-      method: "sops"
-      namespaces: ["production", "staging"]
-  
+      method: sops
+      namespaces:
+      - production
+      - staging
   certs:
     enabled: true
     poll_interval: 86400
     config:
-      checks: [internal]   # certbot not in container; skip letsencrypt check
+      checks:
+      - internal
       domains:
-        - sampada.vayalabs.in
-        - bepara.vayalabs.in
-        - chitragupta.vayalabs.in
-        - udhyam.vayalabs.in
-        - sadhan.vayalabs.in
-        - vishwakarma.vayalabs.in
-        - darpan.vayalabs.in
-        - prayog.vayalabs.in
-        - api.vayalabs.in
-        - gatus.vayalabs.in
-        - narad.vayalabs.in
+      - sampada.vayalabs.in
+      - bepara.vayalabs.in
+      - chitragupta.vayalabs.in
+      - udhyam.vayalabs.in
+      - sadhan.vayalabs.in
+      - vishwakarma.vayalabs.in
+      - darpan.vayalabs.in
+      - prayog.vayalabs.in
+      - api.vayalabs.in
+      - gatus.vayalabs.in
+      - narad.vayalabs.in
       critical_days: 7
       warning_days: 30
-  
   system:
     enabled: true
     poll_interval: 60
     config:
-      checks: [disk, cpu, memory, load, network]
+      checks:
+      - disk
+      - cpu
+      - memory
+      - load
+      - network
       thresholds:
         disk_percent: 90
         cpu_percent: 80
         memory_percent: 85
         load_per_core: 2.0
-  
   logs:
     enabled: true
     poll_interval: 60
     config:
       sources:
-        - type: "file"
-          paths: ["/host/logs/syslog"]   # /var/log mounted ro into container
+      - type: file
+        paths:
+        - /host/logs/syslog
       patterns:
-        - "ERROR"
-        - "FATAL"
-        - "CRITICAL"
-        - "Exception"
-        - "Traceback"
-        - "Failed"
-        - "timeout"
-        - "connection refused"
-        - "connection reset"
-        - "OutOfMemory"
-        - "OOMKilled"
+      - ERROR
+      - FATAL
+      - CRITICAL
+      - Exception
+      - Traceback
+      - Failed
+      - timeout
+      - connection refused
+      - connection reset
+      - OutOfMemory
+      - OOMKilled
       error_threshold_per_min: 10
-  
   health:
     enabled: true
     poll_interval: 60
     config:
       endpoints:
-        # public app surfaces
-        - name: "sampada"
-          url: "https://sampada.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "bepara"
-          url: "https://bepara.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "bepara-api"
-          url: "https://bepara.vayalabs.in/api/health"
-          expected_status: 200
-          timeout: 10
-        - name: "chitragupta"
-          url: "https://chitragupta.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "udhyam"
-          url: "https://udhyam.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "sadhan"
-          url: "https://sadhan.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "vishwakarma"
-          url: "https://vishwakarma.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "darpan"
-          url: "https://darpan.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        - name: "prayog"
-          url: "https://prayog.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-        # oradb core surfaces (until Gatus retires)
-        - name: "api-vayalabs"
-          url: "https://api.vayalabs.in/api/auth/ok"
-          expected_status: 200
-          timeout: 10
-        - name: "gatus"
-          url: "https://gatus.vayalabs.in/"
-          expected_status: 200
-          timeout: 10
-
-# vim: ft=yaml
+      - name: sampada
+        url: https://sampada.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: bepara
+        url: https://bepara.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: bepara-api
+        url: https://bepara.vayalabs.in/api/health
+        expected_status: 200
+        timeout: 10
+      - name: chitragupta
+        url: https://chitragupta.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: udhyam
+        url: https://udhyam.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: sadhan
+        url: https://sadhan.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: vishwakarma
+        url: https://vishwakarma.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: darpan
+        url: https://darpan.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: prayog
+        url: https://prayog.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+      - name: api-vayalabs
+        url: https://api.vayalabs.in/api/auth/ok
+        expected_status: 200
+        timeout: 10
+      - name: gatus
+        url: https://gatus.vayalabs.in/
+        expected_status: 200
+        timeout: 10
+  security:
+    enabled: true
+    poll_interval: 86400
+    config:
+      checks:
+      - certs
+      - secrets
+      - vuln
+      - dpdpa
+      - rls
+      - auth
+      vuln:
+        scanner: trivy
+        max_age_days: 7
+      dpdpa:
+        consent_log: /var/log/narad/dpdp_consent.log
+      rls:
+        postgrest_url: http://postgrest:3000
+      auth:
+        sample_endpoints:
+        - /api/health
+        - /api/license/validate

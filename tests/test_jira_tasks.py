@@ -101,3 +101,117 @@ class JiraTasksTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+# Append these tests to test_jira_tasks.py
+
+import asyncio
+import unittest
+from unittest import mock
+
+from daemon import jira_tasks as jt
+
+
+class JiraHelpersTest(unittest.TestCase):
+    def test_add_comment_creates_adf(self):
+        calls = []
+
+        def fake(method, path, payload=None, params=None):
+            calls.append((method, path, payload))
+            return {"id": "comment-123"}
+
+        with mock.patch.object(jt, "_request", side_effect=fake):
+            cid = asyncio.run(jt.add_comment("KAN-212", "Test comment body"))
+        self.assertEqual(cid, "comment-123")
+        self.assertEqual(calls[0][0], "POST")
+        self.assertEqual(calls[0][1], "/issue/KAN-212/comment")
+        self.assertIn("body", calls[0][2])
+        self.assertEqual(calls[0][2]["body"]["type"], "doc")
+
+    def test_assign_issue_sets_assignee(self):
+        calls = []
+
+        def fake(method, path, payload=None, params=None):
+            calls.append((method, path, payload))
+            return {}
+
+        with mock.patch.object(jt, "_request", side_effect=fake):
+            asyncio.run(jt.assign_issue("KAN-212", "acc-123"))
+        self.assertEqual(calls[0][0], "PUT")
+        self.assertEqual(calls[0][1], "/issue/KAN-212")
+        self.assertEqual(calls[0][2]["fields"]["assignee"], {"id": "acc-123"})
+
+    def test_get_issue_returns_full_fields(self):
+        calls = []
+
+        def fake(method, path, payload=None, params=None):
+            calls.append((method, path, params))
+            return {"key": "KAN-212", "fields": {"summary": "Test", "status": {"name": "To Do"}}}
+
+        with mock.patch.object(jt, "_request", side_effect=fake):
+            issue = asyncio.run(jt.get_issue("KAN-212"))
+        self.assertEqual(issue["key"], "KAN-212")
+        self.assertEqual(issue["fields"]["summary"], "Test")
+        self.assertIn("fields", calls[0][2])
+
+    def test_get_subtasks_returns_children(self):
+        calls = []
+
+        def fake(method, path, payload=None, params=None):
+            calls.append((method, path, params))
+            if calls[-1][2].get("nextPageToken"):
+                return {"issues": [], "nextPageToken": None}
+            return {
+                "issues": [
+                    {"key": "KAN-213", "fields": {"summary": "Sub 1", "status": {"name": "To Do"}, "issuetype": {"name": "Task"}}},
+                    {"key": "KAN-214", "fields": {"summary": "Sub 2", "status": {"name": "Done"}, "issuetype": {"name": "Sub-task"}}},
+                ],
+                "nextPageToken": "page2"
+            }
+
+        with mock.patch.object(jt, "_request", side_effect=fake):
+            subs = asyncio.run(jt.get_subtasks("KAN-212"))
+        self.assertEqual(len(subs), 2)
+        self.assertEqual(subs[0]["id"], "KAN-213")
+        self.assertEqual(subs[0]["status"], "To Do")
+        self.assertEqual(subs[1]["id"], "KAN-214")
+        self.assertEqual(subs[1]["status"], "Done")
+        self.assertEqual(len(calls), 2)
+
+    def test_transition_to_reuses_set_status(self):
+        calls = []
+
+        def fake(method, path, payload=None, params=None):
+            calls.append((method, path, payload))
+            if method == "GET":
+                return {"transitions": [{"id": "31", "to": {"name": "In Progress"}}]}
+            return {}
+
+        with mock.patch.object(jt, "_request", side_effect=fake):
+            asyncio.run(jt.transition_to("KAN-212", "In Progress"))
+        self.assertEqual(calls[0][0], "GET")
+        self.assertEqual(calls[1][0], "POST")
+
+    def test_is_parent_done_all_done_true(self):
+        children = [
+            {"status": "Done"}, {"status": "Done"}
+        ]
+        self.assertTrue(jt.is_parent_done(children))
+
+    def test_is_parent_done_one_open_false(self):
+        children = [
+            {"status": "Done"}, {"status": "In Progress"}
+        ]
+        self.assertFalse(jt.is_parent_done(children))
+
+    def test_is_parent_done_empty_false(self):
+        self.assertFalse(jt.is_parent_done([]))
+
+    def test_is_pickable_task_feature_task(self):
+        self.assertTrue(jt.is_pickable_task({"type": "feature", "status": "To Do"}))
+        self.assertTrue(jt.is_pickable_task({"type": "task", "status": "In Progress"}))
+        self.assertTrue(jt.is_pickable_task({"type": "story", "status": "To Do"}))
+
+    def test_is_pickable_task_excludes_subtask_epic(self):
+        self.assertFalse(jt.is_pickable_task({"type": "subtask", "status": "To Do"}))
+        self.assertFalse(jt.is_pickable_task({"type": "epic", "status": "To Do"}))
+        self.assertFalse(jt.is_pickable_task({"type": "sub-task", "status": "To Do"}))
+

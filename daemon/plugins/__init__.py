@@ -41,6 +41,8 @@ __all__ = [
     "PluginRegistry",
     "RunContext",
     "SecretsPlugin",
+    
+    "SecurityPlugin",
     "SystemPlugin",
     "plugin_registry",
 ]
