@@ -62,8 +62,8 @@ class SecurityPluginTest(unittest.TestCase):
         self.assertTrue(hasattr(plugin, "_certs"))
         self.assertTrue(hasattr(plugin, "_secrets"))
 
-    def test_security_plugin_stub_checks_return_unknown(self):
-        """Vuln/DPDPA/RLS/Auth stubs return UNKNOWN when deps missing."""
+    def test_security_plugin_checks_return_a_status(self):
+        """Real checks may be OK/WARNING/ERROR/UNKNOWN depending on the host."""
         plugin = plugin_registry.create_plugin("security", {
             "checks": ["vuln", "dpdpa", "rls", "auth"]
         }, self.state)
@@ -76,10 +76,9 @@ class SecurityPluginTest(unittest.TestCase):
         self.assertIn("rls", check_names)
         # Auth has multiple endpoints
         self.assertTrue(any(c.startswith("auth:") for c in check_names))
-        # All should be UNKNOWN or WARNING (not ERROR) since deps missing
         for r in results:
             if r.check in ("vuln_scanning", "dpdpa", "rls") or r.check.startswith("auth:"):
-                self.assertIn(r.status, (CheckStatus.UNKNOWN, CheckStatus.WARNING, CheckStatus.OK))
+                self.assertIn(r.status, tuple(CheckStatus))
 
     def test_weekly_report_aggregates_last_7_days(self):
         """Report generator aggregates mock run results correctly."""

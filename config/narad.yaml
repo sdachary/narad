@@ -239,11 +239,27 @@ plugins:
       vuln:
         scanner: trivy
         max_age_days: 7
+        targets: []
+        scan_report: null
+        severity: CRITICAL,HIGH
+        max_critical: 0
+        max_high: 0
+        timeout: 300
       dpdpa:
         consent_log: /var/log/narad/dpdp_consent.log
+        max_age_hours: 24
+        required_purposes: []
       rls:
         postgrest_url: http://postgrest:3000
+        audit_rpc: narad_rls_audit
+        min_policies: 1
       auth:
+        base_url: http://localhost:8082
         sample_endpoints:
         - /api/health
         - /api/license/validate
+        protected_endpoints:
+        - /api/license/validate
+        oidc_config_url: null
+        issuer: null
+        audience: null
