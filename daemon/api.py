@@ -38,6 +38,20 @@ class EmbedResponse(BaseModel):
     input_count: int
 
 
+# KAN-301: the embed endpoint is a local CPU service. It is reached through
+# the Cloudflare Tunnel, which connects to 127.0.0.1, never from the public
+# internet. Reverse-proxy headers are deliberately not trusted: they can be
+# spoofed, while the direct peer cannot.
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"}
+
+
+def require_loopback(request: Request) -> None:
+    """403 unless the direct TCP peer is loopback. No header is consulted."""
+    host = request.client.host if request.client else None
+    if host not in LOOPBACK_HOSTS:
+        raise HTTPException(status_code=403, detail="embed endpoint is loopback-only")
+
+
 class HealthResponse(BaseModel):
     status: str
     timestamp: str
@@ -491,7 +505,7 @@ def create_webui_app(narad_app) -> FastAPI:
         return Depends(dependency)
 
     # Finance embeddings route (KAN-270) - uses module-level EmbedRequest/EmbedResponse
-    @app.post("/api/embed", response_model=EmbedResponse, dependencies=[premium_gate("embed")])
+    @app.post("/api/embed", response_model=EmbedResponse, dependencies=[premium_gate("embed"), Depends(require_loopback)])
     async def api_embed(request: EmbedRequest, http_request: Request):
         """
         Embed texts using the finance embeddings ONNX model.
