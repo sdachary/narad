@@ -1,0 +1,86 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://vayalabs.in/schemas/subagent.schema.json",
+  "title": "Narad Subagent Contract",
+  "type": "object",
+  "required": ["name", "role", "description", "capabilities", "inputs", "outputs", "tools_allowed", "deny_by_default", "approval_required", "hooks"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Unique subagent identifier (kebab-case)"
+    },
+    "role": {
+      "type": "string",
+      "description": "Human-readable role name (e.g., 'Content Manager', 'Bookkeeper')"
+    },
+    "description": {
+      "type": "string",
+      "description": "One-sentence description of what this subagent does"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "description": "List of capability identifiers (e.g., 'generate_video', 'ledger_entry')"
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["brief"],
+      "properties": {
+        "brief": {
+          "type": "string",
+          "description": "Campaign/task brief - required for all subagents"
+        },
+        "assets": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Optional asset references (logos, B-roll, brand assets)"
+        },
+        "schedule": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional publication schedule"
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputs": {
+      "type": "object",
+      "properties": {
+        "video": { "type": "string", "format": "file" },
+        "short": { "type": "string", "format": "file" },
+        "thumbnail": { "type": "string", "format": "file" },
+        "caption": { "type": "string" },
+        "metadata": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "tools_allowed": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "description": "Explicit allowlist of tools this subagent may use"
+    },
+    "deny_by_default": {
+      "type": "boolean",
+      "const": true,
+      "description": "Must be true - all tools denied unless explicitly allowed"
+    },
+    "approval_required": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Actions requiring human approval (e.g., 'publish_to_youtube')"
+    },
+    "hooks": {
+      "type": "object",
+      "required": ["on_task_received", "on_completion", "on_failure"],
+      "properties": {
+        "on_task_received": { "type": "string" },
+        "on_completion": { "type": "string" },
+        "on_failure": { "type": "string" }
+      }
+    }
+  },
+  "additionalProperties": false
+}

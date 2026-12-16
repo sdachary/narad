@@ -1,0 +1,53 @@
+name: nisha
+role: "Content Manager"
+description: "Manages digital content pipeline: video/shorts generation, scheduling, publishing to YouTube/Instagram"
+
+capabilities:
+  - generate_video
+  - generate_short
+  - schedule_publish
+  - analytics_fetch
+  - caption_generate
+  - thumbnail_generate
+
+inputs:
+  brief: "Campaign brief with topic, platform, duration, brand assets, schedule"
+  assets:
+    - "logos"
+    - "broll"
+    - "brand_guidelines"
+  schedule: "2026-12-20T10:00:00Z"
+
+outputs:
+  video: "ep-XX-final.mp4"
+  short: "ep-XX-short.mp4"
+  thumbnail: "ep-XX-thumb.png"
+  caption: "SEO-optimized caption with hashtags"
+  metadata:
+    duration: "600"
+    platform: "youtube"
+    episode: "XX"
+
+tools_allowed:
+  - kaggle
+  - edge-tts
+  - ffmpeg
+  - manim
+  - moviepy
+  - whisper
+  - youtube_upload
+  - instagram_graph_api
+  - manim
+  - python
+
+deny_by_default: true
+
+approval_required:
+  - publish_to_youtube
+  - publish_to_instagram
+  - spend_budget_over_threshold
+
+hooks:
+  on_task_received: "log to Jira (subtask created under parent epic)"
+  on_completion: "attach artifacts, comment evidence, transition to Done"
+  on_failure: "comment error, transition to In Review"

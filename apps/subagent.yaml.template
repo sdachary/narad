@@ -1,0 +1,39 @@
+# Subagent Contract Template
+# Copy this file to <subagent-name>/subagent.yaml and fill in all fields
+# Validate with: python3 -c "import jsonschema, yaml, json; jsonschema.validate(yaml.safe_load(open('subagent.yaml')), json.load(open('/opt/narad/apps/subagent.schema.json')))"
+
+name: "<subagent-name>"          # kebab-case, unique (e.g., nisha, chitragupta, sampada)
+role: "<Role Name>"              # Human-readable (e.g., "Content Manager", "Bookkeeper")
+description: "<One-sentence description of what this subagent does>"
+
+capabilities:                    # List of capability identifiers
+  - "<capability-1>"
+  - "<capability-2>"
+
+inputs:
+  brief: "<Campaign/task brief - REQUIRED>"
+  assets:                        # Optional
+    - "<asset-reference-1>"
+  schedule: "<ISO 8601 datetime>"  # Optional
+
+outputs:
+  video: "<file>"                # Optional
+  short: "<file>"                # Optional
+  thumbnail: "<file>"            # Optional
+  caption: "<string>"            # Optional
+  metadata: {}                   # Optional
+
+tools_allowed:                   # EXPLICIT ALLOWLIST - only these tools work
+  - "<tool-1>"
+  - "<tool-2>"
+
+deny_by_default: true            # MUST BE TRUE - all tools denied unless explicitly allowed
+
+approval_required:               # Actions requiring human approval
+  - "publish_to_youtube"
+  - "publish_to_instagram"
+
+hooks:
+  on_task_received: "log to Jira (subtask created)"
+  on_completion: "attach artifacts, comment evidence, transition to Done"
+  on_failure: "comment error, transition to In Review"
