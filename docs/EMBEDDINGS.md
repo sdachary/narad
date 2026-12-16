@@ -76,6 +76,11 @@ The endpoint is a **premium feature**: it needs a Pro or Enterprise licence
 and answers `402` without one. It is also audited — the log records the
 hashed user id, the number of inputs and the model name, never the text.
 
+It is also **loopback-only** (KAN-301): the direct TCP peer must be
+`127.0.0.1`/`::1`, so the public internet cannot reach it even with a licence.
+The Cloudflare Tunnel terminates locally, which is how remote callers reach it.
+Reverse-proxy headers are not trusted for this check.
+
 ## What it is for
 
 Semantic search over your own data: transaction descriptions, invoice lines,
