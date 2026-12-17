@@ -1,0 +1,18 @@
+[Unit]
+Description=Narad jobs daemon tick (poll KAN, claim a job, start narad-jobs.service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/narad
+EnvironmentFile=/opt/narad/.env
+Environment=PYTHONPATH=/opt/narad
+Environment=NARAD_JOBS_DIR=/opt/narad/data/jobs
+Environment=NARAD_SOPS_DIR=/home/ubuntu/Work/.secrets/sops
+Environment=NARAD_WORK_DIR=/opt/narad/work
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/narad/.venv/bin/python -m daemon.plugins.jobs poll
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=300

@@ -116,9 +116,16 @@ def _adf_text(value) -> str:
 
 
 def _adf_doc(text: str) -> dict:
+    """One paragraph per line: a multi-line body keeps its line breaks.
+
+    A single paragraph with embedded newlines renders as one blob, which hid
+    the evidence a job comment has to carry (counts, brier, state).
+    """
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
     return {"type": "doc", "version": 1, "content": [
-        {"type": "paragraph", "content": [{"type": "text", "text": text}]}
-    ] if text else []}
+        {"type": "paragraph", "content": [{"type": "text", "text": ln}]}
+        for ln in lines
+    ]}
 
 
 def _issue_repo(fields: dict) -> str:
@@ -354,6 +361,16 @@ async def add_comment(key: str, body: str) -> str:
     payload = {"body": _adf_doc(body)}
     resp = _request("POST", f"/issue/{key}/comment", payload=payload)
     return resp.get("id", "")
+
+
+async def add_label(key: str, label: str) -> None:
+    """Add one label, keeping the ones the issue already carries."""
+    issue = await get_issue(key)
+    labels = list((issue.get("fields") or {}).get("labels") or [])
+    if label in labels:
+        return
+    labels.append(label)
+    _request("PUT", f"/issue/{key}", payload={"fields": {"labels": labels}})
 
 
 async def assign_issue(key: str, account_id: str) -> None:

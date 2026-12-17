@@ -1,0 +1,21 @@
+[Unit]
+Description=Narad on-demand Jira job runner (runs the claimed job once)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/narad
+Environment=PYTHONPATH=/opt/narad
+Environment=NARAD_JOBS_DIR=/opt/narad/data/jobs
+Environment=NARAD_SOPS_DIR=/home/ubuntu/Work/.secrets/sops
+Environment=NARAD_WORK_DIR=/opt/narad/work
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/narad/.venv/bin/python -m daemon.plugins.jobs run-claimed
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=3900
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll KAN every 5 minutes for an `oradev-job` issue
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+Persistent=true
+Unit=narad-jobs-poll.service
+
+[Install]
+WantedBy=timers.target

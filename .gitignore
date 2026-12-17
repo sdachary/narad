@@ -62,6 +62,7 @@ memory/*
 *.sock
 # Runtime-only on oradev (narad canonical)
 data/
+work/
 .github/workflows/deploy.yml
 
 # Rust build artifacts

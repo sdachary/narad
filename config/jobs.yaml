@@ -1,0 +1,49 @@
+# Narad on-demand job allowlist (KAN-409).
+#
+# A job runs only when a KAN issue labelled `oradev-job` names a repo and a
+# command that appear here. The command in the issue is a KEY, never a command
+# line: the argv below is the only thing that can ever be executed, and it
+# runs argv-only through executor.Command (no shell, safe to log).
+#
+# `Args:` in the issue fills {name} placeholders in argv, left to right.
+# Secrets are decrypted from the named sops group at call time and handed to
+# the child in a scrubbed environment - never in argv, never in a log line,
+# never in the Jira comment.
+#
+# approval_required: the issue must carry the `oradev-job-approved` label.
+# protected_paths: a working tree with changes under one of these stops the
+# job before it runs.
+#
+# A repo whose credentials live in its own GitHub secret store runs there:
+# the job dispatches the repository's workflow and the workflow's output is
+# the evidence. That is the fno case - its Oracle secrets are GitHub
+# environment secrets, so the research run belongs in fno's own CI.
+
+version: 1
+
+defaults:
+  timeout: 900
+  approval_required: true
+  protected_paths: []
+
+repos:
+  fno:
+    # The adapter script lives in the narad repo; the work itself happens in
+    # fno's own CI, where the Oracle credentials are.
+    cwd: /opt/narad
+    sops_secret_group: fno
+    approval_required: true
+    protected_paths:
+      - ".github/"
+    jobs:
+      "research count":
+        # How many chains are already persisted in Oracle. No fetch, no label.
+        argv: ["bash", "scripts/jobs/gh_workflow.sh", "sdachary/fno",
+               "research-train.yml", "mode=count"]
+        timeout: 1800
+      "research evaluate":
+        # Build labels from the chains already in Oracle (never refetch) and
+        # read back the stored counts and calibration.
+        argv: ["bash", "scripts/jobs/gh_workflow.sh", "sdachary/fno",
+               "research-train.yml", "mode=evaluate"]
+        timeout: 5400
