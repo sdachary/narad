@@ -1,5 +1,6 @@
 """Phase 1 foundation: shipped contracts validate; every agent is deny-all."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,3 +38,17 @@ def test_every_agent_config_is_deny_all_with_allowlist():
 def test_delegation_validator_accepts_shipped_contract():
     from daemon.subagent_delegation import validate_subagent_contract
     assert validate_subagent_contract(str(ROOT / "apps/nisha-subagent.yaml")) is True
+
+
+def test_private_subagent_overlay_is_never_tracked():
+    """Option C: the runtime overlay stays private; only the schema-valid contract is committed."""
+    ignore_lines = (ROOT / ".gitignore").read_text().splitlines()
+    assert "apps/nisha/subagent.private.yaml" in ignore_lines
+    tracked = subprocess.run(
+        ["git", "ls-files", "apps/nisha"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert tracked == [], "private runtime overlay must not be tracked: " + ", ".join(tracked)

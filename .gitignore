@@ -73,3 +73,6 @@ observer_rs/*.so
 # (finance-embeddings/README.md is tracked so the Dockerfile's COPY works).
 finance-embeddings/*
 !finance-embeddings/README.md
+
+# Private subagent runtime overlays (open-core boundary)
+apps/nisha/subagent.private.yaml
