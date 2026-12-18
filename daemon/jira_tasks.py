@@ -220,6 +220,28 @@ async def create_task(client=None, title: str = None, desc: str = "",
             "title": title}
 
 
+async def create_subtask(parent: str, summary: str, description: str = "",
+                          components: list = None, labels: list = None) -> dict:
+    """Create a Sub-task under a parent issue (Epic/Task)."""
+    project = JIRA_PROJECT
+    fields = {
+        "project": {"key": project},
+        "summary": summary[:200],
+        "issuetype": {"name": "Sub-task"},
+        "description": _adf_doc((description or "")[:2000]),
+        "parent": {"key": parent},
+    }
+    if components:
+        fields["components"] = [{"name": c} for c in components if c in REPOS]
+    if labels:
+        fields["labels"] = labels
+    created = _request("POST", "/issue", payload={"fields": fields})
+    key = created.get("key", "")
+    return {"id": key,
+            "number": int(key.rsplit("-", 1)[-1]) if key.rsplit("-", 1)[-1].isdigit() else None,
+            "title": summary}
+
+
 async def set_status(client=None, item_id: str = None, status: str = "Backlog",
                      project_key: str = None, **kwargs) -> None:
     """Move a Jira issue to the matching workflow status. Fail closed if absent."""

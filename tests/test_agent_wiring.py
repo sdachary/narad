@@ -1,5 +1,4 @@
-"""Agent-loop wiring: config constants exist, orchestrator loop is runnable,
-main.py would start it with creds present and skip (not crash) without."""
+"""Agent-loop wiring: config contract, Jira-native env gate, one command dispatcher."""
 import os
 import sys
 from pathlib import Path
@@ -7,46 +6,58 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import daemon.config as cfg
+from daemon import commands, orchestrator
 
 
-def main() -> int:
-    # agent constants restored alongside the observer loader
-    for name in ("CFG", "ROOT", "NOTION_TOKEN", "NOTION_DS", "TG_TOKEN", "TG_ALLOWED",
-                 "WORK_DIR", "DB_PATH", "MEMORY_DIR", "POLL_SECONDS", "cost_gate", "check_env"):
+def test_config_contract():
+    for name in ("CFG", "ROOT", "WORK_DIR", "DB_PATH", "MEMORY_DIR",
+                 "POLL_SECONDS", "MODEL_ALLOWLIST", "TG_ALLOWED", "TG_TOKEN",
+                 "cost_gate", "check_env"):
         assert hasattr(cfg, name), name
     assert cfg.CFG["status_priority"] and cfg.CFG["status_done"]
     assert cfg.POLL_SECONDS > 0
     try:
         cfg.cost_gate("not-on-allowlist-model")
         raise AssertionError("cost_gate must refuse off-allowlist models")
-    except PermissionError:
+    except RuntimeError:
         pass
 
-    import daemon.orchestrator as o
-    for name in ("main_loop", "telegram_loop", "resolve", "agent_run", "pick_next", "act"):
-        assert callable(getattr(o, name, None)), name
 
-    # check_env: reflects module constants captured at import (patch attrs)
-    real = (cfg.NOTION_TOKEN, cfg.NOTION_DS, cfg.TG_TOKEN, cfg.TG_ALLOWED)
+def test_check_env_is_jira_native():
+    keys = ("GITHUB_TOKEN_NARAD", "ATLASSIAN_EMAIL", "ATLASSIAN_API_TOKEN",
+            "TELEGRAM_BOT_TOKEN")
+    saved = {k: os.environ.get(k) for k in keys}
     try:
-        cfg.NOTION_TOKEN = cfg.NOTION_DS = cfg.TG_TOKEN = ""
-        cfg.TG_ALLOWED = set()
-        missing = cfg.check_env()
-        assert "NOTION_TOKEN" in missing and "TELEGRAM_BOT_TOKEN" in missing, missing
-        cfg.NOTION_TOKEN, cfg.NOTION_DS, cfg.TG_TOKEN = "t", "d", "b"
+        for k in keys:
+            os.environ.pop(k, None)
+        assert cfg.check_env() == list(keys)
+        for k in keys:
+            os.environ[k] = "x"
         assert cfg.check_env() == []
-        os.environ["TELEGRAM_ALLOWED_IDS"] = "1,2"
-        assert "TELEGRAM_ALLOWED_IDS(unparsable)" in cfg.check_env()
-        cfg.TG_ALLOWED = {1, 2}
-        assert cfg.check_env() == []
-        del os.environ["TELEGRAM_ALLOWED_IDS"]
     finally:
-        cfg.NOTION_TOKEN, cfg.NOTION_DS, cfg.TG_TOKEN, cfg.TG_ALLOWED = real
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
-    # main.py imports cleanly and would gate on check_env
+
+def test_owner_commands_have_one_dispatcher():
+    for name in ("main_loop", "telegram_loop", "resolve", "agent_run", "pick_next", "act"):
+        assert callable(getattr(orchestrator, name, None)), name
+    assert "run" in commands.ACTIONS
+    assert callable(commands.execute)
+    src = (Path(__file__).resolve().parents[1] / "daemon" / "orchestrator.py").read_text()
+    assert "await commands.execute(" in src
+    assert "ROUTED" in src
     import daemon.main as m
     assert callable(m.Narad.start)
 
+
+def main() -> int:
+    test_config_contract()
+    test_check_env_is_jira_native()
+    test_owner_commands_have_one_dispatcher()
     print("agent wiring checks: all pass")
     return 0
 

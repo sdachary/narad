@@ -85,7 +85,7 @@ async def merge_run(conn, row, client, *, verify=None, merge=None, hours=None,
     repo = row["repo"]
     if not repo:
         return {"ok": False, "run": row["id"], "reason": "no repo on record"}
-    if db.get_flag(conn, "frozen"):
+    if db.get_flag(conn, "global_freeze"):
         return {"ok": False, "run": row["id"], "reason": "frozen"}
     if row["touched_protected"] and not force:
         return {"ok": False, "run": row["id"], "reason": "protected path - owner approval required"}
@@ -114,7 +114,7 @@ async def merge_tick(conn, client, now: float | None = None, *, verify=None, mer
     now = time.time() if now is None else now
     if not automerge_enabled():
         return []
-    if db.get_flag(conn, "frozen"):
+    if db.get_flag(conn, "global_freeze"):
         return []
     out = []
     for row in pending(conn):

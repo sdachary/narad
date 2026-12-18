@@ -65,7 +65,7 @@ def main() -> int:
     # 3. frozen -> no merges even with flag on
     conn2 = make_conn()
     seed_run(conn2, pushed_at=time.time() - 25 * 3600)
-    db.set_flag(conn2, "frozen", "1")
+    db.set_flag(conn2, "global_freeze", "1")
     out = asyncio.run(merger.merge_tick(conn2, None, verify=_green,
                             merge=lambda r, b: (_ for _ in ()).throw(AssertionError("merged while frozen"))))
     assert out == [], out

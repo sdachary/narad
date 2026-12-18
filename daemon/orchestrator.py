@@ -22,6 +22,7 @@ from daemon import (
     jira_tasks as tasks,
     selfimprove,
     webui,
+    killswitch,
 )
 # Collider event stream
 from daemon.api import get_event_stream, StreamEvent, EventType
@@ -72,7 +73,10 @@ def pick_next(pages, conn, cfg_priority, notify=None):
                             and executor.resolve_repos(page["title"], page.get("desc", ""))):
                         continue
                 if last and last["outcome"].startswith("planned") and tasks.status_matches(["to do"], page["status"]):
-                    continue
+                    # allow repick only when an owner explicitly approved execution
+                    approved = db.latest_approval(conn, page["id"], action="execute", state="approved")
+                    if not approved:
+                        continue
                 if last and time.time() - last["started"] <= 1800:
                     continue
                 return page
@@ -123,8 +127,11 @@ async def _retry_async(func, *args, max_retries: int = MAX_RETRIES, **kwargs):
 
 
 async def act(client, conn, page):
+    if killswitch.is_frozen():
+        return
     status = page["status"]
     run_id = db.start_run(conn, page["id"], page["title"], status, repo=None)
+    approved = db.latest_approval(conn, page["id"], action="execute", state="approved")
     
     # Emit RUN_SPAWNED event for Collider
     await _emit_run_event(EventType.RUN_SPAWNED, run_id, {
@@ -140,7 +147,7 @@ async def act(client, conn, page):
         if status == "Hygiene":
             await hygiene_run(client, conn, page)
             return
-        if tasks.status_matches(["to do"], status):
+        if tasks.status_matches(["to do"], status) and not approved:
             plan = await _retry_async(
                 executor.run, 
                 _build_prompt(status, page), 
@@ -168,125 +175,63 @@ async def act(client, conn, page):
             })
             return
         
-        paths = await asyncio.get_event_loop().run_in_executor(
-            None, lambda: [executor.ensure_repo(executor.repo_url(w)) for w in work_areas])
-        conn.execute("UPDATE runs SET repo=? WHERE id=?", (",".join(paths), run_id))
-        conn.commit()
-        
-        out = await _retry_async(
-            executor.hybrid_run, 
-            _build_prompt(status, page), 
-            cwd=paths[0]
-        )
-        
-        verify = await _retry_async(
-            executor.hybrid_run,
-            "Verify the last change in this repo: run lint/typecheck/tests defined for it, "
-            "summarize pass/fail tersely.", 
-            model=cfg.CFG["model_scout"], 
-            cwd=paths[0]
-        )
-        
-        verdict = merger.verdict(verify)
-        info = gitops.stage_and_diff(paths[0])
-        db.finish_run(conn, run_id, "ok", out[-800:])
-        conn.execute("UPDATE runs SET verify_status=?, touched_protected=?, diff_stats=? WHERE id=?",
-                     (verdict, int(info["protected"]), info["stats"][:2000], run_id))
-        conn.commit()
-        
-        # Emit RUN_COMPLETED event for Collider (success)
-        await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
-            "outcome": "ok",
-            "details": out[-800:],
-            "verdict": verdict,
-        })
-        
-        if verdict != "green":
-            # a red verify is never pushed and never queued - it waits for the owner
-            await _safe_telegram_send(client, f"verify {verdict} for [{page['title']}] - not pushed, not queued")
-            db.append_lesson(f"verify {verdict} {page['title']}", {"run_id": run_id})
-            return
-        
-        if info["protected"]:
-            # protected path: skip the merge queue, wait for the owner's /approve
-            report = selfimprove.make_review_report(run_id, page["title"], verify, paths[0])
-            approval_id = db.add_approval(conn, page["id"], "complete_task", report)
-            await _safe_telegram_send(client, f"protected-path change for [{page['title']}] needs approval: "
-                                              f"/approve {approval_id}")
-            db.append_lesson(f"protected change awaiting approval {page['title']}",
-                             {"run_id": run_id})
-            return
-        
-        # stage M1: push to a branch, open PR. Enabling auto-merge is the
-        # check-watcher's job (G4): SHA-pinned, retry-capped, dry-run aware.
-        tier = gitops.tier_for(paths[0])
-        files_n, lines_n = info["numstat"]
-        criteria = donecheck.parse(page.get("desc", ""))
-        done_results = donecheck.evaluate(criteria, paths[0]) if criteria else []
-        done_ok = bool(criteria) and all(ok for ok, _ in done_results)
-        branch = f"narad/{page['id']}"
-        
-        try:
-            sha = await _retry_async(gitops.push_branch, paths[0], branch)
-            pr = await _retry_async(gitops.create_pr, paths[0], branch, f"narad: {page['title']} ({page['id']})")
-        except Exception as e:  # noqa: BLE001 - a failed push/PR must not kill the run
-            await _safe_telegram_send(client, f"push/PR failed for {page['title']}: {e}")
-            db.log_event(conn, "push_failed", str(e)[:300])
-            
-            # Emit RUN_COMPLETED event for Collider (push/PR failed)
-            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {
-                "outcome": "push_failed",
-                "details": str(e)[:300],
-            })
-            return
-        
-        db.record_push(conn, run_id, branch, sha, protected=info["protected"], diff_stats=info["stats"],
-                       verify_status=verdict)
-        done_str = ("no-done-criteria" if not criteria else
-                    "done " + "/".join(("+" if ok else "-") for ok, _ in done_results))
-        
-        # Audit trail for the push (G1 §10.9 merges table)
-        db.record_merge_audit(conn, repo=work_areas[0], card=page["id"], sha=sha,
-                              tier=tier, files=files_n, lines=lines_n,
-                              done_check=f"{verdict} {done_str}", decision="pushed_pr", executor="daemon")
-        
-        # Add Jira comment with evidence for this subtask completion
-        evidence = (
-            f"Subtask completed: {page['title']} ({page['id']})\n"
-            f"Run: {run_id}\n"
-            f"Branch: {branch} ({sha[:8]})\n"
-            f"PR: #{pr['number']}\n"
-            f"Tier: {tier}, {done_str}\n"
-            f"Verdict: {verdict}\n"
-            f"Files: {files_n}, Lines: {lines_n}\n"
-            f"Repo: {work_areas[0]}\n"
-            f"Status: {'Auto-merge pending' if tier == 'A' and gitops.caps_ok(info) and done_ok else 'Awaiting owner merge'}"
-        )
-        await tasks.add_comment(page["id"], evidence)
+        # Use jira_autonomous.execute_task for verified, approval-gated execution
+        from daemon.jira_autonomous import execute_task, JiraTask
+        from daemon import jira_tasks as jira_tasks_module
 
-        if tier == "A" and gitops.caps_ok(info) and done_ok:
-            await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                              f"tier {tier}, {done_str}; check-watcher will auto-merge when CI green")
-        else:
-            if tier != "A":
-                why = f"tier {tier}"
-            elif not criteria:
-                why = "no Done: criteria (scheduled as tier B)"
-            elif not done_ok:
-                fails = [c["raw"][:60] for c, (ok, _) in zip(criteria, done_results) if not ok]
-                why = "done-criteria red: " + " | ".join(fails)
-            else:
-                why = "over blast-radius caps"
-            await _safe_telegram_send(client, f"pushed {branch} ({sha[:8]}) PR #{pr['number']} for [{page['title']}] - "
-                                              f"{why}, owner merges")
+        task = JiraTask(
+            key=page["id"],
+            summary=page["title"],
+            description=page.get("desc", ""),
+            component=work_areas[0],
+            status=page["status"],
+        )
+        # Plan first (approval gate). Approved execution is a separate explicit action.
+        result = await execute_task(
+            task,
+            approved=bool(approved),
+            runner=executor.hybrid_run,
+            jira=jira_tasks_module,
+        )
 
-        # If this is a subtask, transition it to In Review (awaiting owner merge/approval)
-        # The owner's /approve will transition to Done via resolve()
-        if page.get("parent"):
-            await tasks.transition_to(page["id"], "In Review")
-            await tasks.add_comment(page["id"], f"Subtask ready for review. Owner: use `/approve <approval_id>` to complete.")
-        db.append_lesson(f"pushed {page['title']} to {branch}", {"run_id": run_id})
-        
+        state = result.get("state", "unknown")
+        if state == "awaiting_approval":
+            if not db.has_pending_approval(conn, task.key):
+                approval_id = db.add_approval(
+                    conn, task.key, "execute",
+                    f"{task.summary}\n\n{result.get('brief', '')[:1800]}")
+                await _safe_telegram_send(
+                    client,
+                    f"Plan ready for {task.key} ({work_areas[0]}). /approve {approval_id} to execute (verified, no direct merge).\n\n{result.get('brief', '')[:2500]}")
+            db.finish_run(conn, run_id, "planned", result.get("brief", "")[:800])
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {"outcome": "planned", "details": result.get("brief", "")[:800]})
+            return
+
+        if state == "verify_red":
+            if approved:
+                db.resolve_approval(conn, approved["id"], "failed")
+            await _safe_telegram_send(client, f"verify failed for {task.key}: {result.get('verify')}")
+            db.finish_run(conn, run_id, "blocked:verify_red", result.get("output", "")[:800])
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {"outcome": "blocked:verify_red", "details": result.get("output", "")[:800]})
+            return
+
+        if state == "pushed":
+            # consume the one-shot approval so the same task cannot re-execute without a new plan/approval
+            if approved:
+                db.resolve_approval(conn, approved["id"], "consumed")
+            await _safe_telegram_send(client, f"{task.key} pushed to {result.get('branch')} - In Review")
+            db.finish_run(conn, run_id, "ok", result.get("output", "")[:800])
+            await _emit_run_event(EventType.RUN_COMPLETED, run_id, {"outcome": "ok", "details": result.get("output", "")[:800]})
+            db.append_lesson(f"pushed {page['title']} to {result.get('branch')}", {"run_id": run_id})
+            return
+
+        if approved and state in ("no-change", "protected", "blocked"):
+            db.resolve_approval(conn, approved["id"], "failed")
+        outcome = state if str(state).startswith("blocked") else f"blocked:{state}"
+        await _safe_telegram_send(client, f"{task.key} state: {state}")
+        db.finish_run(conn, run_id, outcome, str(result)[:800])
+        await _emit_run_event(EventType.RUN_COMPLETED, run_id, {"outcome": outcome, "details": str(result)[:800]})
+        return
     except Exception as e:
         logger.exception(f"Error in act() for run {run_id}: {e}")
         db.finish_run(conn, run_id, f"error: {e}", notes="")
@@ -529,6 +474,9 @@ async def main_loop(client, conn, pause):
         if pause["paused"]:
             await asyncio.sleep(5)
             continue
+        if killswitch.is_frozen():
+            await asyncio.sleep(30)
+            continue
         
         try:
             pages = await _retry_async(tasks.fetch_open_tasks, client)
@@ -582,7 +530,11 @@ async def main_loop(client, conn, pause):
 
 
 async def telegram_loop(client, conn, pause):
-    """Commands: /status /pause /resume /approve <id> /reject <id>."""
+    """Owner commands route through commands.execute() - one writer for all surfaces."""
+    from daemon import commands
+    # step-up / killswitch commands stay on their own gated handlers below
+    ROUTED = {"status", "pause", "resume", "approve", "reject", "run", "help", "pick",
+              "veto", "merge", "digest", "claim", "report"}
     offset = 0
     while True:
         try:
@@ -590,22 +542,18 @@ async def telegram_loop(client, conn, pause):
             for u in updates:
                 command = u["text"].strip().lower()
                 chat_id = u["chat"]
-                
-                if command == "/status":
-                    ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
-                    await _safe_telegram_send(client, f"narad alive. paused={pause['paused']}. completed={ours}",
-                                              chat_id=chat_id)
-                elif command == "/pause":
-                    pause["paused"] = True
-                    await _safe_telegram_send(client, "paused - no new task pickup", chat_id=chat_id)
-                elif command == "/resume":
-                    pause["paused"] = False
-                    await _safe_telegram_send(client, "resumed", chat_id=chat_id)
-                elif command.startswith("/approve "):
-                    await resolve(client, conn, command.split()[1], chat_id, "approved")
-                elif command.startswith("/reject "):
-                    await resolve(client, conn, command.split()[1], chat_id, "rejected")
-                elif command.startswith(("/agree ", "/disagree ")):
+                parts = command.split(maxsplit=1)
+                if not parts:
+                    continue
+                action = parts[0].lstrip("/")
+                if action in ROUTED:
+                    arg = parts[1] if len(parts) > 1 else ""
+                    out = await commands.execute(conn, pause, action, arg,
+                                                 chat=chat_id, client=client)
+                    await _safe_telegram_send(client, out["reply"], chat_id=chat_id)
+                    continue
+
+                if command.startswith(("/agree ", "/disagree ")):
                     # G5 dry-run qualification mark
                     from daemon import dryrun
                     sha, agree = command.split()[1], command.startswith("/agree")
@@ -649,16 +597,9 @@ async def telegram_loop(client, conn, pause):
 
 
 async def resolve(client, conn, approval_id: str, chat: int, state: str) -> None:
-    pending = db.pending_approvals(conn)
-    row = next((r for r in pending if str(r["id"]) == approval_id), None)
-    if row is None:
-        await _safe_telegram_send(client, f"no pending approval {approval_id}", chat_id=chat)
-        return
-    db.resolve_approval(conn, row["id"], state)
-    if state == "approved":
-        async with httpx.AsyncClient() as http:
-            await _retry_async(tasks.set_status, http, row["notion_id"], cfg.CFG["status_done"])
-    await _safe_telegram_send(client, f"approval {approval_id} {state}", chat_id=chat)
+    # legacy shim: delegate to the single command path
+    from daemon import commands as _commands
+    await _commands.resolve(client, conn, approval_id, chat, state)
 
 
 async def agent_run(client, conn, pause):

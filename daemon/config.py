@@ -26,8 +26,9 @@ if "TG_ALLOWED" not in CFG:
     else:
         CFG["TG_ALLOWED"] = []
 
-# Also expose as module attribute for backward compatibility (daemon.config.TG_ALLOWED)
+# Also expose as module attributes for the Telegram adapter (daemon.telegram.cfg.*)
 TG_ALLOWED = CFG.get("TG_ALLOWED", [])
+TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 
 # Backward-compatibility constants (read from env with defaults)
 MEMORY_DIR = Path(os.environ.get("NARAD_MEMORY_DIR", "/data/memory"))
@@ -90,6 +91,7 @@ class PluginsConfig(BaseModel):
     system: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     logs: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     health: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=30))
+    security: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=3600))
     nisha: PluginConfig = Field(default_factory=lambda: PluginConfig(enabled=True, poll_interval=60))
     # Notion export: dry-run by default so an install without a Notion token is
     # still useful, and nothing is published until someone opts in.
@@ -204,16 +206,22 @@ def load_config(config_dir: str = "/app/config") -> Settings:
     
     return Settings()
 
-# Environment check for agent loop (G1-G4)
+# Cost gate (C1) — fail closed before any model call
+def cost_gate(model: str) -> None:
+    """Raise if model is not in the free allowlist."""
+    if model not in MODEL_ALLOWLIST:
+        raise RuntimeError(f"Model {model!r} not in free allowlist (config/narad.json model_allowlist)")
+
+# Environment check for agent loop (G1-G4) - Jira-native
 def check_env() -> list[str]:
     """Return list of missing required env vars for the agent loop."""
     missing = []
     if not os.environ.get("GITHUB_TOKEN_NARAD"):
         missing.append("GITHUB_TOKEN_NARAD")
-    if not os.environ.get("NOTION_INTEGRATION_TOKEN") and not os.environ.get("NOTION_TOKEN"):
-        missing.append("NOTION_INTEGRATION_TOKEN")
-    if not os.environ.get("NOTION_TEMPLATE_PARENT_PAGE_ID"):
-        missing.append("NOTION_TEMPLATE_PARENT_PAGE_ID")
+    if not os.environ.get("ATLASSIAN_EMAIL"):
+        missing.append("ATLASSIAN_EMAIL")
+    if not os.environ.get("ATLASSIAN_API_TOKEN"):
+        missing.append("ATLASSIAN_API_TOKEN")
     if not os.environ.get("TELEGRAM_BOT_TOKEN"):
         missing.append("TELEGRAM_BOT_TOKEN")
     return missing

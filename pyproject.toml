@@ -11,6 +11,7 @@ dependencies = [
     "pydantic>=2.6",
     "pydantic-settings>=2.1",
     "pyyaml>=6.0",
+    "jsonschema>=4.0",
     "sqlalchemy>=2.0",
     "aiosqlite>=0.19",
     "redis>=5.0",

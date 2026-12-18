@@ -185,6 +185,8 @@ def tick(conn, notify=print) -> int:
     now = time.time()
     if now - _last_tick < CHECK_INTERVAL:
         return 0
+    if db.get_flag(conn, "global_freeze"):
+        return 0
     _last_tick = now
     seen = 0
     for name in (cfg.CFG.get("repos") or {}):
@@ -209,13 +211,13 @@ def tick(conn, notify=print) -> int:
                 repo = name
                 
                 # Get checks state
-                checks_state, _ = checks_state(name, sha)
-                
+                cstate, _ = checks_state(name, sha)
+
                 # Get dryrun status
                 dryrun_state, _ = dryrun.status(conn, name)
-                
+
                 # Determine current station
-                current_station = _get_station_for_pr(pr, checks_state, dryrun_state)
+                current_station = _get_station_for_pr(pr, cstate, dryrun_state)
                 
                 # Check if station changed
                 if _update_station(conn, repo, sha, current_station):

@@ -175,6 +175,24 @@ def pending_approvals(conn) -> list[sqlite3.Row]:
         "SELECT * FROM approvals WHERE state='pending' ORDER BY id LIMIT 1").fetchall()
 
 
+def has_pending_approval(conn, notion_id) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM approvals WHERE notion_id=? AND state='pending' LIMIT 1",
+        (notion_id,)).fetchone() is not None
+
+
+def latest_approval(conn, notion_id, action=None, state=None):
+    q = "SELECT * FROM approvals WHERE notion_id=?"
+    args = [notion_id]
+    if action:
+        q += " AND action=?"
+        args.append(action)
+    if state:
+        q += " AND state=?"
+        args.append(state)
+    return conn.execute(q + " ORDER BY id DESC LIMIT 1", args).fetchone()
+
+
 def resolve_approval(conn, approval_id, state) -> None:
     conn.execute("UPDATE approvals SET state=? WHERE id=?", (state, approval_id))
     conn.commit()

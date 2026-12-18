@@ -22,6 +22,7 @@ CREATE TABLE merges(
   done_check TEXT NOT NULL, decision TEXT NOT NULL, executor TEXT NOT NULL, ts REAL NOT NULL);
 CREATE TABLE watch_retries(ref TEXT PRIMARY KEY, count INTEGER DEFAULT 0, updated REAL);
 CREATE TABLE events(ts REAL, kind TEXT, text TEXT);
+CREATE TABLE flags(k TEXT PRIMARY KEY, v TEXT);
 """
 
 SHA = "abc123def4567890" * 2

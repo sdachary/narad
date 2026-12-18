@@ -315,9 +315,11 @@ def validate_subagent_contract(contract_path: str) -> bool:
     """Validate a subagent contract YAML against the schema."""
     import json, yaml, jsonschema
     
-    schema = json.load(open("/opt/narad/apps/subagent.schema.json"))
-    contract = yaml.safe_load(open(contract_path))
-    jsonschema.validate(contract, open("/opt/narad/apps/subagent.schema.json").read())
+    with open("/opt/narad/apps/subagent.schema.json") as f:
+        schema = json.load(f)
+    with open(contract_path) as f:
+        contract = yaml.safe_load(f)
+    jsonschema.validate(contract, schema)
     return True
 
 

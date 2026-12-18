@@ -19,16 +19,17 @@ log = logging.getLogger("narad.commands")
 
 # registry of every owner action
 ACTIONS = ("approve", "reject", "status", "pause", "resume", "pick", "help", "claim", "report",
-           "freeze", "unfreeze", "veto", "merge", "revert", "digest")
+           "freeze", "unfreeze", "veto", "merge", "revert", "digest", "run")
 
-HELP_TEXT = ("narad commands: /status /pause /resume /approve <id> /reject <id> /claim <executor> <run> /report <executor> <run> <outcome> "
+HELP_TEXT = ("narad commands: /status /pause /resume /approve <id> /reject <id> /run <card> "
+             "/claim <executor> <run> /report <executor> <run> <outcome> "
              "/freeze /unfreeze /veto <run> /merge <run> /revert <run> /digest "
              "- or just talk: 'what's pending', 'approve the karma one'")
 
 
 def status_text(conn, pause: dict) -> str:
     ours = conn.execute("SELECT COUNT(*) c FROM runs WHERE outcome='ok'").fetchone()["c"]
-    frozen = " FROZEN" if db.get_flag(conn, "frozen") else ""
+    frozen = " FROZEN" if db.get_flag(conn, "global_freeze") else ""
     return f"narad alive. paused={pause['paused']}. completed={ours}.{frozen}"
 
 
@@ -72,16 +73,40 @@ async def _run(conn, pause, action, arg, reply, chat, client) -> dict:
         pause["paused"] = False
         return {"ok": True, "action": action, "reply": reply or "resumed"}
     if action == "freeze":
-        db.set_flag(conn, "frozen", "1")
+        db.set_flag(conn, "global_freeze", "1")
         return {"ok": True, "action": action, "reply": reply or "FROZEN - no pushes or merges"}
     if action == "unfreeze":
-        db.set_flag(conn, "frozen", "")
+        db.set_flag(conn, "global_freeze", "")
         return {"ok": True, "action": action, "reply": reply or "unfrozen - work resumes"}
     if action == "pick":
         db.log_event(conn, "intent_pick", (reply or "")[:200])
         # the gate reminder is unconditional: "pick" is a nudge, never an approval
         return {"ok": True, "action": action,
                 "reply": f"{reply or 'noted'} - approval still required (/approve <id>)"}
+    if action == "run":
+        # Execute an already-approved card now, instead of waiting for the next tick.
+        key = str(arg or "").strip().upper()
+        if not key:
+            return {"ok": False, "action": action, "reply": "usage: /run <card-id>"}
+        if pause["paused"]:
+            return {"ok": False, "action": action, "reply": "paused - resume before /run"}
+        if db.get_flag(conn, "global_freeze"):
+            return {"ok": False, "action": action, "reply": "FROZEN - /run refused"}
+        if not db.latest_approval(conn, key, action="execute", state="approved"):
+            return {"ok": False, "action": action,
+                    "reply": f"no approved execute approval for {key} - plan and /approve first"}
+        from daemon import orchestrator
+        pages = await tasks.fetch_open_tasks(client)
+        page = next((p for p in pages if p["id"] == key), None)
+        if page is None:
+            return {"ok": False, "action": action,
+                    "reply": f"{key} is not an open Jira task (already In Review/Done?)"}
+        await orchestrator.act(client, conn, page)
+        row = conn.execute("SELECT outcome FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
+                           (key,)).fetchone()
+        outcome = row["outcome"] if row else "unknown"
+        return {"ok": str(outcome).startswith("ok") or outcome == "pushed", "action": action,
+                "reply": f"/run {key}: {outcome}"}
     if action == "claim":
         # claim <executor_id> <run_id>
         parts = (arg or "").split()
@@ -156,9 +181,8 @@ def _run_row(conn, arg):
 async def resolve(client, conn, approval_id: str, chat: int | None, state: str) -> bool:
     """Approve/reject one pending approval. True when an approval was actually moved.
 
-    Stage M: the change always lands on a branch (``narad/<card-id>``); only the
-    merge step touches the default branch, and this path is the owner's explicit
-    approval (protected-path runs skip the merge queue and wait for this).
+    Approvals only record intent; the next agent tick executes approved work.
+    No direct merge happens here.
     """
     pending = db.pending_approvals(conn)
     row = next((r for r in pending if str(r["id"]) == str(approval_id)), None)
@@ -169,28 +193,16 @@ async def resolve(client, conn, approval_id: str, chat: int | None, state: str) 
     if state != "approved":
         await tg.send(client, f"approval {approval_id} {state}", chat_id=chat)
         return True
-    run = db.run_by_id(conn, _run_id_for(conn, row["notion_id"]))
-    title = run["title"] if run else ""
-    repo = db.last_run_repo(conn, row["notion_id"])
-    pushed = "no repo on record"
-    if repo and run:
-        try:
-            info = gitops.stage_and_diff(repo)
-            branch = f"narad/{row['notion_id']}"
-            sha = gitops.push_branch(repo, branch)
-            db.record_push(conn, run["id"], branch, sha, protected=int(info["protected"]),
-                           diff_stats=info["stats"])
-            merged = gitops.merge_branch(repo, branch)
-            db.record_merge(conn, run["id"], merged)
-            pushed = f"branch {branch} -> {merged[:8]}"
-        except Exception as e:  # noqa: BLE001 - a failed push must not lose the approval
-            await tg.send(client, f"push failed for {repo}: {e}", chat_id=chat)
-            pushed = "NOT pushed"
-    log.info("approval %s: push for %s -> %s", row["id"], repo, pushed)
-    await tasks.set_status(client, row["notion_id"], cfg.CFG["status_done"])
-    await tg.send(client, f"approved: {title} - card Done, work {pushed}", chat_id=chat)
+    if db.get_flag(conn, "global_freeze"):
+        await tg.send(client, f"approval {approval_id} approved but system is frozen; no execution", chat_id=chat)
+        return True
+    notion_id = row["notion_id"]
+    title = (row["detail"] or str(notion_id)).splitlines()[0][:120]
+    action = row["action"] or "execute"
+    msg = f"approved: {title} - queued for next verified {action} tick (no direct merge)"
+    log.info("approval %s approved for %s action=%s", row["id"], notion_id, action)
+    await tg.send(client, msg, chat_id=chat)
     return True
-
 
 def _run_id_for(conn, notion_id) -> int:
     r = conn.execute("SELECT id FROM runs WHERE notion_id=? ORDER BY id DESC LIMIT 1",
