@@ -1,54 +1,47 @@
 """
-NISHA Catwalk-AB Integration for Narad.
+Narad Plugin for NISHA Content Manager
+=======================================
 
-Detects GitHub Actions approval gates for nisha/catwalk-ab workflow,
-creates Narad approval entries, and posts approvals back to GitHub.
+Jira-triggered Content Manager delegator.
+
+Place at: /opt/narad/daemon/plugins/nisha.py
 """
 
 import json
 import logging
-import os
-import time
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 import httpx
 
+from daemon import db as narad_db, jira_tasks
 from .base import BasePlugin, CheckResult, CheckStatus, RunContext
 
 log = logging.getLogger("narad.plugins.nisha")
 
-# NISHA-specific configuration
 NISHA_REPO = "sdachary/nisha"
-NISHA_WORKFLOW = "catwalk-ab"
-APPROVAL_ISSUE_TITLE_PREFIX = "Review Catwalk"
-APPROVAL_LABELS = ["catwalk-ab", "approval-gate"]
-
-# QC gate thresholds (from NISHA pipeline)
-IDENTITY_GATE_MIN = 0.52  # to_ref_min threshold
-QC_SCORE_MIN = 0.7  # minimum QC score
+PIPELINE_WORKFLOW = "batch.yml"
 
 
 class NishaPlugin(BasePlugin):
-    """NISHA Catwalk-AB pipeline integration."""
+    """Content Manager subagent delegator for NISHA pipeline."""
     
     name = "nisha"
-    version = "1.0.0"
-    poll_interval = 60
+    version = "2.0.0"
+    poll_interval = 300
     
-    def __init__(self, config: dict[str, Any], state_manager):
+    def __init__(self, config: Dict[str, Any], state_manager):
         super().__init__(config, state_manager)
-        self.token = config.get("token") or os.environ.get("GITHUB_TOKEN_SAMPADA")
+        self.token = config.get("github_token") or config.get("token")
         self.repo = config.get("repo", NISHA_REPO)
-        self.poll_interval = config.get("poll_interval", 60)
-        self._client: httpx.AsyncClient | None = None
-        self._seen_issues: set[int] = set()
+        self.pipeline_workflow = config.get("pipeline_workflow", PIPELINE_WORKFLOW)
+        self._client: Optional[httpx.AsyncClient] = None
+        self._seen_tasks: set[str] = set()
     
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            headers = {}
+            headers = {"Accept": "application/vnd.github+json"}
             if self.token:
-                headers["Authorization"] = f"Bearer {self.token}"
-            headers["Accept"] = "application/vnd.github+json"
+                headers["Authorization"] = "Bearer " + self.token
             self._client = httpx.AsyncClient(
                 base_url="https://api.github.com",
                 headers=headers,
@@ -56,8 +49,9 @@ class NishaPlugin(BasePlugin):
             )
         return self._client
     
-    async def check(self, context: RunContext) -> list[CheckResult]:
-        """Check NISHA catwalk-ab workflow for approval gates."""
+    async def check(self, context: RunContext) -> List[CheckResult]:
+        results = []
+        
         if not self.token:
             return [CheckResult(
                 plugin=self.name,
@@ -67,235 +61,352 @@ class NishaPlugin(BasePlugin):
                 run_id=context.run_id,
             )]
         
-        client = await self._get_client()
-        results = []
-        
         try:
-            # 1. Check workflow runs for catwalk-ab
-            results.extend(await self._check_workflow_runs(client, context.run_id))
+            jira_results = await self._check_jira_tasks(context.run_id)
+            results.extend(jira_results)
             
-            # 2. Check for approval issues needing action
-            results.extend(await self._check_approval_issues(client, context.run_id))
+            workflow_results = await self._check_workflow_runs(context.run_id)
+            results.extend(workflow_results)
+            
+            approval_results = await self._check_approval_gates(context.run_id)
+            results.extend(approval_results)
             
         except Exception as e:
+            log.exception("NISHA check failed")
             results.append(CheckResult(
                 plugin=self.name,
                 check="error",
                 status=CheckStatus.ERROR,
-                message=f"NISHA check failed: {e!s}",
+                message="NISHA check failed: " + str(e),
                 run_id=context.run_id,
             ))
         
         return results
     
-    async def _check_workflow_runs(self, client: httpx.AsyncClient, run_id: int) -> list[CheckResult]:
-        """Check recent catwalk-ab workflow runs."""
+    async def _check_jira_tasks(self, run_id: int) -> List[CheckResult]:
         results = []
         
-        resp = await client.get(
-            f"/repos/{self.repo}/actions/runs",
-            params={
-                "per_page": 10,
-                "workflow": "pipeline.yml",
-                "status": "in_progress",
-            }
-        )
-        
-        if resp.status_code != 200:
-            return [CheckResult(
-                plugin=self.name,
-                check="workflow_runs",
-                status=CheckStatus.ERROR,
-                message=f"GitHub API error: {resp.status_code}",
-                run_id=run_id,
-            )]
-        
-        data = resp.json()
-        for run in data.get("workflow_runs", []):
-            inputs = run.get("inputs", {})
-            if inputs.get("pipeline") == "catwalk-ab":
-                style = inputs.get("catwalk_style", "unknown")
-                status = run.get("status")
-                conclusion = run.get("conclusion")
-                
-                # Check if waiting for approval
-                jobs_resp = await client.get(f"/repos/{self.repo}/actions/runs/{run['id']}/jobs")
-                if jobs_resp.status_code == 200:
-                    jobs = jobs_resp.json().get("jobs", [])
-                    waiting_approval = any(
-                        "approval" in j.get("name", "").lower() and j.get("status") == "in_progress"
-                        for j in jobs
-                    )
-                    
-                    if waiting_approval:
-                        results.append(CheckResult(
-                            plugin=self.name,
-                            check=f"catwalk-ab:{style}:gate",
-                            status=CheckStatus.WARNING,
-                            message=f"Catwalk {style} waiting for approval",
-                            details={
-                                "repo": self.repo,
-                                "run_id": run["id"],
-                                "run_number": run["run_number"],
-                                "style": style,
-                                "html_url": run["html_url"],
-                                "waiting_approval": True,
-                            },
-                            run_id=run_id,
-                        ))
-        
-        return results
-    
-    async def _check_approval_issues(self, client: httpx.AsyncClient, run_id: int) -> list[CheckResult]:
-        """Check for manual-approval issues that need action."""
-        results = []
-        
-        # Search for approval issues
-        resp = await client.get(
-            f"/repos/{self.repo}/issues",
-            params={
-                "state": "open",
-                "labels": "approval-gate",
-                "per_page": 20,
-            }
-        )
-        
-        if resp.status_code != 200:
-            return results
-        
-        issues = resp.json()
-        
-        for issue in issues:
-            issue_num = issue["number"]
-            title = issue.get("title", "")
-            
-            # Check if it's a catwalk-ab approval issue
-            if not any(prefix in title for prefix in ["Review Catwalk Stills", "Review Catwalk Clips", "Final Review"]):
-                continue
-            
-            # Track new issues
-            if issue_num not in self._seen_issues:
-                self._seen_issues.add(issue_num)
-                
-                # Determine gate type
-                gate_type = "unknown"
-                if "Stills" in title:
-                    gate_type = "stills"
-                elif "Clips" in title:
-                    gate_type = "clips"
-                elif "Final" in title:
-                    gate_type = "final"
-                
-                style = "unknown"
-                for s in ["fashion", "seductive", "bodypos"]:
-                    if s in title.lower():
-                        style = s
-                        break
-                
-                # Create Narad approval entry
-                await self._create_narad_approval(issue_num, gate_type, style, issue)
-                
-                results.append(CheckResult(
-                    plugin=self.name,
-                    check=f"catwalk-ab:{style}:{gate_type}:gate",
-                    status=CheckStatus.WARNING,
-                    message=f"Catwalk {style} {gate_type} gate awaiting approval (Issue #{issue_num})",
-                    details={
-                        "repo": self.repo,
-                        "issue_number": issue_num,
-                        "gate_type": gate_type,
-                        "style": style,
-                        "html_url": issue["html_url"],
-                        "needs_approval": True,
-                    },
-                    run_id=run_id,
-                ))
-        
-        return results
-    
-    async def _create_narad_approval(self, issue_num: int, gate_type: str, style: str, issue: dict) -> None:
-        """Create approval entry in Narad's database."""
         try:
-            conn = self.state_manager.db
-            if not conn:
+            tasks = [t for t in await jira_tasks.fetch_open_tasks()
+                     if t.get("repo") == "nisha"
+                     and (t.get("status") or "").lower() in ("to do", "in progress")]
+            
+            for task in tasks[:20]:
+                task_key = task["id"]
+                
+                if task_key not in self._seen_tasks:
+                    self._seen_tasks.add(task_key)
+                    
+                    await self._delegate_pipeline(task, context_run_id=run_id)
+                    
+                    results.append(CheckResult(
+                        plugin=self.name,
+                        check="jira:task:" + task_key,
+                        status=CheckStatus.INFO,
+                        message="Delegated " + task_key + " to NISHA pipeline",
+                        details={
+                            "task_key": task_key,
+                            "summary": task.get("title", ""),
+                            "status": task.get("status", ""),
+                        },
+                        run_id=run_id,
+                    ))
+        
+        except Exception as e:
+            log.warning("Jira task check failed: " + str(e))
+            results.append(CheckResult(
+                plugin=self.name,
+                check="jira:error",
+                status=CheckStatus.WARNING,
+                message="Jira check failed: " + str(e),
+                run_id=run_id,
+            ))
+        
+        return results
+    
+    async def _delegate_pipeline(self, task: Dict, context_run_id: int):
+        task_key = task["id"]
+        labels = [s.strip() for s in (task.get("labels") or "").split(",")]
+        
+        episode_id = next((label for label in labels if label.startswith("ep-")), None)
+        if not episode_id:
+            log.warning("Task " + task_key + " missing episode_id, skipping")
+            return
+        
+        script_text = await self._load_script_from_vault(episode_id, task.get("desc", ""))
+        
+        pipeline_inputs = {
+            "episode_id": episode_id,
+            "script_text": script_text,
+            "target_platforms": ["youtube"],
+            "jira_task_key": task_key,
+        }
+        
+        await self._trigger_workflow(pipeline_inputs)
+        
+        await self._update_jira_task(task_key, "In Progress", 
+            "Pipeline triggered for " + episode_id + ". Workflow: " + self.pipeline_workflow)
+    
+    async def _load_script_from_vault(self, episode_id: str, fallback: str) -> str:
+        client = await self._get_client()
+        
+        script_file = "wiki/plans/scripts/" + episode_id + ".md"
+        
+        resp = await client.get("/repos/sdachary/acharylab-knowledge/contents/" + script_file)
+        if resp.status_code == 200:
+            import base64
+            content = base64.b64decode(resp.json()["content"]).decode()
+            return content
+        
+        return fallback or "Episode " + episode_id + " script not found"
+    
+    async def _trigger_workflow(self, inputs: Dict):
+        client = await self._get_client()
+        
+        resp = await client.post(
+            "/repos/" + self.repo + "/actions/workflows/" + self.pipeline_workflow + "/dispatches",
+            json={
+                "ref": "main",
+                "inputs": {
+                    "episodes": inputs["episode_id"],
+                    "stages": "stills,voice,talk,assemble",
+                    "resume": "false",
+                }
+            }
+        )
+        
+        if resp.status_code not in (201, 204):
+            log.error("Workflow dispatch failed: " + str(resp.status_code) + " " + resp.text)
+        else:
+            log.info("Triggered workflow for " + inputs["episode_id"])
+    
+    async def _update_jira_task(self, task_key: str, status: str, comment: str):
+        try:
+            await jira_tasks.add_comment(task_key, comment)
+            await jira_tasks.transition_to(task_key, status)
+        except Exception as e:
+            log.warning("Jira update failed: " + str(e))
+    
+    async def _check_workflow_runs(self, run_id: int) -> List[CheckResult]:
+        results = []
+        client = await self._get_client()
+        
+        try:
+            resp = await client.get(
+                "/repos/" + self.repo + "/actions/runs",
+                params={
+                    "per_page": 20,
+                    "workflow": self.pipeline_workflow,
+                    "status": "in_progress",
+                }
+            )
+            
+            if resp.status_code != 200:
+                return results
+            
+            data = resp.json()
+            for run in data.get("workflow_runs", []):
+                run_id_gh = run["id"]
+                conclusion = run.get("conclusion")
+                status = run.get("status")
+                
+                inputs = run.get("inputs", {})
+                episode = inputs.get("episodes", "unknown")
+                
+                if conclusion == "success":
+                    results.append(CheckResult(
+                        plugin=self.name,
+                        check="pipeline:" + episode + ":complete",
+                        status=CheckStatus.INFO,
+                        message="Pipeline complete for " + episode,
+                        details={
+                            "repo": self.repo,
+                            "run_id": run_id_gh,
+                            "run_number": run["run_number"],
+                            "episode": episode,
+                            "html_url": run["html_url"],
+                        },
+                        run_id=run_id,
+                    ))
+                    
+                    await self._update_jira_task_from_run(episode, "Done", 
+                        "Pipeline completed successfully. [View run](" + run["html_url"] + ")")
+                
+                elif conclusion == "failure":
+                    results.append(CheckResult(
+                        plugin=self.name,
+                        check="pipeline:" + episode + ":failed",
+                        status=CheckStatus.ERROR,
+                        message="Pipeline failed for " + episode,
+                        details={
+                            "repo": self.repo,
+                            "run_id": run_id_gh,
+                            "run_number": run["run_number"],
+                            "episode": episode,
+                            "html_url": run["html_url"],
+                        },
+                        run_id=run_id,
+                    ))
+                    
+                    await self._update_jira_task_from_run(episode, "In Review",
+                        "Pipeline failed. [View run](" + run["html_url"] + ")")
+                
+                elif status == "in_progress":
+                    jobs_resp = await client.get("/repos/" + self.repo + "/actions/runs/" + str(run_id_gh) + "/jobs")
+                    if jobs_resp.status_code == 200:
+                        jobs = jobs_resp.json().get("jobs", [])
+                        for job in jobs:
+                            if "approval" in job.get("name", "").lower() and job.get("status") == "in_progress":
+                                results.append(CheckResult(
+                                    plugin=self.name,
+                                    check="pipeline:" + episode + ":gate:" + job["name"],
+                                    status=CheckStatus.WARNING,
+                                    message="Pipeline waiting for approval: " + job["name"],
+                                    details={
+                                        "repo": self.repo,
+                                        "run_id": run_id_gh,
+                                        "job_id": job["id"],
+                                        "job_name": job["name"],
+                                        "html_url": job["html_url"],
+                                    },
+                                    run_id=run_id,
+                                ))
+        
+        except Exception as e:
+            log.warning("Workflow check failed: " + str(e))
+        
+        return results
+    
+    async def _update_jira_task_from_run(self, episode: str, status: str, comment: str):
+        try:
+            tasks = await jira_tasks.fetch_open_tasks()
+            for task in tasks:
+                if task.get("repo") == "nisha" and episode in (task.get("labels") or "").split(","):
+                    await self._update_jira_task(task["id"], status, comment)
+                    break
+        except Exception as e:
+            log.warning("Jira update from run failed: " + str(e))
+    
+    async def _check_approval_gates(self, run_id: int) -> List[CheckResult]:
+        results = []
+        client = await self._get_client()
+        
+        try:
+            resp = await client.get(
+                "/repos/" + self.repo + "/actions/runs",
+                params={
+                    "per_page": 10,
+                    "workflow": self.pipeline_workflow,
+                    "status": "in_progress",
+                }
+            )
+            
+            if resp.status_code != 200:
+                return results
+            
+            data = resp.json()
+            for run in data.get("workflow_runs", []):
+                run_id_gh = run["id"]
+                
+                jobs_resp = await client.get("/repos/" + self.repo + "/actions/runs/" + str(run_id_gh) + "/jobs")
+                if jobs_resp.status_code != 200:
+                    continue
+                
+                jobs = jobs_resp.json().get("jobs", [])
+                for job in jobs:
+                    job_name = job.get("name", "")
+                    if "approval" in job_name.lower() and job.get("status") == "in_progress":
+                        gate_key = str(run_id_gh) + ":" + str(job["id"])
+                        if gate_key not in self._seen_tasks:
+                            self._seen_tasks.add(gate_key)
+                            
+                            await self._create_approval_entry(run, job, gate_key)
+                            
+                            results.append(CheckResult(
+                                plugin=self.name,
+                                check="approval:" + job_name,
+                                status=CheckStatus.WARNING,
+                                message="Approval gate pending: " + job_name,
+                                details={
+                                    "repo": self.repo,
+                                    "run_id": run_id_gh,
+                                    "job_id": job["id"],
+                                    "job_name": job_name,
+                                    "gate_key": gate_key,
+                                    "html_url": job["html_url"],
+                                },
+                                run_id=run_id,
+                            ))
+        
+        except Exception as e:
+            log.warning("Approval gate check failed: " + str(e))
+        
+        return results
+    
+    async def _create_approval_entry(self, run: Dict, job: Dict, gate_key: str):
+        try:
+            notion_id = "nisha-pipeline-" + gate_key
+            conn = narad_db.open_db()
+            if narad_db.has_pending_approval(conn, notion_id):
                 return
             
-            # Use a synthetic notion_id for NISHA gates
-            notion_id = f"nisha-catwalk-{style}-{gate_type}-{issue_num}"
-            
-            # Check if already exists
-            existing = conn.execute(
-                "SELECT id FROM approvals WHERE notion_id=? AND state='pending'",
-                (notion_id,)
-            ).fetchone()
-            
-            if existing:
-                return  # Already tracked
-            
-            # Create approval entry
             detail = json.dumps({
                 "repo": self.repo,
-                "issue_number": issue_num,
-                "gate_type": gate_type,
-                "style": style,
-                "title": issue.get("title", ""),
-                "html_url": issue.get("html_url", ""),
-                "created_at": issue.get("created_at", ""),
+                "run_id": run["id"],
+                "run_number": run["run_number"],
+                "job_id": job["id"],
+                "job_name": job["name"],
+                "html_url": job["html_url"],
+                "gate_key": gate_key,
             })
             
-            conn.execute(
-                "INSERT INTO approvals (notion_id, action, detail, state, created) VALUES (?, ?, ?, 'pending', ?)",
-                (notion_id, "catwalk_gate", detail, time.time())
-            )
-            conn.commit()
-            
-            log.info(f"Created NISHA approval: {notion_id}")
+            narad_db.add_approval(conn, notion_id, "pipeline_gate", detail)
+            log.info("Created NISHA pipeline approval: " + notion_id)
             
         except Exception as e:
-            log.warning(f"Failed to create NISHA approval: {e}")
+            log.warning("Failed to create approval entry: " + str(e))
     
-    async def post_approval(self, issue_num: int, approved: bool, comment: str = "") -> bool:
-        """Post approval/rejection to GitHub issue."""
+    async def post_approval(self, gate_key: str, approved: bool, comment: str = "") -> bool:
         if not self.token:
             return False
         
         client = await self._get_client()
         
         try:
-            # Get issue to verify it's still open
-            issue_resp = await client.get(f"/repos/{self.repo}/issues/{issue_num}")
-            if issue_resp.status_code != 200:
+            run_id_gh, job_id = gate_key.split(":", 1)
+            
+            resp = await client.get("/repos/" + self.repo + "/actions/runs/" + run_id_gh + "/jobs")
+            if resp.status_code != 200:
                 return False
             
-            issue = issue_resp.json()
-            if issue.get("state") != "open":
+            jobs = resp.json().get("jobs", [])
+            approval_job = None
+            for job in jobs:
+                if str(job["id"]) == job_id and "approval" in job.get("name", "").lower():
+                    approval_job = job
+                    break
+            
+            if not approval_job:
                 return False
             
-            # Post comment with approval
-            state_text = "APPROVED \u2705" if approved else "REJECTED \u274c"
-            body = f"## Narad Approval: {state_text}\n\n{comment}"
+            env_name = approval_job.get("environment", {}).get("name")
+            if env_name:
+                review_resp = await client.post(
+                    "/repos/" + self.repo + "/deployments",
+                    json={
+                        "environment": env_name,
+                        "state": "success" if approved else "error",
+                        "description": comment or ("Approved by Narad" if approved else "Rejected by Narad"),
+                    }
+                )
+                return review_resp.status_code in (200, 201)
             
-            comment_resp = await client.post(
-                f"/repos/{self.repo}/issues/{issue_num}/comments",
-                json={"body": body}
-            )
-            
-            if comment_resp.status_code != 201:
-                return False
-            
-            # Close the issue (approval gate passed)
-            close_resp = await client.patch(
-                f"/repos/{self.repo}/issues/{issue_num}",
-                json={"state": "closed", "state_reason": "completed" if approved else "not_planned"}
-            )
-            
-            return close_resp.status_code == 200
+            return False
             
         except Exception as e:
-            log.error(f"Failed to post approval to issue {issue_num}: {e}")
+            log.error("Failed to post approval: " + str(e))
             return False
 
 
-# Add to plugin registry
-def create_plugin(config: dict[str, Any], state_manager) -> "NishaPlugin":
+def create_plugin(config: Dict[str, Any], state_manager) -> "NishaPlugin":
     return NishaPlugin(config, state_manager)
