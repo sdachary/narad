@@ -1,0 +1,5 @@
+*
+!daemon/
+!config/
+!web/
+!finance-embeddings/
