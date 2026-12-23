@@ -6,7 +6,7 @@ import json
 import aiosqlite
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, AsyncGenerator
 import logging
@@ -32,7 +32,7 @@ class Run:
         if self.plugin_results is None:
             self.plugin_results = {}
         if self.started_at is None:
-            self.started_at = datetime.utcnow()
+            self.started_at = datetime.now(timezone.utc)
 
 
 @dataclass

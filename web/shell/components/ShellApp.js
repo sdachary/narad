@@ -2,18 +2,18 @@
  * Narad — Reimagined Command Center
  * Single unified canvas, WebSocket-first, density-adaptive, keyboard-driven
  */
-import { api } from './utils/api.js';
-import { CommandPalette } from './components/CommandPalette.js';
-import { Notifications } from './components/Notifications.js';
-import { Header } from './components/Header.js';
-import { SystemPulse } from './components/SystemPulse.js';
-import { ServiceTopology } from './components/ServiceTopology.js';
-import { ColliderPipeline } from './components/ColliderPipeline.js';
-import { ServiceGrid } from './components/ServiceGrid.js';
-import { RightDrawer } from './components/RightDrawer.js';
-import { IncidentView } from './components/IncidentView.js';
-import { NeedsYouPanel } from './components/NeedsYouPanel.js';
-import { DensitySelector } from './components/DensitySelector.js';
+import { api } from '../utils/api.js';
+import { CommandPalette } from './CommandPalette.js';
+import { Notifications } from './Notifications.js';
+import { Header } from './Header.js';
+import { SystemPulse } from './SystemPulse.js';
+import { ServiceTopology } from './ServiceTopology.js';
+import { ColliderPipeline } from './ColliderPipeline.js';
+import { ServiceGrid } from './ServiceGrid.js';
+import { RightDrawer } from './RightDrawer.js';
+import { IncidentView } from './IncidentView.js';
+import { NeedsYouPanel } from './NeedsYouPanel.js';
+import { DensitySelector } from './DensitySelector.js';
 
 export class ShellApp {
   constructor() {
