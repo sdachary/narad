@@ -3,3 +3,5 @@
 !config/
 !web/
 !finance-embeddings/
+**/node_modules/
+**/__pycache__/
