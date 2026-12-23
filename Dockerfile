@@ -44,6 +44,9 @@ COPY daemon/ ./daemon/
 COPY config/ ./config/
 COPY web/ ./web/
 
+# Ensure source files stay readable by the non-root runtime user (uid 1000).
+RUN chmod -R a+rX /app/daemon /app/config /app/web
+
 # Bundle model files in image (when they are present in the build context).
 # A fresh clone has only the README here — the plugin then downloads the
 # model on first use (docs/EMBEDDINGS.md).
