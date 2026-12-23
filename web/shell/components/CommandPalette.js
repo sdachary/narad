@@ -44,7 +44,7 @@ export class CommandPalette {
 
   close() {
     this.overlay?.classList.add('hidden');
-    this.input?.value = '';
+    if (this.input) this.input.value = '';
     this.onClose();
   }
 
