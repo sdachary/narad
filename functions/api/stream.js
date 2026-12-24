@@ -8,10 +8,13 @@ export async function onRequest(context) {
   const { request, env } = context;
 
   const url = new URL(request.url);
-
-  // Check if this is an SSE endpoint
   const isSSE = url.pathname.startsWith('/api/stream') ||
                 url.pathname.startsWith('/api/collider/stream');
+
+  // Reject WebSocket upgrades at the edge before they reach the SSE origin.
+  if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+    return new Response('WebSocket upgrade unsupported; use SSE', { status: 426 });
+  }
 
   const originHost = env.ORIGIN_HOST || 'narad.vayalabs.in';
 
