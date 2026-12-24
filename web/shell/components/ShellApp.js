@@ -615,33 +615,23 @@ export class ShellApp {
   }
 
   initializeWebSocket() {
-    this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/stream`);
-    
+    // The daemon serves typed SSE at /api/stream (no WebSocket upgrade).
+    // EventSource reconnects natively and avoids the CF edge 403 on WS upgrade.
+    this.ws = new EventSource('/api/stream');
     this.ws.onopen = () => {
-      console.log('[WS] Connected');
+      console.log('[WS] Connected (SSE)');
       this.wsReconnectAttempts = 0;
       this.setConnectionState('connected');
-      // Subscribe to channels
-      this.ws.send(JSON.stringify({ type: 'subscribe', channels: ['health', 'pipeline', 'incidents', 'services'] }));
     };
-    
     this.ws.onmessage = (event) => {
       try {
-        const msg = JSON.parse(event.data);
-        this.handleWsMessage(msg);
+        this.handleWsMessage(JSON.parse(event.data));
       } catch (e) {
         console.warn('[WS] Parse error:', e);
       }
     };
-    
-    this.ws.onclose = () => {
-      console.log('[WS] Disconnected');
+    this.ws.onerror = () => {
       this.setConnectionState('disconnected');
-      this.scheduleReconnect();
-    };
-    
-    this.ws.onerror = (err) => {
-      console.error('[WS] Error:', err);
     };
   }
 
@@ -683,7 +673,7 @@ export class ShellApp {
     console.log(`[WS] Reconnecting in ${delay}ms (attempt ${this.wsReconnectAttempts})`);
     
     setTimeout(() => {
-      if (this.ws?.readyState === WebSocket.CLOSED) {
+      if (!this.ws || this.ws.readyState === EventSource.CLOSED) {
         this.initializeWebSocket();
       }
     }, delay);
@@ -696,7 +686,7 @@ export class ShellApp {
   startSyncStatusPolling() {
     // Fallback polling for connection health
     setInterval(() => {
-      if (this.ws?.readyState !== WebSocket.OPEN) {
+      if (!this.ws || this.ws.readyState !== EventSource.OPEN) {
         this.setConnectionState('disconnected');
       }
     }, 15000);

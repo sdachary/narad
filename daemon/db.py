@@ -85,6 +85,14 @@ def migrate(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
         except sqlite3.OperationalError:
             pass
+    # Agent-loop columns used by daemon/orchestrator.py. The state.py-managed
+    # live DB has a different runs schema; additive-only so both coexist.
+    for col, typ in (("notion_id", "TEXT"), ("title", "TEXT"), ("status_in", "TEXT"),
+                     ("started", "REAL"), ("finished", "REAL"), ("notes", "TEXT")):
+        try:
+            conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass
     conn.commit()
 
 
