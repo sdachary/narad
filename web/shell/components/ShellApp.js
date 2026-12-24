@@ -617,7 +617,7 @@ export class ShellApp {
   initializeWebSocket() {
     // The daemon serves typed SSE at /api/stream (no WebSocket upgrade).
     // EventSource reconnects natively and avoids the CF edge 403 on WS upgrade.
-    this.ws = new EventSource('/api/stream');
+    this.ws = new EventSource('/api/stream?cb=' + Date.now());
     this.ws.onopen = () => {
       console.log('[WS] Connected (SSE)');
       this.wsReconnectAttempts = 0;
