@@ -163,13 +163,9 @@ export class ServiceTopology {
       // Load Cytoscape.js from CDN
       const script = document.createElement('script');
       script.src = 'https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js';
-      script.onload = () => {
-        // Load minimap extension
-        const minimapScript = document.createElement('script');
-        minimapScript.src = 'https://unpkg.com/cytoscape-minimap@3.0.0/cytoscape-minimap.min.js';
-        minimapScript.onload = resolve;
-        document.head.appendChild(minimapScript);
-      };
+      // cytoscape-minimap@3.0.0 does not exist on npm; the guarded minimap
+      // init above stays inert instead of loading a 404 text/plain script.
+      script.onload = resolve;
       script.onerror = reject;
       document.head.appendChild(script);
     });
