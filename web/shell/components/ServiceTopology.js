@@ -178,14 +178,13 @@ export class ServiceTopology {
         style: {
           'width': '220px',
           'height': '120px',
-          'background-color': 'var(--bg-elevated)',
+          'background-color': '#14141c',
           'border-width': '2px',
-          'border-color': 'var(--border-hairline)',
-          'border-radius': '8px',
+          'border-color': '#262632',
           'label': 'data(label)',
-          'font-family': 'var(--font-ui)',
+          'font-family': 'sans-serif',
           'font-size': '13px',
-          'color': 'var(--fg-primary)',
+          'color': '#f0f0f5',
           'text-valign': 'top',
           'text-margin-y': '12px',
           'text-wrap': 'wrap',
@@ -198,43 +197,43 @@ export class ServiceTopology {
       {
         selector: 'node.healthy',
         style: {
-          'border-color': 'var(--accent-emerald)',
-          'background-color': 'var(--emerald-soft)'
+          'border-color': '#00d4aa',
+          'background-color': '#14141c'
         }
       },
       {
         selector: 'node.degraded',
         style: {
-          'border-color': 'var(--accent-amber)',
-          'background-color': 'var(--amber-soft)'
+          'border-color': '#f5b800',
+          'background-color': '#1c1c26'
         }
       },
       {
         selector: 'node.critical',
         style: {
-          'border-color': 'var(--accent-coral)',
-          'background-color': 'var(--coral-soft)'
+          'border-color': '#ff5c5c',
+          'background-color': '#1c1c26'
         }
       },
       {
         selector: 'node.unknown',
         style: {
-          'border-color': 'var(--fg-muted)',
-          'background-color': 'var(--bg-base)'
+          'border-color': '#686878',
+          'background-color': '#0d0d14'
         }
       },
       {
         selector: 'node.selected',
         style: {
           'border-width': '3px',
-          'border-color': 'var(--border-focus)',
-          'box-shadow': '0 0 24px rgba(0, 212, 170, 0.3)'
+          'border-color': '#00d4aa',
+          'border-width': '3px'
         }
       },
       {
-        selector: 'node:hover',
+        selector: 'node:selected',
         style: {
-          'background-color': 'var(--bg-hover)',
+          'background-color': '#1c1c26',
           'z-index': 999
         }
       },
@@ -242,10 +241,10 @@ export class ServiceTopology {
         selector: 'edge',
         style: {
           'width': '1.5px',
-          'line-color': 'var(--border-hairline)',
+          'line-color': '#262632',
           'curve-style': 'bezier',
           'target-arrow-shape': 'triangle',
-          'target-arrow-color': 'var(--border-hairline)',
+          'target-arrow-color': '#262632',
           'arrow-scale': 0.8,
           'opacity': 0.6
         }
@@ -253,16 +252,16 @@ export class ServiceTopology {
       {
         selector: 'edge.degraded',
         style: {
-          'line-color': 'var(--accent-amber)',
-          'target-arrow-color': 'var(--accent-amber)',
+          'line-color': '#f5b800',
+          'target-arrow-color': '#f5b800',
           'opacity': 0.8
         }
       },
       {
         selector: 'edge.critical',
         style: {
-          'line-color': 'var(--accent-coral)',
-          'target-arrow-color': 'var(--accent-coral)',
+          'line-color': '#ff5c5c',
+          'target-arrow-color': '#ff5c5c',
           'opacity': 1
         }
       }
@@ -412,7 +411,7 @@ export class ServiceTopology {
     // Update or add nodes
     services.forEach((data, id) => {
       const existing = this.cy.getElementById(id);
-      if (existing) {
+      if (existing.length) {
         existing.data({
           label: data.label,
           status: data.status,

@@ -1,3 +1,6 @@
+/* Utility: overlay/tab hiding (index.html does not load tailwind.output.css) */
+.hidden { display: none !important; }
+
 /* ============================================================
    REIMAGINED SHELL — Component Styles
    ============================================================ */
