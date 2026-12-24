@@ -10,15 +10,14 @@
    ============================================================ */
 .shell-layout {
   display: grid;
-  grid-template-columns: var(--sidenav-width) 1fr var(--drawer-width);
+  grid-template-columns: 1fr;
   grid-template-rows: var(--header-height) 1fr;
   grid-template-areas:
-    "header header header"
-    "sidenav main drawer";
+    "header"
+    "content";
   height: 100vh;
   overflow: hidden;
   background: var(--bg-base);
-  transition: grid-template-columns var(--transition-normal);
 }
 
 .shell-layout[data-density="compact"] {
@@ -31,17 +30,13 @@
   --drawer-width: 360px;
 }
 
-/* Collapsed sidenav */
-.shell-layout.sidenav-collapsed {
+/* Collapsed sidenav / drawer states apply to the inner 3-column wrapper. */
+.shell-layout.sidenav-collapsed .shell-main-wrapper {
   grid-template-columns: var(--sidenav-collapsed) 1fr var(--drawer-width);
 }
 
-.shell-layout.sidenav-open {
-  grid-template-columns: var(--sidenav-width) 1fr var(--drawer-width);
-}
-
-/* Drawer open */
-.shell-layout.drawer-open {
+.shell-layout.sidenav-open .shell-main-wrapper,
+.shell-layout.drawer-open .shell-main-wrapper {
   grid-template-columns: var(--sidenav-width) 1fr var(--drawer-width);
 }
 
@@ -51,7 +46,7 @@
     grid-template-columns: 1fr;
     grid-template-areas:
       "header"
-      "main";
+      "content";
   }
   
   .shell-layout.drawer-open {
@@ -430,9 +425,12 @@
    MAIN CANVAS
    ============================================================ */
 .shell-main-wrapper {
+  grid-area: content;
   display: grid;
-  grid-template-columns: 1fr var(--drawer-width);
-  grid-template-rows: auto;
+  grid-template-columns: var(--sidenav-width) 1fr var(--drawer-width);
+  grid-template-rows: 1fr;
+  grid-template-areas: "sidenav main drawer";
+  min-height: 0;
   height: calc(100vh - var(--header-height));
   overflow: hidden;
 }
