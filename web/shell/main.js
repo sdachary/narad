@@ -1,4 +1,4 @@
-import { ShellApp } from './components/ShellApp.js?v=20261225e';
+import { ShellApp } from './components/ShellApp.js?v=20261225f';
 
 const root = document.getElementById('shell-root');
 const app = new ShellApp();

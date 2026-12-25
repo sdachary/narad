@@ -2607,3 +2607,23 @@ html, body {
 }
 .station-bar-track { height: 3px; border-radius: 0; }
 .station-bar-fill { border-radius: 0; background: var(--accent-primary); }
+
+/* Mission control only owns the Topology view */
+.shell-layout:not([data-active-view="topology"]) .mission-control { display: none !important; }
+.view-list { display: flex; flex-direction: column; gap: 6px; }
+.view-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.view-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.view-card-name { font: 600 15px var(--font-ui); color: var(--fg-primary); }
+.view-card-state { font: 500 12px var(--font-ui); }

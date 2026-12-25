@@ -561,7 +561,7 @@ export class ShellApp {
     if (layout) layout.dataset.activeView = view;
     const panel = document.getElementById('view-panel');
     if (view === 'topology') this.renderMissionControl();
-    const dedicated = ['pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
+    const dedicated = ['list', 'grid', 'pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
     if (panel) {
       panel.hidden = !dedicated.includes(view);
       if (dedicated.includes(view)) this.renderViewPanel(view);
@@ -665,7 +665,7 @@ export class ShellApp {
     if (!panel) return;
     const titles = {
       pipeline: 'Collider pipeline', incidents: 'Incidents & approvals',
-      deployments: 'Recent runs', capacity: 'Capacity & health', settings: 'Connection settings'
+      list: 'Service list', grid: 'Service grid', deployments: 'Recent runs', capacity: 'Capacity & health', settings: 'Connection settings'
     };
     panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2><span class="view-panel-meta">loading…</span></div>`;
     try {
@@ -691,6 +691,25 @@ export class ShellApp {
           ...items.map(i => `<div class="view-row"><span class="view-row-title">${i.card || i.repo || 'Approval'}</span><span class="view-row-meta status-warn">${i.action || 'waiting'}</span></div>`),
           ...failing.map(h => `<div class="view-row"><span class="view-row-title">${h.check || h.details?.endpoint || 'check'}</span><span class="view-row-meta status-bad">${h.message || h.status}</span></div>`)
         ];
+      } else if (view === 'list' || view === 'grid') {
+        const health = latest.plugin_results?.health || [];
+        meta = `${health.length} services observed`;
+        if (view === 'list') {
+          panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Service list</h2><span class="view-panel-meta">${meta}</span></div>` +
+            (health.length ? `<div class="view-list">${health.map(h => {
+              const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
+              const ok = h.status === 'ok';
+              return `<div class="view-row"><span class="view-row-title">${String(name).replace(/[&<>]/g, '')}</span><span class="view-row-meta ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</span><span class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
+            }).join('')}</div>` : '<div class="view-empty">No service observations in the latest cycle.</div>');
+          return;
+        }
+        panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Service grid</h2><span class="view-panel-meta">${meta}</span></div>` +
+          (health.length ? `<div class="view-cards">${health.map(h => {
+            const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
+            const ok = h.status === 'ok';
+            return `<article class="view-card"><div class="view-card-name">${String(name).replace(/[&<>]/g, '')}</div><div class="view-card-state ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</div><div class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</div></article>`;
+          }).join('')}</div>` : '<div class="view-empty">No service observations in the latest cycle.</div>');
+        return;
       } else if (view === 'deployments') {
         meta = `${runs.length} recorded runs`;
         rows = runs.slice(0, 20).map(r => `<div class="view-row"><span class="view-row-title">#${r.id} ${r.app_name || ''}</span><span class="view-row-meta">${r.status || ''} · ${r.outcome || 'in progress'} · ${(r.started_at || '').slice(0, 19).replace('T', ' ')}</span></div>`);
