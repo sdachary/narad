@@ -24,7 +24,6 @@ export class ServiceGrid {
   renderHeader() {
     if (!this.headerContainer) return;
     this.headerContainer.innerHTML = `
-      <div class="service-grid-header">
         <div class="header-left">
           <h2 class="grid-title">Services</h2>
           <span class="grid-count" id="grid-count">0 services</span>
@@ -36,13 +35,12 @@ export class ServiceGrid {
           </div>
           <div class="density-selector-host" id="density-selector-host"></div>
         </div>
-      </div>
     `;
   }
 
   renderGrid() {
     this.gridContainer.innerHTML = `
-      <div class="service-grid" id="service-grid-inner" role="list" aria-label="Services">
+      <div class="service-grid-inner" id="service-grid-inner" role="list" aria-label="Services">
         <!-- Cards rendered here -->
       </div>
       <div class="grid-empty hidden" id="grid-empty">

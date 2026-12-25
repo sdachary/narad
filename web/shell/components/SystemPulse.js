@@ -22,7 +22,6 @@ export class SystemPulse {
 
   render() {
     this.container.innerHTML = `
-      <div class="system-pulse">
         <div class="pulse-metrics">
           ${Object.entries(this.metrics).map(([key, m]) => `
             <article class="metric-card" data-metric="${key}">
@@ -40,7 +39,6 @@ export class SystemPulse {
           </div>
           <div class="timeline-caption">No incidents in 30 days</div>
         </div>
-      </div>
     `;
   }
 
