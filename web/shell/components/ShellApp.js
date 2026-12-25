@@ -597,7 +597,7 @@ export class ShellApp {
         <div class="mc-lead">
           <div>
             <h1 class="mc-title">Mission control</h1>
-            <p class="mc-summary">${runs.length} runs recorded. ${healthy} of ${health.length} health checks passing. ${approvals.length} approvals waiting.</p>
+            <p class="mc-summary">${runs.length} runs recorded. ${healthy} of ${health.length} health checks passing. ${approvals.length} ${approvals.length === 1 ? 'approval' : 'approvals'} waiting.</p>
           </div>
           <button class="mc-action" id="mc-open-palette" type="button">Command palette <kbd>&#8984;K</kbd></button>
         </div>
@@ -620,7 +620,7 @@ export class ShellApp {
           <section class="mc-block mc-roster" aria-label="Subagents">
             <div class="mc-block-head"><h2>Subagents</h2><span class="mc-meta">${pluginGroups.length} reporting</span></div>
             ${pluginGroups.length
-              ? `<ul class="mc-list">${pluginGroups.map(([name, items]) => `<li><span class="mc-item-title">${esc(name)}</span><span class="mc-meta">${items.length} checks</span></li>`).join('')}</ul>`
+              ? `<ul class="mc-list">${pluginGroups.map(([name, items]) => `<li><span class="mc-item-title">${esc(name)}</span><span class="mc-meta">${items.length} ${items.length === 1 ? 'check' : 'checks'}</span></li>`).join('')}</ul>`
               : `<p class="mc-empty">No subagent results in the latest cycle.</p>`}
           </section>
 
