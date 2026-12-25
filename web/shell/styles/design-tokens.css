@@ -5,41 +5,41 @@
   /* ============================================================
      BASE COLORS — Dark Mode Only
      ============================================================ */
-  --bg-deep: #08080c;
-  --bg-base: #0d0d14;
-  --bg-elevated: #14141c;
-  --bg-hover: #1c1c26;
-  --bg-overlay: rgba(8, 8, 12, 0.92);
+  --bg-deep: #0b0e12;
+  --bg-base: #0f1217;
+  --bg-elevated: #161a21;
+  --bg-hover: #1e232c;
+  --bg-overlay: rgba(15, 18, 23, 0.94);
 
   /* Borders */
-  --border-hairline: #262632;
-  --border-soft: #2d2d3a;
-  --border-focus: #00d4aa;
+  --border-hairline: #252b35;
+  --border-soft: #323946;
+  --border-focus: #7fb8a5;
 
   /* Text */
-  --fg-primary: #f0f0f5;
-  --fg-secondary: #a0a0b0;
-  --fg-muted: #686878;
-  --fg-inverse: #0a0a0c;
+  --fg-primary: #e6e9ee;
+  --fg-secondary: #a4adba;
+  --fg-muted: #737d8c;
+  --fg-inverse: #0f1217;
 
   /* Semantic — Meaningful Only */
-  --accent-emerald: #00d4aa;
-  --accent-amber: #f5b800;
-  --accent-coral: #ff5c5c;
-  --accent-cobalt: #3b82f6;
+  --accent-emerald: #7fb8a5;
+  --accent-amber: #d6ad6c;
+  --accent-coral: #cf7a75;
+  --accent-cobalt: #7fa4c9;
 
   /* Semantic Surfaces (10% opacity) */
-  --emerald-soft: rgba(0, 212, 170, 0.1);
-  --amber-soft: rgba(245, 184, 0, 0.1);
-  --coral-soft: rgba(255, 92, 92, 0.1);
-  --cobalt-soft: rgba(59, 130, 246, 0.1);
+  --emerald-soft: rgba(127, 184, 165, 0.09);
+  --amber-soft: rgba(214, 173, 108, 0.09);
+  --coral-soft: rgba(207, 122, 117, 0.09);
+  --cobalt-soft: rgba(127, 164, 201, 0.09);
 
   /* ============================================================
      TYPOGRAPHY
      ============================================================ */
-  --font-display: "Geist", "JetBrains Mono", ui-monospace, monospace;
-  --font-ui: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, monospace;
+  --font-display: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-ui: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
   /* Display — Metrics, headlines */
   --display-xl: clamp(32px, 4vw, 48px) / 1.1 var(--font-display);

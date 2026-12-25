@@ -178,13 +178,13 @@ export class ServiceTopology {
         style: {
           'width': '220px',
           'height': '120px',
-          'background-color': '#14141c',
+          'background-color': '#161a21',
           'border-width': '2px',
-          'border-color': '#262632',
+          'border-color': '#252b35',
           'label': 'data(label)',
           'font-family': 'sans-serif',
           'font-size': '13px',
-          'color': '#f0f0f5',
+          'color': '#e6e9ee',
           'text-valign': 'top',
           'text-margin-y': '12px',
           'text-wrap': 'wrap',
@@ -197,43 +197,43 @@ export class ServiceTopology {
       {
         selector: 'node.healthy',
         style: {
-          'border-color': '#00d4aa',
-          'background-color': '#14141c'
+          'border-color': '#7fb8a5',
+          'background-color': '#161a21'
         }
       },
       {
         selector: 'node.degraded',
         style: {
-          'border-color': '#f5b800',
-          'background-color': '#1c1c26'
+          'border-color': '#d6ad6c',
+          'background-color': '#1e232c'
         }
       },
       {
         selector: 'node.critical',
         style: {
-          'border-color': '#ff5c5c',
-          'background-color': '#1c1c26'
+          'border-color': '#cf7a75',
+          'background-color': '#1e232c'
         }
       },
       {
         selector: 'node.unknown',
         style: {
-          'border-color': '#686878',
-          'background-color': '#0d0d14'
+          'border-color': '#737d8c',
+          'background-color': '#0f1217'
         }
       },
       {
         selector: 'node.selected',
         style: {
           'border-width': '3px',
-          'border-color': '#00d4aa',
+          'border-color': '#7fb8a5',
           'border-width': '3px'
         }
       },
       {
         selector: 'node:selected',
         style: {
-          'background-color': '#1c1c26',
+          'background-color': '#1e232c',
           'z-index': 999
         }
       },
@@ -241,10 +241,10 @@ export class ServiceTopology {
         selector: 'edge',
         style: {
           'width': '1.5px',
-          'line-color': '#262632',
+          'line-color': '#252b35',
           'curve-style': 'bezier',
           'target-arrow-shape': 'triangle',
-          'target-arrow-color': '#262632',
+          'target-arrow-color': '#252b35',
           'arrow-scale': 0.8,
           'opacity': 0.6
         }
@@ -252,16 +252,16 @@ export class ServiceTopology {
       {
         selector: 'edge.degraded',
         style: {
-          'line-color': '#f5b800',
-          'target-arrow-color': '#f5b800',
+          'line-color': '#d6ad6c',
+          'target-arrow-color': '#d6ad6c',
           'opacity': 0.8
         }
       },
       {
         selector: 'edge.critical',
         style: {
-          'line-color': '#ff5c5c',
-          'target-arrow-color': '#ff5c5c',
+          'line-color': '#cf7a75',
+          'target-arrow-color': '#cf7a75',
           'opacity': 1
         }
       }
@@ -276,7 +276,7 @@ export class ServiceTopology {
       btn.addEventListener('click', () => {
         this.toolbarContainer.querySelectorAll('[data-view]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        this.onViewChange(btn.dataset.view);
+        document.dispatchEvent(new CustomEvent('narad:view-change', { detail: btn.dataset.view }));
       });
     });
 
@@ -524,7 +524,10 @@ export class ServiceTopology {
   }
 
   onViewChange(view) {
-    // Handle view change
+    this.toolbarContainer?.querySelectorAll('[data-view]').forEach(b => {
+      b.classList.toggle('active', b.dataset.view === view);
+    });
+    this.applyFilters(this.getFilters());
   }
 
   onFilterChange(filters) {

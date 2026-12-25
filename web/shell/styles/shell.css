@@ -2133,4 +2133,367 @@
   .shell-main-wrapper {
     height: auto !important;
   }
+}/* ============================================================
+   VISUAL REFINEMENT — calm instrument-panel system
+   Restrained graphite + sage palette, quiet hairlines, tabular
+   metrics, generous spacing. Appended as the final cascade layer.
+   ============================================================ */
+:root {
+  --pulse-height: 152px;
+  --toolbar-height: 44px;
+  --pipeline-height: 172px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+  --space-6: 24px;
+}
+
+body {
+  background: var(--bg-base);
+  color: var(--fg-primary);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header — one quiet status line, no stacked pills */
+.shell-header {
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.header-cluster-left { min-width: 180px; }
+.header-cluster-right { min-width: 180px; gap: 10px; }
+.header-cluster-center {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 16px;
+  flex: 1;
+}
+.brand-name {
+  font-family: "Sora", var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fg-primary);
+}
+.brand-tagline {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--fg-muted);
+  letter-spacing: 0.01em;
+}
+.global-health,
+.incident-count {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  gap: 8px;
+  color: var(--fg-secondary);
+}
+.global-health-label {
+  font: 500 12px var(--font-ui);
+  color: var(--fg-secondary);
+}
+.global-health-uptime {
+  font: 400 11px var(--font-mono);
+  color: var(--fg-muted);
+  padding-left: 10px;
+  border-left: 1px solid var(--border-hairline);
+}
+.incident-count {
+  font: 500 12px var(--font-mono);
+  color: var(--fg-muted);
+}
+.incident-count svg { color: var(--accent-coral); opacity: 0.85; }
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-emerald);
+  box-shadow: none;
+}
+
+/* Sidebar — calm active state, subtle hierarchy */
+.shell-sidenav { padding: 12px 10px; }
+.sidenav-content { padding: 0; }
+.sidenav-nav { gap: 2px; }
+.sidenav-item {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 6px;
+  gap: 12px;
+  font: 500 13px var(--font-ui);
+  color: var(--fg-secondary);
+}
+.sidenav-item:hover {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+.sidenav-item.active {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+  box-shadow: inset 2px 0 0 var(--accent-emerald);
+}
+.sidenav-icon { width: 17px; height: 17px; opacity: 0.8; }
+.sidenav-item.active .sidenav-icon { color: var(--accent-emerald); opacity: 1; }
+.sidenav-shortcut {
+  margin-left: auto;
+  font: 400 10px var(--font-mono);
+  color: var(--fg-muted);
+  background: transparent;
+  border: none;
+  opacity: 0.55;
+}
+
+/* System pulse — even 3-up metrics + quiet incident history */
+.system-pulse {
+  height: auto;
+  min-height: var(--pulse-height);
+  padding: 18px var(--space-6);
+  gap: 20px;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.pulse-metrics {
+  max-width: none;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric-card {
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  gap: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  align-items: flex-start;
+}
+.metric-label {
+  font: 500 10px var(--font-ui);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--fg-muted);
+}
+.metric-value {
+  font: 600 26px/1.1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-primary);
+}
+.metric-value.status-healthy,
+.metric-value.status-degraded,
+.metric-value.status-critical,
+.metric-value.status-unknown { color: var(--fg-primary); }
+.metric-sub {
+  font: 400 11px var(--font-ui);
+  color: var(--fg-muted);
+}
+.incident-timeline {
+  flex: 0 0 220px;
+  border-left: none;
+  padding-left: 0;
+  gap: 8px;
+}
+.timeline-bars {
+  height: 56px;
+  gap: 6px;
+  align-items: flex-end;
+}
+.timeline-bar {
+  background: var(--border-soft);
+  border-radius: 2px 2px 0 0;
+  min-height: 2px;
+}
+.timeline-bar:hover { background: var(--accent-amber); }
+.timeline-caption {
+  text-align: left;
+  font: 400 11px var(--font-ui);
+  color: var(--fg-muted);
+  padding: 0;
+}
+
+/* Topology toolbar — tidy, aligned, quiet controls */
+.topology-toolbar {
+  height: auto;
+  min-height: var(--toolbar-height);
+  padding: 8px var(--space-6);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.toolbar-group {
+  border-left: none;
+  padding: 0;
+  gap: 6px;
+}
+.toolbar-btn,
+.topology-toolbar button,
+.topology-toolbar select,
+.topology-toolbar input {
+  font: 500 12px var(--font-ui);
+  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-base);
+  color: var(--fg-secondary);
+  padding: 5px 10px;
+  height: 28px;
+}
+.toolbar-btn.active,
+.topology-toolbar button.active {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+  border-color: var(--border-focus);
+}
+.toolbar-btn:hover,
+.topology-toolbar button:hover { color: var(--fg-primary); }
+.topology-canvas-wrapper {
+  background: var(--bg-base);
+}
+
+/* Collider pipeline — 6 stations fitting the viewport */
+.collider-pipeline {
+  height: auto;
+  min-height: var(--pipeline-height);
+  padding: 16px var(--space-6);
+  overflow-x: hidden;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-base);
+}
+.pipeline-stations {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.pipeline-station {
+  min-width: 0;
+  max-width: none;
+  flex: none;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  gap: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+}
+.pipeline-station.status-healthy,
+.pipeline-station.status-degraded,
+.pipeline-station.status-critical { border-color: var(--border-hairline); }
+.station-label {
+  font: 500 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  color: var(--fg-muted);
+}
+.station-count {
+  font: 600 18px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-primary);
+}
+.station-rate {
+  font: 400 11px var(--font-mono);
+  color: var(--fg-muted);
+}
+
+/* Service grid — calm cards, no neon badges */
+.service-grid-header {
+  padding: 12px var(--space-6);
+  background: var(--bg-elevated);
+}
+.grid-title {
+  font: 600 14px var(--font-ui);
+  letter-spacing: -0.01em;
+  color: var(--fg-primary);
+}
+.grid-count { font: 400 11px var(--font-mono); }
+.needs-you-summary {
+  background: transparent;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: 500 11px var(--font-ui);
+  color: var(--fg-secondary);
+}
+.needs-you-summary:hover {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+.service-grid { padding: 16px var(--space-6); }
+.service-grid-inner {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+/* Dedicated sidebar views */
+.view-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px var(--space-6);
+}
+.view-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-hairline);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.view-panel-title {
+  font: 600 18px var(--font-ui);
+  color: var(--fg-primary);
+  letter-spacing: -0.01em;
+}
+.view-panel-meta {
+  font: 400 11px var(--font-mono);
+  color: var(--fg-muted);
+}
+.view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  margin-bottom: 8px;
+  font: 400 13px var(--font-ui);
+}
+.view-row-title { color: var(--fg-primary); font-weight: 500; }
+.view-row-meta { font: 400 11px var(--font-mono); color: var(--fg-muted); }
+.view-empty {
+  padding: 40px 0;
+  text-align: center;
+  color: var(--fg-muted);
+  font: 400 13px var(--font-ui);
+}
+.status-ok { color: var(--accent-emerald); }
+.status-warn { color: var(--accent-amber); }
+.status-bad { color: var(--accent-coral); }
+
+/* View visibility controlled by ShellApp.setActiveView */
+.shell-layout[data-active-view="pipeline"] .system-pulse,
+.shell-layout[data-active-view="pipeline"] .topology-workspace,
+.shell-layout[data-active-view="pipeline"] .service-grid-section,
+.shell-layout[data-active-view="incidents"] .topology-workspace,
+.shell-layout[data-active-view="incidents"] .collider-pipeline,
+.shell-layout[data-active-view="incidents"] .service-grid-section,
+.shell-layout[data-active-view="deployments"] .topology-workspace,
+.shell-layout[data-active-view="deployments"] .collider-pipeline,
+.shell-layout[data-active-view="deployments"] .service-grid-section,
+.shell-layout[data-active-view="capacity"] .topology-workspace,
+.shell-layout[data-active-view="capacity"] .collider-pipeline,
+.shell-layout[data-active-view="capacity"] .service-grid-section,
+.shell-layout[data-active-view="settings"] .topology-workspace,
+.shell-layout[data-active-view="settings"] .collider-pipeline,
+.shell-layout[data-active-view="settings"] .service-grid-section,
+.shell-layout[data-active-view="list"] .topology-workspace,
+.shell-layout[data-active-view="grid"] .topology-workspace { display: none !important; }
+.shell-layout[data-active-view="pipeline"] .collider-pipeline { flex: 1; min-height: 0; }
+.shell-layout[data-active-view="list"] .service-grid-inner,
+.shell-layout[data-active-view="grid"] .service-grid-inner { display: grid; }
+.shell-layout[data-active-view="list"] .service-card { border-radius: 6px; }
+
+@media (max-width: 1024px) {
+  .pipeline-stations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pulse-metrics { grid-template-columns: 1fr; }
+  .incident-timeline { display: none; }
+  .header-cluster-center { display: none; }
 }

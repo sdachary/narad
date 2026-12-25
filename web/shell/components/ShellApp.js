@@ -127,6 +127,9 @@ export class ShellApp {
               <div class="service-grid-header" id="service-grid-header"></div>
               <div class="service-grid" id="service-grid" role="list" aria-label="Service cards"></div>
             </section>
+
+            <!-- Dedicated sidebar views -->
+            <section class="view-panel" id="view-panel" aria-label="View details" hidden></section>
           </main>
 
           <!-- Right Drawer (Context Panel) -->
@@ -405,6 +408,9 @@ export class ShellApp {
     // Sidenav toggle
     document.addEventListener('sidenav:toggle', () => this.toggleSidebar());
     
+    // Topology toolbar view changes (one-way path, avoids setActiveView recursion)
+    document.addEventListener('narad:view-change', (e) => this.setActiveView(e.detail));
+
     // WebSocket status
     document.addEventListener('narad:ws-status', (e) => this.onWsStatus(e.detail));
     
@@ -541,15 +547,79 @@ export class ShellApp {
 
   setActiveView(view) {
     this.state.activeView = view;
-    
-    // Update sidenav
     document.querySelectorAll('.sidenav-item').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.view === view);
     });
-    
-    // Notify components
+    const layout = document.querySelector('.shell-layout');
+    if (layout) layout.dataset.activeView = view;
+    const panel = document.getElementById('view-panel');
+    const dedicated = ['pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
+    if (panel) {
+      panel.hidden = !dedicated.includes(view);
+      if (dedicated.includes(view)) this.renderViewPanel(view);
+    }
+    // Notify components without calling back into setActiveView.
     this.components.forEach((c) => c.onViewChange?.(view));
     this.emit('viewChanged', view);
+  }
+
+  async renderViewPanel(view) {
+    const panel = document.getElementById('view-panel');
+    if (!panel) return;
+    const titles = {
+      pipeline: 'Collider pipeline', incidents: 'Incidents & approvals',
+      deployments: 'Recent runs', capacity: 'Capacity & health', settings: 'Connection settings'
+    };
+    panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2><span class="view-panel-meta">loading…</span></div>`;
+    try {
+      const [state, needsYou] = await Promise.all([
+        fetch('/api/collider/state').then(r => r.json()),
+        fetch('/api/needs-you').then(r => r.json()).catch(() => ({ items: [] }))
+      ]);
+      if (this.state.activeView !== view) return;
+      let meta = '', rows = [];
+      const runs = state.runs || [];
+      const latest = runs[0] || {};
+      const health = latest.plugin_results?.health || [];
+
+      if (view === 'pipeline') {
+        const names = ['POLL', 'PICK', 'EXECUTE', 'VERIFY', 'APPROVE', 'PUSH'];
+        meta = `${state.totals?.pushed ?? 0} pushed · ${state.totals?.failed ?? 0} failed`;
+        rows = names.map((n, i) => `<div class="view-row"><span class="view-row-title">${n}</span><span class="view-row-meta">${state.station_counts?.[i] ?? 0} in station</span></div>`);
+      } else if (view === 'incidents') {
+        const items = needsYou.items || [];
+        const failing = health.filter(h => h.status === 'error' || h.status === 'critical');
+        meta = `${items.length} approvals · ${failing.length} failing checks`;
+        rows = [
+          ...items.map(i => `<div class="view-row"><span class="view-row-title">${i.card || i.repo || 'Approval'}</span><span class="view-row-meta status-warn">${i.action || 'waiting'}</span></div>`),
+          ...failing.map(h => `<div class="view-row"><span class="view-row-title">${h.check || h.details?.endpoint || 'check'}</span><span class="view-row-meta status-bad">${h.message || h.status}</span></div>`)
+        ];
+      } else if (view === 'deployments') {
+        meta = `${runs.length} recorded runs`;
+        rows = runs.slice(0, 20).map(r => `<div class="view-row"><span class="view-row-title">#${r.id} ${r.app_name || ''}</span><span class="view-row-meta">${r.status || ''} · ${r.outcome || 'in progress'} · ${(r.started_at || '').slice(0, 19).replace('T', ' ')}</span></div>`);
+      } else if (view === 'capacity') {
+        const ok = health.filter(h => h.status === 'ok').length;
+        meta = `${ok}/${health.length} checks healthy`;
+        const host = health.find(h => h.check === 'host_health');
+        rows = [
+          `<div class="view-row"><span class="view-row-title">Host health</span><span class="view-row-meta">${host ? host.message : 'no snapshot'}</span></div>`,
+          `<div class="view-row"><span class="view-row-title">Health checks</span><span class="view-row-meta">${ok} ok · ${health.length - ok} attention</span></div>`,
+          `<div class="view-row"><span class="view-row-title">Agent loop</span><span class="view-row-meta">${state.paused ? 'paused' : 'active'} · poll ${state.poll_seconds ?? 60}s</span></div>`
+        ];
+      } else if (view === 'settings') {
+        meta = `sequence ${state.sequence ?? 0}`;
+        rows = [
+          `<div class="view-row"><span class="view-row-title">Origin</span><span class="view-row-meta">${location.origin}</span></div>`,
+          `<div class="view-row"><span class="view-row-title">Live stream</span><span class="view-row-meta">${this.state.connectionState}</span></div>`,
+          `<div class="view-row"><span class="view-row-title">Global freeze</span><span class="view-row-meta">${state.frozen ? 'frozen' : 'off'}</span></div>`,
+          `<div class="view-row"><span class="view-row-title">Poll interval</span><span class="view-row-meta">${state.poll_seconds ?? 60}s</span></div>`
+        ];
+      }
+      panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2><span class="view-panel-meta">${meta}</span></div>` +
+        (rows.length ? rows.join('') : '<div class="view-empty">No items to display</div>');
+    } catch (err) {
+      panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2></div><div class="view-empty">Unable to load state: ${String(err.message || err)}</div>`;
+    }
   }
 
   setFilters(filters) {
