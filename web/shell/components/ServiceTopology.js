@@ -178,13 +178,13 @@ export class ServiceTopology {
         style: {
           'width': '220px',
           'height': '120px',
-          'background-color': '#161a21',
+          'background-color': '#ffffff',
           'border-width': '2px',
-          'border-color': '#252b35',
+          'border-color': '#e3e0d9',
           'label': 'data(label)',
           'font-family': 'sans-serif',
           'font-size': '13px',
-          'color': '#e6e9ee',
+          'color': '#1a1a14',
           'text-valign': 'top',
           'text-margin-y': '12px',
           'text-wrap': 'wrap',
@@ -197,43 +197,43 @@ export class ServiceTopology {
       {
         selector: 'node.healthy',
         style: {
-          'border-color': '#7fb8a5',
-          'background-color': '#161a21'
+          'border-color': '#3d6b4f',
+          'background-color': '#ffffff'
         }
       },
       {
         selector: 'node.degraded',
         style: {
-          'border-color': '#d6ad6c',
-          'background-color': '#1e232c'
+          'border-color': '#a2682a',
+          'background-color': '#f1ede6'
         }
       },
       {
         selector: 'node.critical',
         style: {
-          'border-color': '#cf7a75',
-          'background-color': '#1e232c'
+          'border-color': '#8f3b2e',
+          'background-color': '#f1ede6'
         }
       },
       {
         selector: 'node.unknown',
         style: {
-          'border-color': '#737d8c',
-          'background-color': '#0f1217'
+          'border-color': '#5a534d',
+          'background-color': '#faf8f4'
         }
       },
       {
         selector: 'node.selected',
         style: {
           'border-width': '3px',
-          'border-color': '#7fb8a5',
+          'border-color': '#3d6b4f',
           'border-width': '3px'
         }
       },
       {
         selector: 'node:selected',
         style: {
-          'background-color': '#1e232c',
+          'background-color': '#f1ede6',
           'z-index': 999
         }
       },
@@ -241,10 +241,10 @@ export class ServiceTopology {
         selector: 'edge',
         style: {
           'width': '1.5px',
-          'line-color': '#252b35',
+          'line-color': '#e3e0d9',
           'curve-style': 'bezier',
           'target-arrow-shape': 'triangle',
-          'target-arrow-color': '#252b35',
+          'target-arrow-color': '#e3e0d9',
           'arrow-scale': 0.8,
           'opacity': 0.6
         }
@@ -252,16 +252,16 @@ export class ServiceTopology {
       {
         selector: 'edge.degraded',
         style: {
-          'line-color': '#d6ad6c',
-          'target-arrow-color': '#d6ad6c',
+          'line-color': '#a2682a',
+          'target-arrow-color': '#a2682a',
           'opacity': 0.8
         }
       },
       {
         selector: 'edge.critical',
         style: {
-          'line-color': '#cf7a75',
-          'target-arrow-color': '#cf7a75',
+          'line-color': '#8f3b2e',
+          'target-arrow-color': '#8f3b2e',
           'opacity': 1
         }
       }

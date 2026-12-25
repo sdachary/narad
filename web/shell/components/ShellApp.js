@@ -69,6 +69,10 @@ export class ShellApp {
     this.startRenderLoop();
     this.initializeWebSocket();
     this.startSyncStatusPolling();
+    if (this.state.activeView === 'topology') this.renderMissionControl();
+    setInterval(() => {
+      if (this.state.activeView === 'topology') this.renderMissionControl();
+    }, 15000);
     this.initialized = true;
     this.emit('initialized');
     console.log('[Shell] Initialized');
@@ -107,6 +111,9 @@ export class ShellApp {
 
           <!-- Main Canvas -->
           <main class="shell-main" id="shell-main" role="main">
+            <!-- Mission control summary -->
+            <section class="mission-control" id="mission-control" aria-label="Mission control"></section>
+
             <!-- System Pulse (Hero Metrics) -->
             <section class="system-pulse" id="system-pulse" aria-label="System health overview"></section>
 
@@ -553,6 +560,7 @@ export class ShellApp {
     const layout = document.querySelector('.shell-layout');
     if (layout) layout.dataset.activeView = view;
     const panel = document.getElementById('view-panel');
+    if (view === 'topology') this.renderMissionControl();
     const dedicated = ['pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
     if (panel) {
       panel.hidden = !dedicated.includes(view);
@@ -561,6 +569,95 @@ export class ShellApp {
     // Notify components without calling back into setActiveView.
     this.components.forEach((c) => c.onViewChange?.(view));
     this.emit('viewChanged', view);
+  }
+
+  async renderMissionControl() {
+    const host = document.getElementById('mission-control');
+    if (!host) return;
+    const esc = (txt) => String(txt ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    try {
+      const [state, needsYou] = await Promise.all([
+        fetch('/api/collider/state').then(r => r.json()),
+        fetch('/api/needs-you').then(r => r.json()).catch(() => ({ items: [] }))
+      ]);
+      if (this.state.activeView !== 'topology') return;
+      const runs = state.runs || [];
+      const latest = runs[0] || {};
+      const health = latest.plugin_results?.health || [];
+      const pluginGroups = Object.entries(latest.plugin_results || {}).filter(([, v]) => Array.isArray(v) && v.length);
+      const approvals = needsYou.items || [];
+      const stations = ['POLL', 'PICK', 'EXECUTE', 'VERIFY', 'APPROVE', 'PUSH'];
+      const counts = state.station_counts || [0, 0, 0, 0, 0, 0];
+      const completed = runs.filter(r => r.status === 'completed').length;
+      const uptime = runs.length ? ((completed / runs.length) * 100).toFixed(1) : '0.0';
+      const healthy = health.filter(h => h.status === 'ok').length;
+      const attention = health.length - healthy;
+
+      host.innerHTML = `
+        <div class="mc-lead">
+          <div>
+            <h1 class="mc-title">Mission control</h1>
+            <p class="mc-summary">${runs.length} runs recorded. ${healthy} of ${health.length} health checks passing. ${approvals.length} approvals waiting.</p>
+          </div>
+          <button class="mc-action" id="mc-open-palette" type="button">Command palette <kbd>&#8984;K</kbd></button>
+        </div>
+
+        <div class="mc-grid">
+          <section class="mc-block mc-pipeline" aria-label="Pipeline stations">
+            <div class="mc-block-head"><h2>Pipeline</h2><span class="mc-meta">${state.totals?.pushed ?? 0} pushed / ${state.totals?.failed ?? 0} failed</span></div>
+            <ol class="mc-stations">
+              ${stations.map((n, i) => `<li><span class="mc-station-name">${n}</span><span class="mc-station-count">${counts[i] ?? 0}</span></li>`).join('')}
+            </ol>
+          </section>
+
+          <section class="mc-block mc-approvals" aria-label="Approvals">
+            <div class="mc-block-head"><h2>Approvals</h2><span class="mc-meta">${approvals.length} waiting</span></div>
+            ${approvals.length
+              ? `<ul class="mc-list">${approvals.slice(0, 5).map(i => `<li><span class="mc-item-title">${esc(i.card || i.repo || 'Approval')}</span><span class="mc-meta">${esc(i.action || 'review')}</span></li>`).join('')}</ul>`
+              : `<p class="mc-empty">Nothing needs your decision right now.</p>`}
+          </section>
+
+          <section class="mc-block mc-roster" aria-label="Subagents">
+            <div class="mc-block-head"><h2>Subagents</h2><span class="mc-meta">${pluginGroups.length} reporting</span></div>
+            ${pluginGroups.length
+              ? `<ul class="mc-list">${pluginGroups.map(([name, items]) => `<li><span class="mc-item-title">${esc(name)}</span><span class="mc-meta">${items.length} checks</span></li>`).join('')}</ul>`
+              : `<p class="mc-empty">No subagent results in the latest cycle.</p>`}
+          </section>
+
+          <section class="mc-block mc-vitals" aria-label="System vitals">
+            <div class="mc-block-head"><h2>Vitals</h2><span class="mc-meta">${state.paused ? 'paused' : 'active'} / ${state.poll_seconds ?? 60}s</span></div>
+            <dl class="mc-vitals-list">
+              <div><dt>Uptime (recorded runs)</dt><dd>${uptime}%</dd></div>
+              <div><dt>Health checks</dt><dd>${healthy}/${health.length}</dd></div>
+              <div><dt>Attention</dt><dd class="${attention ? 'mc-bad' : ''}">${attention}</dd></div>
+            </dl>
+          </section>
+        </div>
+
+        <section class="mc-block mc-services" aria-label="Service posture">
+          <div class="mc-block-head"><h2>Service posture</h2><button class="mc-link" id="mc-view-list" type="button">Full list</button></div>
+          ${health.length
+            ? `<div class="mc-services-grid">${health.slice(0, 12).map(h => {
+                const name = h.details?.endpoint || h.check?.replace('health:', '') || h.check || 'service';
+                const ok = h.status === 'ok';
+                return `<div class="mc-service"><span class="mc-service-name">${esc(name)}</span><span class="mc-service-state ${ok ? 'mc-ok' : 'mc-bad'}">${ok ? 'passing' : 'attention'}</span><span class="mc-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
+              }).join('')}</div>`
+            : `<p class="mc-empty">No service results yet. The daemon populates this from its latest check cycle.</p>`}
+        </section>
+
+        <section class="mc-block mc-ledger" aria-label="Recent runs">
+          <div class="mc-block-head"><h2>Recent runs</h2><button class="mc-link" id="mc-view-deployments" type="button">All runs</button></div>
+          ${runs.length
+            ? `<ul class="mc-ledger-list">${runs.slice(0, 6).map(r => `<li><span class="mc-meta">#${r.id}</span><span class="mc-item-title">${esc(r.app_name || 'narad')}</span><span class="mc-meta">${esc(r.outcome || r.status || '')}</span><span class="mc-meta mc-time">${esc((r.started_at || '').slice(0, 16).replace('T', ' '))}</span></li>`).join('')}</ul>`
+            : `<p class="mc-empty">No runs recorded.</p>`}
+        </section>
+      `;
+      host.querySelector('#mc-open-palette')?.addEventListener('click', () => this.openCommandPalette());
+      host.querySelector('#mc-view-list')?.addEventListener('click', () => this.setActiveView('list'));
+      host.querySelector('#mc-view-deployments')?.addEventListener('click', () => this.setActiveView('deployments'));
+    } catch (err) {
+      host.innerHTML = `<div class="mc-lead"><div><h1 class="mc-title">Mission control</h1><p class="mc-summary">State unavailable: ${esc(err.message || err)}. Check the daemon connection.</p></div></div>`;
+    }
   }
 
   async renderViewPanel(view) {
