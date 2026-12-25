@@ -566,8 +566,6 @@ export class ShellApp {
       panel.hidden = !dedicated.includes(view);
       if (dedicated.includes(view)) this.renderViewPanel(view);
     }
-    // Notify components without calling back into setActiveView.
-    this.components.forEach((c) => c.onViewChange?.(view));
     this.emit('viewChanged', view);
   }
 
