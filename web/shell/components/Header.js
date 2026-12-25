@@ -26,15 +26,8 @@ export class Header {
     // Left Cluster
     this.leftContainer.innerHTML = `
       <div class="header-cluster-left">
-        <button class="btn btn-ghost btn-icon" id="sidebar-toggle" aria-label="Toggle sidebar" title="Toggle sidebar (⌘⇧K)">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
-        </button>
         <div class="brand">
-          <svg class="brand-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-emerald)" stroke-width="2" aria-hidden="true">
+          <svg class="brand-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent-primary)" stroke-width="2" aria-hidden="true">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
@@ -76,16 +69,7 @@ export class Header {
           </svg>
           <kbd class="shortcut-hint">⌘K</kbd>
         </button>
-        <div class="notif-bell-wrap" id="notif-bell-wrap">
-          <button class="notif-bell" id="notif-bell" type="button" aria-label="Notifications" aria-expanded="false">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
-              <path d="M13.7 21a2 2 0 0 1-3.4 0"/>
-            </svg>
-            <span id="notif-badge" class="notif-badge hidden">0</span>
-          </button>
-        </div>
-        <div id="density-selector-host"></div>
+<div id="density-selector-host"></div>
         <div class="ws-status" id="ws-status" title="WebSocket connection">
           <span class="ws-dot" id="ws-dot"></span>
         </div>
@@ -101,35 +85,14 @@ export class Header {
     this.globalHealthUptime = document.getElementById('global-health-uptime');
     this.incidentCountValue = document.getElementById('incident-count-value');
     this.wsDot = document.getElementById('ws-dot');
-    this.notifBell = document.getElementById('notif-bell');
-    this.notifBadge = document.getElementById('notif-badge');
   }
 
   bindEvents() {
-    // Sidebar toggle
-    document.getElementById('sidebar-toggle')?.addEventListener('click', () => {
-      this.onSidebarToggle?.();
-    });
-
     // Command palette trigger
     document.getElementById('command-palette-trigger')?.addEventListener('click', () => {
       this.onCommandPalette?.();
     });
 
-    // Notification bell
-    this.notifBell?.addEventListener('click', () => this.toggleNotificationPanel());
-  }
-
-  toggleNotificationPanel() {
-    const notifications = this.getNotifications?.();
-    if (notifications) {
-      // The notifications component handles its own panel
-      const bellWrap = document.getElementById('notif-bell-wrap');
-      if (bellWrap) {
-        // Trigger the bell's click handler
-        notifications.bell?.click?.();
-      }
-    }
   }
 
   // Public API for components to update header state
