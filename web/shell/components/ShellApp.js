@@ -87,6 +87,7 @@ export class ShellApp {
     const root = document.getElementById('shell-root');
     if (!root) return;
     root.innerHTML = `
+      <a class="skip-link" href="#shell-main">Skip to main content</a>
       <div class="shell-layout" data-density="${this.state.density}" data-active-view="${this.state.activeView}">
         <!-- Header / Command Bar -->
         <header class="shell-header" id="shell-header" role="banner">
@@ -102,11 +103,7 @@ export class ShellApp {
             <div class="sidenav-content" id="sidenav-content">
               <nav class="sidenav-nav" id="sidenav-nav"></nav>
             </div>
-            <button class="sidenav-toggle" id="sidenav-toggle" aria-label="Collapse navigation" title="Toggle navigation">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="15 18 9 12 15 6"></polyline>
-              </svg>
-            </button>
+
           </aside>
 
           <!-- Main Canvas -->
@@ -356,30 +353,26 @@ export class ShellApp {
     if (!nav) return;
     
     const items = [
-      { id: 'topology', label: 'Topology', icon: 'git-branch', shortcut: '1' },
-      { id: 'list', label: 'List View', icon: 'list', shortcut: '2' },
-      { id: 'grid', label: 'Grid View', icon: 'grid', shortcut: '3' },
-      { id: 'pipeline', label: 'Pipeline', icon: 'git-commit', shortcut: '4' },
-      { id: 'incidents', label: 'Incidents', icon: 'alert-triangle', shortcut: '5' },
-      { id: 'deployments', label: 'Deployments', icon: 'package', shortcut: '6' },
-      { id: 'capacity', label: 'Capacity', icon: 'database', shortcut: '7' },
-      { id: 'settings', label: 'Settings', icon: 'settings', shortcut: '8' }
+      { id: 'topology', label: 'Mission control', icon: 'git-branch', shortcut: '1' },
+      { id: 'services', label: 'Services', icon: 'list', shortcut: '2' },
+      { id: 'pipeline', label: 'Pipeline', icon: 'git-commit', shortcut: '3' },
+      { id: 'incidents', label: 'Incidents', icon: 'alert-triangle', shortcut: '4' },
+      { id: 'deployments', label: 'Runs', icon: 'package', shortcut: '5' },
+      { id: 'capacity', label: 'Capacity', icon: 'database', shortcut: '6' },
+      { id: 'settings', label: 'Settings', icon: 'settings', shortcut: '7' }
     ];
 
     nav.innerHTML = items.map(item => `
-      <button class="sidenav-item ${item.id === this.state.activeView ? 'active' : ''}" 
-              data-view="${item.id}"
+      <button class="sidenav-item" data-view="${item.id}"
               aria-label="${item.label}"
               title="${item.label} (${item.shortcut})">
         <svg class="sidenav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           ${this.getIconSvg(item.icon)}
         </svg>
         <span class="sidenav-label">${item.label}</span>
-        <kbd class="sidenav-shortcut">${item.shortcut}</kbd>
       </button>
     `).join('');
 
-    // Bind click handlers
     nav.querySelectorAll('.sidenav-item').forEach(btn => {
       btn.addEventListener('click', () => this.setActiveView(btn.dataset.view));
     });
@@ -470,9 +463,9 @@ export class ShellApp {
       return;
     }
     
-    // Number keys 1-8 for sidenav
-    if (e.key >= '1' && e.key <= '8' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const views = ['topology', 'list', 'grid', 'pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
+    // Number keys 1-7 for sidenav
+    if (e.key >= '1' && e.key <= '7' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const views = ['topology', 'services', 'pipeline', 'incidents', 'deployments', 'capacity', 'settings'];
       const idx = parseInt(e.key) - 1;
       if (views[idx]) {
         e.preventDefault();
@@ -553,9 +546,11 @@ export class ShellApp {
   }
 
   setActiveView(view) {
+    if (view === 'services') view = this.state.serviceDisplay || 'list';
     this.state.activeView = view;
+    const navView = (view === 'list' || view === 'grid') ? 'services' : view;
     document.querySelectorAll('.sidenav-item').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.view === view);
+      btn.classList.toggle('active', btn.dataset.view === navView);
     });
     const layout = document.querySelector('.shell-layout');
     if (layout) layout.dataset.activeView = view;
@@ -569,6 +564,19 @@ export class ShellApp {
     this.emit('viewChanged', view);
   }
 
+  updateHeaderStatus(state) {
+    const health = (state.runs?.[0]?.plugin_results?.health) || [];
+    const attention = health.filter(h => h.status !== 'ok').length;
+    const label = document.getElementById('global-health-label');
+    const uptime = document.getElementById('global-health-uptime');
+    const dot = document.getElementById('global-health-dot');
+    const count = document.getElementById('incident-count-value');
+    if (label) label.textContent = attention ? `${attention} checks need attention` : 'All systems nominal';
+    if (uptime) uptime.textContent = `${state.totals?.pushed ?? 0} pushed`;
+    if (dot) dot.className = `status-dot ${attention ? 'status-warn' : 'status-ok'}`;
+    if (count) count.textContent = String(attention);
+  }
+
   async renderMissionControl() {
     const host = document.getElementById('mission-control');
     if (!host) return;
@@ -578,6 +586,7 @@ export class ShellApp {
         fetch('/api/collider/state').then(r => r.json()),
         fetch('/api/needs-you').then(r => r.json()).catch(() => ({ items: [] }))
       ]);
+      this.updateHeaderStatus(state);
       if (this.state.activeView !== 'topology') return;
       const runs = state.runs || [];
       const latest = runs[0] || {};
@@ -625,9 +634,9 @@ export class ShellApp {
           <section class="mc-block mc-vitals" aria-label="System vitals">
             <div class="mc-block-head"><h2>Vitals</h2><span class="mc-meta">${state.paused ? 'paused' : 'active'} / ${state.poll_seconds ?? 60}s</span></div>
             <dl class="mc-vitals-list">
-              <div><dt>Uptime (recorded runs)</dt><dd>${uptime}%</dd></div>
+              <div><dt>Completed runs</dt><dd>${uptime}%</dd></div>
               <div><dt>Health checks</dt><dd>${healthy}/${health.length}</dd></div>
-              <div><dt>Attention</dt><dd class="${attention ? 'mc-bad' : ''}">${attention}</dd></div>
+              <div><dt>Attention</dt><dd class="${attention ? 'mc-bad' : ''}">${attention ? `<button type="button" class="mc-link-button" data-go="incidents">${attention}</button>` : '0'}</dd></div>
             </dl>
           </section>
         </div>
@@ -650,6 +659,7 @@ export class ShellApp {
             : `<p class="mc-empty">No runs recorded.</p>`}
         </section>
       `;
+      host.querySelector('[data-go="incidents"]')?.addEventListener('click', () => this.setActiveView('incidents'));
       host.querySelector('#mc-open-palette')?.addEventListener('click', () => this.openCommandPalette());
       host.querySelector('#mc-view-list')?.addEventListener('click', () => this.setActiveView('list'));
       host.querySelector('#mc-view-deployments')?.addEventListener('click', () => this.setActiveView('deployments'));
@@ -665,12 +675,14 @@ export class ShellApp {
       pipeline: 'Collider pipeline', incidents: 'Incidents & approvals',
       list: 'Service list', grid: 'Service grid', deployments: 'Recent runs', capacity: 'Capacity & health', settings: 'Connection settings'
     };
-    panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2><span class="view-panel-meta">loading…</span></div>`;
+    panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">${titles[view] || view}</h2><span class="view-panel-meta">Loading</span></div>` +
+      '<div class="view-skeleton"><span></span><span></span><span></span><span></span></div>';
     try {
       const [state, needsYou] = await Promise.all([
         fetch('/api/collider/state').then(r => r.json()),
         fetch('/api/needs-you').then(r => r.json()).catch(() => ({ items: [] }))
       ]);
+      this.updateHeaderStatus(state);
       if (this.state.activeView !== view) return;
       let meta = '', rows = [];
       const runs = state.runs || [];
@@ -680,7 +692,11 @@ export class ShellApp {
       if (view === 'pipeline') {
         const names = ['POLL', 'PICK', 'EXECUTE', 'VERIFY', 'APPROVE', 'PUSH'];
         meta = `${state.totals?.pushed ?? 0} pushed · ${state.totals?.failed ?? 0} failed`;
-        rows = names.map((n, i) => `<div class="view-row"><span class="view-row-title">${n}</span><span class="view-row-meta">${state.station_counts?.[i] ?? 0} in station</span></div>`);
+        const total = (state.station_counts || []).reduce((a, b) => a + b, 0) || 1;
+        rows = names.map((n, i) => {
+          const c = state.station_counts?.[i] ?? 0;
+          return `<div class="view-row"><span class="view-row-title">${n}</span><span class="view-row-meta">${c} in station / ${Math.round(c / total * 100)}%</span></div>`;
+        });
       } else if (view === 'incidents') {
         const items = needsYou.items || [];
         const failing = health.filter(h => h.status === 'error' || h.status === 'critical');
@@ -692,21 +708,28 @@ export class ShellApp {
       } else if (view === 'list' || view === 'grid') {
         const health = latest.plugin_results?.health || [];
         meta = `${health.length} services observed`;
-        if (view === 'list') {
-          panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Service list</h2><span class="view-panel-meta">${meta}</span></div>` +
-            (health.length ? `<div class="view-list">${health.map(h => {
-              const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
-              const ok = h.status === 'ok';
-              return `<div class="view-row"><span class="view-row-title">${String(name).replace(/[&<>]/g, '')}</span><span class="view-row-meta ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</span><span class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
-            }).join('')}</div>` : '<div class="view-empty">No service observations in the latest cycle.</div>');
-          return;
-        }
-        panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Service grid</h2><span class="view-panel-meta">${meta}</span></div>` +
-          (health.length ? `<div class="view-cards">${health.map(h => {
-            const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
-            const ok = h.status === 'ok';
-            return `<article class="view-card"><div class="view-card-name">${String(name).replace(/[&<>]/g, '')}</div><div class="view-card-state ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</div><div class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</div></article>`;
-          }).join('')}</div>` : '<div class="view-empty">No service observations in the latest cycle.</div>');
+        const switcher = `<div class="view-switch" role="group" aria-label="Service display">
+          <button type="button" data-display="list" aria-pressed="${view === 'list'}">List</button>
+          <button type="button" data-display="grid" aria-pressed="${view === 'grid'}">Grid</button>
+        </div>`;
+        const body = health.length
+          ? (view === 'list'
+            ? `<div class="view-list">${health.map(h => {
+                const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
+                const ok = h.status === 'ok';
+                return `<div class="view-row"><span class="view-row-title">${String(name).replace(/[&<>]/g, '')}</span><span class="view-row-meta ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</span><span class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
+              }).join('')}</div>`
+            : `<div class="view-cards">${health.map(h => {
+                const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
+                const ok = h.status === 'ok';
+                return `<article class="view-card"><div class="view-card-name">${String(name).replace(/[&<>]/g, '')}</div><div class="view-card-state ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</div><div class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</div></article>`;
+              }).join('')}</div>`)
+          : '<div class="view-empty">No service observations in the latest cycle.</div>';
+        panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Services</h2><div class="view-head-tools">${switcher}<span class="view-panel-meta">${meta}</span></div></div>${body}`;
+        panel.querySelectorAll('[data-display]').forEach(b => b.addEventListener('click', () => {
+          this.state.serviceDisplay = b.dataset.display;
+          this.setActiveView('services');
+        }));
         return;
       } else if (view === 'deployments') {
         meta = `${runs.length} recorded runs`;

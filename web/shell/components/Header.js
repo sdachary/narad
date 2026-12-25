@@ -50,7 +50,7 @@ export class Header {
     // Center Cluster
     this.centerContainer.innerHTML = `
       <div class="header-cluster-center">
-        <div class="global-health" id="global-health">
+        <div class="global-health" id="global-health" role="status" aria-atomic="true">
           <span class="status-dot" id="global-health-dot"></span>
           <span class="global-health-label" id="global-health-label">All systems nominal</span>
           <span class="global-health-uptime" id="global-health-uptime">99.97% uptime (7d)</span>

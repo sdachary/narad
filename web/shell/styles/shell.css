@@ -2627,3 +2627,107 @@ html, body {
 }
 .view-card-name { font: 600 15px var(--font-ui); color: var(--fg-primary); }
 .view-card-state { font: 500 12px var(--font-ui); }
+/* ============================================================
+   UX REFINEMENT — asymmetric composition, no duplicate chrome,
+   honest status, accessible hidden layers, tactile states.
+   ============================================================ */
+.skip-link {
+  position: fixed;
+  top: -60px;
+  left: 16px;
+  z-index: 500;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--fg-primary);
+  color: var(--bg-elevated);
+  font: 600 13px var(--font-ui);
+  text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+
+/* Hidden overlays must not be keyboard-reachable */
+.shell-drawer, .right-drawer, .incident-view-overlay, .command-palette-overlay {
+  visibility: hidden;
+}
+.shell-layout.drawer-open .shell-drawer,
+.right-drawer:not(.hidden),
+.incident-view-overlay:not(.hidden),
+.command-palette-overlay:not(.hidden) { visibility: visible; }
+#sidenav-toggle, .sidenav-shortcut { display: none !important; }
+
+/* Header status reflects real state, not a hardcoded string */
+.status-dot.status-warn { background: var(--accent-amber); }
+.status-dot.status-bad { background: var(--accent-coral); }
+.status-dot.status-ok { background: var(--accent-emerald); }
+
+/* Irregular 12-column mission grid: varied spans and heights */
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.mc-pipeline { grid-column: span 7; }
+.mc-approvals { grid-column: span 5; }
+.mc-roster { grid-column: span 4; }
+.mc-vitals { grid-column: span 3; }
+.mc-services { grid-column: span 5; }
+.mc-grid .mc-block { height: 100%; }
+.mc-ledger { margin-top: 0; }
+
+/* Honest vitals label and actionable attention count */
+.mc-vitals-list dd button, .mc-link-button {
+  background: none; border: none; padding: 0;
+  font: inherit; color: inherit; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.mc-link-button:hover { color: var(--accent-primary); }
+
+/* Loading skeleton */
+.view-skeleton {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 4px 0;
+}
+.view-skeleton span {
+  display: block; height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+}
+.view-skeleton span:nth-child(2) { width: 88%; }
+.view-skeleton span:nth-child(3) { width: 94%; }
+.view-skeleton span:nth-child(4) { width: 76%; }
+
+/* Services display switch */
+.view-head-tools { display: flex; align-items: center; gap: 16px; }
+.view-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.view-switch button {
+  border: none;
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  font: 500 12px var(--font-ui);
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.view-switch button + button { border-left: 1px solid var(--border-soft); }
+.view-switch button[aria-pressed="true"] {
+  background: var(--bg-hover);
+  color: var(--accent-primary);
+}
+
+/* Tactile feedback and visible focus on all controls */
+button:active:not(:disabled) { transform: translateY(-1px); }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1024px) {
+  .mc-pipeline, .mc-approvals, .mc-roster, .mc-vitals, .mc-services { grid-column: span 12; }
+  .view-head-tools { gap: 10px; flex-wrap: wrap; }
+}
