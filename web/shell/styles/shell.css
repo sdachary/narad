@@ -2665,7 +2665,7 @@ html, body {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 .mc-pipeline { grid-column: span 7; }
 .mc-approvals { grid-column: span 5; }
@@ -2731,3 +2731,5 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .mc-pipeline, .mc-approvals, .mc-roster, .mc-vitals, .mc-services { grid-column: span 12; }
   .view-head-tools { gap: 10px; flex-wrap: wrap; }
 }
+
+#incident-count[hidden] { display: none !important; }

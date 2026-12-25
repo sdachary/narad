@@ -567,14 +567,17 @@ export class ShellApp {
   updateHeaderStatus(state) {
     const health = (state.runs?.[0]?.plugin_results?.health) || [];
     const attention = health.filter(h => h.status !== 'ok').length;
+    const approvals = state.needs_you?.length ?? 0;
     const label = document.getElementById('global-health-label');
     const uptime = document.getElementById('global-health-uptime');
     const dot = document.getElementById('global-health-dot');
     const count = document.getElementById('incident-count-value');
-    if (label) label.textContent = attention ? `${attention} checks need attention` : 'All systems nominal';
-    if (uptime) uptime.textContent = `${state.totals?.pushed ?? 0} pushed`;
+    const countWrap = document.getElementById('incident-count');
+    if (label) label.textContent = attention ? 'Checks need attention' : 'All systems nominal';
+    if (uptime) uptime.textContent = `${health.length - attention} of ${health.length} healthy`;
     if (dot) dot.className = `status-dot ${attention ? 'status-warn' : 'status-ok'}`;
-    if (count) count.textContent = String(attention);
+    if (count) count.textContent = String(approvals);
+    if (countWrap) countWrap.hidden = approvals === 0;
   }
 
   async renderMissionControl() {
@@ -639,7 +642,6 @@ export class ShellApp {
               <div><dt>Attention</dt><dd class="${attention ? 'mc-bad' : ''}">${attention ? `<button type="button" class="mc-link-button" data-go="incidents">${attention}</button>` : '0'}</dd></div>
             </dl>
           </section>
-        </div>
 
         <section class="mc-block mc-services" aria-label="Service posture">
           <div class="mc-block-head"><h2>Service posture</h2><button class="mc-link" id="mc-view-list" type="button">Full list</button></div>
@@ -651,6 +653,7 @@ export class ShellApp {
               }).join('')}</div>`
             : `<p class="mc-empty">No service results yet. The daemon populates this from its latest check cycle.</p>`}
         </section>
+        </div>
 
         <section class="mc-block mc-ledger" aria-label="Recent runs">
           <div class="mc-block-head"><h2>Recent runs</h2><button class="mc-link" id="mc-view-deployments" type="button">All runs</button></div>
