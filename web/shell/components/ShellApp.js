@@ -87,7 +87,7 @@ export class ShellApp {
     const root = document.getElementById('shell-root');
     if (!root) return;
     root.innerHTML = `
-      <div class="shell-layout" data-density="${this.state.density}">
+      <div class="shell-layout" data-density="${this.state.density}" data-active-view="${this.state.activeView}">
         <!-- Header / Command Bar -->
         <header class="shell-header" id="shell-header" role="banner">
           <div id="header-left" class="header-cluster"></div>
