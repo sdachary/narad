@@ -363,7 +363,7 @@ export class ShellApp {
     ];
 
     nav.innerHTML = items.map(item => `
-      <button class="sidenav-item" data-view="${item.id}"
+      <button class="sidenav-item ${item.id === ((this.state.activeView === "list" || this.state.activeView === "grid") ? "services" : this.state.activeView) ? "active" : ""}" data-view="${item.id}"
               aria-label="${item.label}"
               title="${item.label} (${item.shortcut})">
         <svg class="sidenav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
