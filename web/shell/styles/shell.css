@@ -2837,3 +2837,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 }
 .mc-services-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .mc-service { align-items: center; }
+
+/* Prevent view panel content from overflowing its grid track */
+.view-panel, .mission-control { min-width: 0; max-width: 100%; }
+.view-cards { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); }
