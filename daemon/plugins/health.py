@@ -4,6 +4,7 @@ Monitors HTTP/HTTPS health endpoints AND host health (from host script).
 """
 import asyncio
 import json
+import os
 import ssl
 import time
 from pathlib import Path
@@ -26,7 +27,8 @@ class HealthPlugin(BasePlugin):
         self.endpoints = config.get("endpoints", [])
         self.poll_interval = config.get("poll_interval", 30)
         self.timeout = config.get("timeout", 10)
-        self.host_health_path = Path(config.get("host_health_path", "/opt/narad/health/host_health.json"))
+        self.host_health_path = Path(config.get("host_health_path", "/opt/narad/data/health.json"))
+        self.gatus_url = config.get("gatus_status_url") or os.environ.get("GATUS_STATUS_URL", "")
         self._client: httpx.AsyncClient | None = None
     
     async def _get_client(self) -> httpx.AsyncClient:
@@ -52,7 +54,14 @@ class HealthPlugin(BasePlugin):
         if host_result:
             results.append(host_result)
         
-        # HTTP endpoint checks
+        # Dynamic endpoint source: Gatus status API (single source of truth while
+        # Gatus is active). When Gatus is retired, drop gatus_status_url and list
+        # endpoints under config.endpoints below.
+        if self.gatus_url:
+            results.extend(await self._check_gatus(context.run_id))
+            return results
+
+        # Static endpoint checks (fallback / post-Gatus)
         if not self.endpoints:
             results.append(CheckResult(
                 plugin=self.name,
@@ -89,6 +98,50 @@ class HealthPlugin(BasePlugin):
         
         return results
     
+    async def _check_gatus(self, run_id: int) -> list[CheckResult]:
+        """Mirror Gatus endpoint statuses dynamically; add/remove in Gatus syncs automatically."""
+        client = await self._get_client()
+        try:
+            resp = await client.get(self.gatus_url)
+            resp.raise_for_status()
+            groups = resp.json()
+        except Exception as exc:
+            return [CheckResult(
+                plugin=self.name,
+                check="gatus-sync",
+                status=CheckStatus.ERROR,
+                message=f"Gatus status sync failed: {exc!s}",
+                details={"source": "gatus", "url": self.gatus_url},
+                run_id=run_id,
+            )]
+
+        results = []
+        for group in groups:
+            name = group.get("name") or group.get("key") or "endpoint"
+            latest = (group.get("results") or [None])[0]
+            if not latest:
+                continue
+            ok = bool(latest.get("success"))
+            failed = [c.get("condition") for c in (latest.get("conditionResults") or []) if not c.get("success")]
+            duration_ms = round((latest.get("duration") or 0) / 1_000_000, 1)
+            status = CheckStatus.OK if ok else CheckStatus.ERROR
+            results.append(CheckResult(
+                plugin=self.name,
+                check=f"health:{name}",
+                status=status,
+                message=f"{name} {'OK' if ok else 'failing'}" + (f" ({', '.join(failed)})" if failed else ""),
+                details={
+                    "endpoint": name,
+                    "source": "gatus",
+                    "status_code": latest.get("status"),
+                    "response_time_ms": duration_ms,
+                    "conditions_failed": failed,
+                    "timestamp": latest.get("timestamp"),
+                },
+                run_id=run_id,
+            ))
+        return results
+
     async def _check_endpoint(self, client: httpx.AsyncClient, endpoint: dict, run_id: int) -> list[CheckResult]:
         """Check a single health endpoint."""
         name = endpoint.get("name", "unknown")
@@ -250,12 +303,19 @@ class HealthPlugin(BasePlugin):
             
             data = json.loads(content)
             
-            # Check overall health
-            overall = data.get("overall", "unknown")
-            timestamp = data.get("timestamp", 0)
+            # host_health.sh writes {"ts", "containers", "memory", "disk", "load"};
+            # accept both ts/timestamp and derive overall when absent.
+            overall = data.get("overall")
+            timestamp = data.get("ts") or data.get("timestamp") or 0
             age = time.time() - timestamp
+            if not overall:
+                containers_ok = data.get("containers", {}).get("available", False)
+                disk_used = data.get("disk", {}).get("used_pct", 100)
+                mem_used = data.get("memory", {}).get("used_pct", 100)
+                overall = "healthy" if containers_ok and disk_used < 90 and mem_used < 90 else "degraded"
+
             
-            if age > 120:  # 2 minutes stale
+            if age > 400:  # narad-health.timer runs every 5 min
                 return CheckResult(
                     plugin=self.name,
                     check="host_health",
