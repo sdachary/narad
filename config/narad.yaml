@@ -184,7 +184,7 @@ plugins:
       # endpoint in Gatus syncs into Narad on the next cycle. To retire Gatus,
       # remove this key and populate `endpoints:` below — Narad then owns the list.
       gatus_status_url: https://gatus.vayalabs.in/api/v1/endpoints/statuses
-      host_health_path: /opt/narad/data/health.json
+      host_health_path: /data/health.json
       endpoints: []
   security:
     enabled: true

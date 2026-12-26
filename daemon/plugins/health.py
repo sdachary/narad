@@ -27,7 +27,7 @@ class HealthPlugin(BasePlugin):
         self.endpoints = config.get("endpoints", [])
         self.poll_interval = config.get("poll_interval", 30)
         self.timeout = config.get("timeout", 10)
-        self.host_health_path = Path(config.get("host_health_path", "/opt/narad/data/health.json"))
+        self.host_health_path = Path(config.get("host_health_path", "/data/health.json"))
         self.gatus_url = config.get("gatus_status_url") or os.environ.get("GATUS_STATUS_URL", "")
         self._client: httpx.AsyncClient | None = None
     
