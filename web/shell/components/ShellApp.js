@@ -374,7 +374,11 @@ export class ShellApp {
     `).join('');
 
     nav.querySelectorAll('.sidenav-item').forEach(btn => {
-      btn.addEventListener('click', () => this.setActiveView(btn.dataset.view));
+      btn.addEventListener('click', () => {
+        this.setActiveView(btn.dataset.view);
+        // Pointer clicks should not pin the hover-rail open through residual focus.
+        btn.blur();
+      });
     });
 
     // Toggle button

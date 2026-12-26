@@ -2792,3 +2792,34 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   font: 600 11px var(--font-ui);
   flex-shrink: 0;
 }
+
+/* Rail-only hover expansion; no reserved right drawer gutter */
+.shell-main-wrapper,
+.shell-layout.sidenav-collapsed .shell-main-wrapper,
+.shell-layout.sidenav-open .shell-main-wrapper,
+.shell-layout.drawer-open .shell-main-wrapper {
+  grid-template-columns: 64px 1fr;
+  grid-template-areas: "sidenav main";
+  transition: grid-template-columns 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.shell-main-wrapper:has(.shell-sidenav:hover),
+.shell-main-wrapper:focus-within {
+  grid-template-columns: var(--sidenav-width) 1fr;
+}
+.shell-drawer, .right-drawer {
+  position: fixed;
+  top: var(--header-height);
+  right: 0;
+  bottom: 0;
+  width: min(var(--drawer-width), 92vw);
+  z-index: 220;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 200ms;
+}
+.shell-layout.drawer-open .shell-drawer,
+.shell-layout.drawer-open .right-drawer {
+  transform: translateX(0);
+  visibility: visible;
+}
+.sidenav-label { transition: opacity 120ms ease-out; }
