@@ -2841,3 +2841,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 /* Prevent view panel content from overflowing its grid track */
 .view-panel, .mission-control { min-width: 0; max-width: 100%; }
 .view-cards { grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); }
+
+/* Consistent box sizing across all shell elements */
+.shell-root *, .shell-root *::before, .shell-root *::after,
+#shell-root *, #shell-root *::before, #shell-root *::after { box-sizing: border-box; }
