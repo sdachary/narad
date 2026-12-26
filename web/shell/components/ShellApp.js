@@ -650,10 +650,13 @@ export class ShellApp {
         <section class="mc-block mc-services" aria-label="Service posture">
           <div class="mc-block-head"><h2>Service posture</h2><button class="mc-link" id="mc-view-list" type="button">Full list</button></div>
           ${health.length
-            ? `<div class="mc-services-grid">${health.slice(0, 12).map(h => {
+            ? `<div class="mc-services-grid">${health.map(h => {
                 const name = h.details?.endpoint || h.check?.replace('health:', '') || h.check || 'service';
                 const ok = h.status === 'ok';
-                return `<div class="mc-service"><span class="mc-service-name">${esc(name)}</span><span class="mc-service-state ${ok ? 'mc-ok' : 'mc-bad'}">${ok ? 'passing' : 'attention'}</span><span class="mc-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
+                const code = h.details?.status_code ? String(h.details.status_code) : '';
+                const ms = h.details?.response_time_ms != null ? Math.round(h.details.response_time_ms) + 'ms' : '';
+                const fail = h.details?.conditions_failed?.length ? ` / ${esc(h.details.conditions_failed[0])}` : '';
+                return `<div class="mc-service"><span class="mc-service-name">${esc(name)}</span><span class="mc-service-state ${ok ? 'mc-ok' : 'mc-bad'}">${ok ? 'passing' : 'attention'}</span><span class="mc-meta">${code} ${ms}${fail}</span></div>`;
               }).join('')}</div>`
             : `<p class="mc-empty">No service results yet. The daemon populates this from its latest check cycle.</p>`}
         </section>
@@ -714,28 +717,49 @@ export class ShellApp {
         ];
       } else if (view === 'list' || view === 'grid') {
         const health = latest.plugin_results?.health || [];
-        meta = `${health.length} services observed`;
+        const okCount = health.filter(h => h.status === 'ok').length;
+        const attention = health.length - okCount;
+        const filter = this.state.serviceFilter || 'all';
+        const visible = filter === 'attention' ? health.filter(h => h.status !== 'ok') : health;
+        meta = `${okCount}/${health.length} passing / ${attention} attention`;
         const switcher = `<div class="view-switch" role="group" aria-label="Service display">
           <button type="button" data-display="list" aria-pressed="${view === 'list'}">List</button>
           <button type="button" data-display="grid" aria-pressed="${view === 'grid'}">Grid</button>
         </div>`;
-        const body = health.length
+        const filters = `<div class="view-switch" role="group" aria-label="Status filter">
+          <button type="button" data-filter="all" aria-pressed="${filter === 'all'}">All</button>
+          <button type="button" data-filter="attention" aria-pressed="${filter === 'attention'}">Attention ${attention}</button>
+        </div>`;
+        const syncErr = health.find(h => h.check === 'gatus-sync');
+        const banner = syncErr ? `<p class="view-error">${esc(syncErr.message)}. Endpoints below may be stale.</p>` : '';
+        const detail = (h) => ({
+          name: h.details?.endpoint || h.check?.replace('health:', '') || h.check || 'service',
+          ok: h.status === 'ok',
+          code: h.details?.status_code ? String(h.details.status_code) : '—',
+          ms: h.details?.response_time_ms != null ? Math.round(h.details.response_time_ms) + 'ms' : '—',
+          source: h.details?.source || 'narad',
+          failed: h.details?.conditions_failed?.join(', ') || '',
+          when: h.details?.timestamp ? String(h.details.timestamp).slice(11, 19) + ' UTC' : ''
+        });
+        const body = visible.length
           ? (view === 'list'
-            ? `<div class="view-list">${health.map(h => {
-                const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
-                const ok = h.status === 'ok';
-                return `<div class="view-row"><span class="view-row-title">${String(name).replace(/[&<>]/g, '')}</span><span class="view-row-meta ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</span><span class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</span></div>`;
+            ? `<div class="view-list">${visible.map(h => {
+                const d = detail(h);
+                return `<div class="view-row"><span class="view-row-title">${esc(d.name)}</span><span class="view-row-meta ${d.ok ? 'status-ok' : 'status-warn'}">${d.ok ? 'passing' : 'attention'}</span><span class="view-row-meta">${esc(d.code)} / ${esc(d.ms)}</span><span class="view-row-meta">${esc(d.source)}</span>${d.failed ? `<span class="view-row-meta status-warn">${esc(d.failed)}</span>` : ''}</div>`;
               }).join('')}</div>`
-            : `<div class="view-cards">${health.map(h => {
-                const name = h.details?.endpoint || h.check?.replace('health:', '') || 'service';
-                const ok = h.status === 'ok';
-                return `<article class="view-card"><div class="view-card-name">${String(name).replace(/[&<>]/g, '')}</div><div class="view-card-state ${ok ? 'status-ok' : 'status-warn'}">${ok ? 'passing' : 'attention'}</div><div class="view-row-meta">${h.details?.response_time_ms ? Math.round(h.details.response_time_ms) + 'ms' : ''}</div></article>`;
+            : `<div class="view-cards">${visible.map(h => {
+                const d = detail(h);
+                return `<article class="view-card"><div class="view-card-top"><div class="view-card-name">${esc(d.name)}</div><div class="view-card-state ${d.ok ? 'status-ok' : 'status-warn'}">${d.ok ? 'passing' : 'attention'}</div></div><div class="view-card-metrics"><span>${esc(d.code)}</span><span>${esc(d.ms)}</span><span>${esc(d.source)}</span></div>${d.failed ? `<div class="view-card-note status-warn">${esc(d.failed)}</div>` : ''}${d.when ? `<div class="view-row-meta">checked ${esc(d.when)}</div>` : ''}</article>`;
               }).join('')}</div>`)
-          : '<div class="view-empty">No service observations in the latest cycle.</div>';
-        panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Services</h2><div class="view-head-tools">${switcher}<span class="view-panel-meta">${meta}</span></div></div>${body}`;
+          : `<div class="view-empty">${filter === 'attention' ? 'No services need attention.' : 'No service observations in the latest cycle.'}</div>`;
+        panel.innerHTML = `<div class="view-panel-head"><h2 class="view-panel-title">Services</h2><div class="view-head-tools">${filters}${switcher}<span class="view-panel-meta">${meta}</span></div></div>${banner}${body}`;
         panel.querySelectorAll('[data-display]').forEach(b => b.addEventListener('click', () => {
           this.state.serviceDisplay = b.dataset.display;
           this.setActiveView('services');
+        }));
+        panel.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
+          this.state.serviceFilter = b.dataset.filter;
+          this.renderViewPanel(view);
         }));
         return;
       } else if (view === 'deployments') {

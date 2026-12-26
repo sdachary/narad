@@ -2815,3 +2815,25 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   visibility: visible;
 }
 .sidenav-label { transition: opacity 120ms ease-out; }
+
+/* Gatus-like service posture */
+.view-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.view-card-metrics {
+  display: flex; gap: 14px;
+  font: 500 11px var(--font-mono);
+  color: var(--fg-muted);
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 8px;
+}
+.view-card-note { font: 400 11px var(--font-ui); }
+.view-error {
+  background: var(--coral-soft);
+  color: var(--accent-coral);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  margin: 0 0 14px;
+  font: 400 13px var(--font-ui);
+}
+.mc-services-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.mc-service { align-items: center; }
