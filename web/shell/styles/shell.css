@@ -2734,15 +2734,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 
 #incident-count[hidden] { display: none !important; }
 
-/* Collapsed-by-default sidebar: smooth hover/focus expansion */
-.shell-main-wrapper {
-  grid-template-columns: 64px 1fr var(--drawer-width);
-  transition: grid-template-columns 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.shell-main-wrapper:hover,
-.shell-main-wrapper:focus-within {
-  grid-template-columns: var(--sidenav-width) 1fr var(--drawer-width);
-}
+/* Collapsed-by-default sidebar: smooth rail-only hover/focus expansion */
 .shell-sidenav {
   padding: 20px 10px;
   overflow: hidden;
@@ -2758,13 +2750,13 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   transition: opacity 140ms ease-out;
   pointer-events: none;
 }
-.shell-main-wrapper:hover .sidenav-item,
+.shell-main-wrapper:has(.shell-sidenav:hover) .sidenav-item,
 .shell-main-wrapper:focus-within .sidenav-item {
   justify-content: flex-start;
   padding: 0 12px;
   gap: 11px;
 }
-.shell-main-wrapper:hover .sidenav-label,
+.shell-main-wrapper:has(.shell-sidenav:hover) .sidenav-label,
 .shell-main-wrapper:focus-within .sidenav-label {
   opacity: 1;
   pointer-events: auto;
