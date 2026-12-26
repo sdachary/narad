@@ -681,6 +681,7 @@ export class ShellApp {
   async renderViewPanel(view) {
     const panel = document.getElementById('view-panel');
     if (!panel) return;
+    const esc = (txt) => String(txt ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const titles = {
       pipeline: 'Collider pipeline', incidents: 'Incidents & approvals',
       list: 'Service list', grid: 'Service grid', deployments: 'Recent runs', capacity: 'Capacity & health', settings: 'Connection settings'
