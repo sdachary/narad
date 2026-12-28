@@ -118,7 +118,7 @@ class HealthPlugin(BasePlugin):
         results = []
         for group in groups:
             name = group.get("name") or group.get("key") or "endpoint"
-            latest = (group.get("results") or [None])[0]
+            latest = (group.get("results") or [None])[-1]
             if not latest:
                 continue
             ok = bool(latest.get("success"))
