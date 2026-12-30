@@ -315,7 +315,8 @@ def validate_subagent_contract(contract_path: str) -> bool:
     """Validate a subagent contract YAML against the schema."""
     import json, yaml, jsonschema
     
-    with open("/opt/narad/apps/subagent.schema.json") as f:
+    schema_path = Path(__file__).resolve().parents[1] / "apps/subagent.schema.json"
+    with open(schema_path) as f:
         schema = json.load(f)
     with open(contract_path) as f:
         contract = yaml.safe_load(f)

@@ -75,7 +75,7 @@ def test_host_health_plugin_stale_data():
         
         Path(d) / "host_health.json"
         health_data = {
-            "timestamp": time.time() - 300,  # 5 minutes old
+            "timestamp": time.time() - 900,  # 15 minutes old (stale threshold is 400s)
             "overall": "healthy",
             "containers": {},
             "disk": {},
